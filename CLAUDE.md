@@ -1,0 +1,23 @@
+# Signalbox Worker — Agent guidance
+
+## State and authority
+
+This repository is planning only. Read `SPEC.md`, `ROADMAP.md`, `SLICES.md`, `ROADMAP-LINKS.md`, `DECISIONS.md` and `docs/INTEGRATION.md` before construction. Source paths and test names in briefs are proposed, not existing seams. The shared system authority is `../signalbox-core/docs/ARCHITECTURE.md`; consume its committed contracts rather than duplicating wire models. Mature lease/verifier adapters stay in `claude-config`. Control remains the Studio queue and aggregate-verdict authority.
+
+## Boundaries
+
+One simulator globally on the initial 16 GB Worker, including local unmanaged use. Never compile, resolve packages, push branches, drive macOS pointer UI or dispatch physical-device work remotely. Closing the menu app must not stop its per-user service. Never claim a fixture, scoped partition, build or agent inspection proves whole-gate, host, lifecycle or visual acceptance. Runtime operations remain off until their implementation and opt-in gates are proved.
+
+## Construction and verification
+
+Use an owned worktree under configured BuildDrive storage. Pin exact sibling dependency commits when implementing and preserve ownership of shared leases, process groups and cache roots. No app/package/test launcher exists yet. S-01 establishes real test seams, the executable `test/run.sh` and documented `tools/run-worker.sh` / `tools/export-worker-snapshots.sh` launchers; these are planned names and must not be invoked before construction.
+
+Native app verification uses `~/.claude/scripts/verify-app.sh --repo <owned-worktree>` once supported. Standalone Swift builds/tests use `~/.claude/scripts/build-lease.sh --reason verify --label <scope> -- ...`; UI tests take the UI gate first. Use scoped checks during iteration and one required landing gate after the final source edit. Docs-only ranges run no build or app gate. Keep ordinary admission tickets; diagnose waits rather than cancelling/requeueing them. Headless native snapshot export is distinct from pointer-driving UI tests and from Greg’s first-look approval.
+
+## Tracking and acceptance
+
+Keep local IDs permanent; external dependencies are qualified by repository. Reconcile `ROADMAP-LINKS.md` with the canonical `app-standards/hooks/roadmap-links.rb` after every completion. Separate implemented, landed, real-unit accepted, whole-gate accepted, simulator-UI accepted, lifecycle accepted and Greg-approved visual states. Put actual host evidence and dependency commit identities in future `docs/ACCEPTANCE.md`; the file is not present because no acceptance has happened. No release/upload is part of these slices.
+
+## Landing
+
+This repo has no merge queue. From the owned worktree, commit only the authorized item, fetch origin, rebase origin/master and push HEAD:refs/heads/master. Fetch again and require `git rev-list --count origin/master..HEAD` to print 0. Never force-push master or edit the shared primary checkout. Cross-repository consumer changes land after their shared prerequisites, with every affected repo’s proof retained. Planning onboarding publication is coordinated by the parent session; assigned planning workers do not commit or push independently.

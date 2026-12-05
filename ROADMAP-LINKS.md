@@ -1,0 +1,109 @@
+# Signalbox Worker — Roadmap links
+
+Stable feature IDs map the entire planned construction set; acceptance remains separate and pending.
+
+```json
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "F-01",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Native menu app and persistent per-user service",
+      "slices": [
+        "S-01",
+        "S-02"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence."
+      }
+    },
+    {
+      "id": "F-02",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Secure pairing and truthful readiness",
+      "slices": [
+        "S-03",
+        "S-04"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed."
+      }
+    },
+    {
+      "id": "F-03",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "One globally admitted simulator",
+      "slices": [
+        "S-05"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Two competing real jobs plus local unmanaged simulator use never exceed one laptop simulator; waiting ticket and unavailable-state refusal observed."
+      }
+    },
+    {
+      "id": "F-04",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Exact artifact and remote unit evidence",
+      "slices": [
+        "S-06",
+        "S-07",
+        "S-08"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Real Studio-built unit partition with matching manifest/environment and raw evidence; deliberate failure retained; complete local+remote gate has Studio-only proof."
+      }
+    },
+    {
+      "id": "F-05",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Fenced recovery and safe pause/drain",
+      "slices": [
+        "S-09",
+        "S-10"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Disconnect, sleep, restart, late/duplicate results and uncertain cleanup observed on real hosts; pause/drain/stop preserve claims and evidence correctly."
+      }
+    },
+    {
+      "id": "F-06",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Simulator UI after real unit acceptance",
+      "slices": [
+        "S-11"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Accepted real remote unit and complete paired gate precede opt-in; declared real simulator UI partition respects Worker UI gate; physical and macOS pointer work stays local."
+      }
+    },
+    {
+      "id": "F-07",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "Reviewed native interface and real-host rollout",
+      "slices": [
+        "S-12",
+        "S-13"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Native light/dark state captures inspected and explicitly accepted by Greg; signed two-host lifecycle, drain/disable and local-only fallback accepted separately."
+      }
+    }
+  ],
+  "slice_only": {}
+}
+```

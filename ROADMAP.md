@@ -1,0 +1,34 @@
+---
+roadmap:
+  updated: 2026-12-05
+  milestone: "v1.0.0 — One trusted simulator worker"
+  state: planned
+  target: null
+  blocked_by: []
+---
+
+# Signalbox Worker — Roadmap
+
+This is a construction plan, not a claim of implementation or acceptance. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
+
+## v1.0.0 — One trusted simulator worker
+
+| Feature | Notes | Progress |
+|---|---|---|
+| Native menu app and persistent per-user service | F-01; construction and separate acceptance remain pending. | F-01: 0/2 slices; open: S-01, S-02; acceptance: pending; Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence. |
+| Secure pairing and truthful readiness | F-02; construction and separate acceptance remain pending. | F-02: 0/2 slices; open: S-03, S-04; acceptance: pending; Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed. |
+| One globally admitted simulator | F-03; construction and separate acceptance remain pending. | F-03: 0/1 slices; open: S-05; acceptance: pending; Two competing real jobs plus local unmanaged simulator use never exceed one laptop simulator; waiting ticket and unavailable-state refusal observed. |
+| Exact artifact and remote unit evidence | F-04; construction and separate acceptance remain pending. | F-04: 0/3 slices; open: S-06, S-07, S-08; acceptance: pending; Real Studio-built unit partition with matching manifest/environment and raw evidence; deliberate failure retained; complete local+remote gate has Studio-only proof. |
+| Fenced recovery and safe pause/drain | F-05; construction and separate acceptance remain pending. | F-05: 0/2 slices; open: S-09, S-10; acceptance: pending; Disconnect, sleep, restart, late/duplicate results and uncertain cleanup observed on real hosts; pause/drain/stop preserve claims and evidence correctly. |
+| Simulator UI after real unit acceptance | F-06; construction and separate acceptance remain pending. | F-06: 0/1 slices; open: S-11; acceptance: pending; Accepted real remote unit and complete paired gate precede opt-in; declared real simulator UI partition respects Worker UI gate; physical and macOS pointer work stays local. |
+| Reviewed native interface and real-host rollout | F-07; construction and separate acceptance remain pending. | F-07: 0/2 slices; open: S-12, S-13; acceptance: pending; Native light/dark state captures inspected and explicitly accepted by Greg; signed two-host lifecycle, drain/disable and local-only fallback accepted separately. |
+
+The first phase proves remote unit execution without compiling on the Worker. Simulator UI is a second phase of this milestone, disabled until the real remote unit and paired whole-gate evidence are accepted. Finishing construction does not mark the milestone shipped. No date is committed.
+
+## Deliberately not doing
+
+Remote compilation/package resolution, signing services, Git credentials, pushes, queue/runner duplication, physical-device dispatch, macOS pointer-driving UI, cloud scheduling, public store/marketing enrollment and release/upload actions are outside this milestone. The Studio’s iPad stays separate device evidence.
+
+## Parking lot
+
+Additional workers, broader Xcode compatibility and measured laptop feasibility beyond the initial one-simulator policy require later evidence and scope. No scheduled benchmark is planned.
