@@ -39,3 +39,9 @@ At implementation, resolve sibling paths from the registered final layout and re
 No acceptance exists yet. Future `docs/ACCEPTANCE.md` records real Studio and MacBook identities/toolchains, exact core/Control/adapter/candidate revisions, manifest hashes and attempts. It must distinguish fixture checks, real unit, complete gate, failure recovery, one-slot/unmanaged competition, simulator UI, lifecycle and native visual approval. Only the existing Studio queue owner proves remote landing. No Worker partition issues a whole-run stamp.
 
 This is an internal `tool_repos` subject. App Store, Firebase, IAP, marketing, PortfolioKit and public release enrollment are not dependencies. No implementation, helper installation, runtime permission change or external publication is authorized by planning these rows.
+
+## Lane and integration handoffs
+
+[LANES.md](../LANES.md) assigns W0 foundation/shared-file integration/rollout (S-01, S-02, S-13), W1 serial Worker flow (S-03–S-10), W2 simulator UI (S-11), and W3 native review (S-12). It defines the exact leaf-file ownership, frozen app/service entry points, project/catalogue/test seams and documentation/tracker integration windows. Read it before claiming a row.
+
+W2/W3 overlap is conditional on the S-10 interface freeze, W1’s native-view handoff and truly disjoint leaf edits; every shared-file change is integrated serially by W0. Otherwise run them serially. A free lane never bypasses a qualified core/Control/claude-config prerequisite or S-11’s real-unit/whole-gate acceptance. The handoff records actual landed dependency revisions, not a declaration that future endpoints already exist.

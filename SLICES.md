@@ -58,23 +58,25 @@ briefs; `git grep -n 'S-NN' -- SLICES.md docs/slices/` finds a brief in either.
 
 ---
 
+Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and each lane has at most one active worker. Dependencies and pending host acceptance still govern eligibility. Shared project, entry points, catalogues and test seams require the integration handoff described there; a lane assignment alone grants no parallel editing rights.
+
 ## v1.0.0 — One trusted simulator worker
 
-| ID | Slice | Done when | Depends on | Landed |
-|---|---|---|---|---|
-| S-01 | A fixture job reaches the native menu | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | |
-| S-02 | The service outlives its menu app | Closing and reopening the client reconnects to the same per-user service session | S-01 | |
-| S-03 | Only the paired Studio can assign work | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | |
-| S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | |
-| S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | |
-| S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | |
-| S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | |
-| S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | |
-| S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | |
-| S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | |
-| S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | |
-| S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | |
-| S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | |
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+| S-01 | A fixture job reaches the native menu | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | | W0 |
+| S-02 | The service outlives its menu app | Closing and reopening the client reconnects to the same per-user service session | S-01 | | W0 |
+| S-03 | Only the paired Studio can assign work | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | | W1 |
+| S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | | W1 |
+| S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | | W1 |
+| S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | | W1 |
+| S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | | W1 |
+| S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | | W1 |
+| S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | | W1 |
+| S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | | W1 |
+| S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
+| S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
+| S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
 
 ### S-01 — A fixture job reaches the native menu
 
