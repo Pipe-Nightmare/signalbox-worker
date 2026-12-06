@@ -1,6 +1,6 @@
 # Signalbox Worker — Integration ownership
 
-All entries are planned. This cut implements none of the original umbrella S-68–S-83 in `claude-config`; it assigns component owners without striking or rewriting those rows. The canonical architecture is [core’s architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md). Original specification provenance is in [SPEC.md](../SPEC.md#authority-and-references).
+S-01 now consumes the exact Core S-07 revision recorded in ../Dependencies.json; later runtime entries remain planned. This cut implements none of the original umbrella S-68–S-83 in `claude-config`; it assigns component owners without striking or rewriting those rows. The canonical architecture is [core’s architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md). Original specification provenance is in [SPEC.md](../SPEC.md#authority-and-references).
 
 ## Dependency order
 

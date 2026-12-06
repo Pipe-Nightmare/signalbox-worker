@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "snapshot": {
+        "source": {
+          "machine": {
+            "installationID": "00000000-0000-0000-0000-000000000001"
+          },
+          "localSourceID": "leases"
+        },
+        "generation": "10000000-0000-0000-0000-000000000001",
+        "sequence": 1,
+        "observedAtNanoseconds": 9000000000000,
+        "receivedAtNanoseconds": 100,
+        "values": {
+          "jobs": {
+            "fixture-job": {
+              "explicit": {
+                "_0": {
+                  "version": 1,
+                  "identity": {
+                    "controller": {
+                      "machine": {
+                        "installationID": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "instanceID": "10000000-0000-0000-0000-000000000001",
+                      "epoch": 1
+                    },
+                    "runID": "20000000-0000-0000-0000-000000000001"
+                  },
+                  "repository": {
+                    "key": "signalbox-worker"
+                  },
+                  "branch": "slice/source-identity",
+                  "submittedCommit": "submitted",
+                  "candidateCommit": "candidate",
+                  "candidateTree": "tree",
+                  "batchMembers": [
+                    {
+                      "repository": {
+                        "key": "signalbox-worker"
+                      },
+                      "workItems": [
+                        {
+                          "identity": {
+                            "repository": {
+                              "key": "signalbox-worker"
+                            },
+                            "sourceRevision": "tracker-v1",
+                            "kind": "slice",
+                            "id": "S-02"
+                          },
+                          "title": "A fixture job reaches the native menu"
+                        }
+                      ]
+                    }
+                  ],
+                  "gate": "verify",
+                  "plan": "all",
+                  "configuration": "Debug",
+                  "stage": "testing",
+                  "partitionID": "unit",
+                  "attemptGeneration": 1
+                }
+              }
+            }
+          },
+          "resources": {}
+        },
+        "ageNanoseconds": 25,
+        "status": "current",
+        "snapshotRequired": false
+      },
+      "resources": {},
+      "queues": [],
+      "devices": [],
+      "evidence": []
+    }
+  ]
+}

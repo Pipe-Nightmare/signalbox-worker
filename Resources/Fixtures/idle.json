@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "snapshot": {
+        "source": {
+          "machine": {
+            "installationID": "00000000-0000-0000-0000-000000000001"
+          },
+          "localSourceID": "leases"
+        },
+        "generation": "10000000-0000-0000-0000-000000000001",
+        "sequence": 1,
+        "observedAtNanoseconds": 9000000000000,
+        "receivedAtNanoseconds": 100,
+        "values": {
+          "jobs": {},
+          "resources": {}
+        },
+        "ageNanoseconds": 25,
+        "status": "empty",
+        "snapshotRequired": false
+      },
+      "resources": {},
+      "queues": [],
+      "devices": [],
+      "evidence": []
+    }
+  ]
+}

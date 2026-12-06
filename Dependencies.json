@@ -1,0 +1,6 @@
+{
+  "signalbox-core": {
+    "repository": "https://gitlab.com/tools5921030/signalbox/signalbox-core.git",
+    "revision": "4b9d449e6f9de4c06caa5d7ac65bbccff2aa322d"
+  }
+}

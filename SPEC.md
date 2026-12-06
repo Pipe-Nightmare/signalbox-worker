@@ -1,6 +1,6 @@
 # Signalbox Worker — Specification
 
-Status: planning only, 2026-12-05. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
+Status: S-01 local native fixture construction, 2026-12-06; all runtime and separate acceptance requirements remain pending. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
 
 ## Authority and references
 
@@ -10,7 +10,7 @@ This repo owns the native Worker app, bundled WorkerService, local XPC client, o
 
 ## Native application and lifecycle
 
-Use SwiftUI and AppKit for a quiet menu bar app, with `Signalbox Worker.app` bundling a per-user LaunchAgent through `SMAppService`. Proposed paths are `SignalboxWorker.xcodeproj`, `Apps/Worker/`, `Services/WorkerService/`, `Tests/WorkerTests/`, `Tests/WorkerAppTests/`, `Resources/` and `tools/`. These paths do not exist yet. No bundle ID, signing team, deployment target or provisioning record is invented by this plan; establish them from the actual developer environment at implementation.
+Use SwiftUI and AppKit for a quiet menu bar app, with `Signalbox Worker.app` bundling a per-user LaunchAgent through `SMAppService`. Proposed paths are `SignalboxWorker.xcodeproj`, `Apps/Worker/`, `Services/WorkerService/`, `Tests/WorkerTests/`, `Tests/WorkerAppTests/`, `Resources/` and `tools/`. The S-01 project, native menu, fixture seams, tests, resources and launchers now exist; later paths remain proposed. Local development identity and macOS 14 target are documented in docs/NATIVE-FOUNDATION.md; no service provisioning or rollout acceptance is claimed.
 
 One supervisor per machine/execution user survives closing or quitting the app; reopening or starting another UI instance reconnects to it through authenticated same-team/client XPC. UI closure differs from logout, reboot or permission revocation. There is no pre-login execution promise or privileged daemon. Missing/revoked service permission remains a visible setup state.
 

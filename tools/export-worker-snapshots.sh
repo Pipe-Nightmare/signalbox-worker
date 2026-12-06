@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+[[ $# -eq 1 && "$1" == /* ]] || { echo 'Use an absolute new evidence directory' >&2; exit 2; }
+out="$1"
+[[ ! -e "$out" ]] || { echo 'Export directory already exists' >&2; exit 2; }
+mkdir -p "$out"
+"$repo/test/run.sh" --arena "${SIGNALBOX_WORKER_ARENA:-$HOME/DerivedData/adhoc/signalbox-worker-s01}" --build-only
+for fixture in active idle unknown long-title; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --fixture "$fixture" --appearance "$appearance" --capture "$out/$fixture-$appearance.png" --state "$out/$fixture-$appearance.json"
+  done
+done

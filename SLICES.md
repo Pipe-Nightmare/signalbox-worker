@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. Every row is planned and its Landed cell empty. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 has a local candidate; every Landed cell remains empty. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -96,6 +96,8 @@ Dependencies: signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07. All
 **Demonstrate** Run the newly documented launcher in fixture mode; export a native menu/popover image and state record headlessly. Confirm one supplied job and Unpaired are visible; mark it fixture evidence.
 
 **Out of scope** Live service registration is S-02; real network pairing is S-03; no claimed live execution.
+
+**Construction checkpoint 2026-12-06:** Native app and headless fixture PNG/state exports are built on `codex/signalbox-worker-s01-20261206`. App-hosted tests stalled before main twice and were stopped with exit 2; no test pass, coverage or landing is claimed. Row remains open. Resume from `/Users/greg/BuildDrive/runs/signalbox-work-project-20261206/signalbox-worker-S-01-receipt.md` before starting another candidate.
 
 ### S-02 — The service outlives its menu app
 

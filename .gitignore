@@ -1,0 +1,6 @@
+build/
+.build/
+graft/
+*.xcuserstate
+xcuserdata/
+*.profraw

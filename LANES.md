@@ -1,6 +1,6 @@
 # Signalbox Worker — Construction lanes
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. All 13 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
+Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 establishes the native fixture foundation; the other 12 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
 
 ## Assignment and order
 

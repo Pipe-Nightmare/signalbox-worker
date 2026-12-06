@@ -1,0 +1,516 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0960546B39B84049473EC808 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */; };
+		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
+		275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92EF263C435B1FB3499A19DF /* SignalboxCore */; };
+		4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */; };
+		61603EA21B1254592055AD91 /* FixtureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */; };
+		63C26B0D7CDB8199A22A77E9 /* unknown.json in Resources */ = {isa = PBXBuildFile; fileRef = 6D5B3C7D31C8372F481E7CA4 /* unknown.json */; };
+		64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
+		76E81DC3BB763FC04BB788C0 /* active.json in Resources */ = {isa = PBXBuildFile; fileRef = D5C0EB95F6FDE0C7E684F783 /* active.json */; };
+		79CD6860E5C52FFF1D61059A /* WorkerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10101A7ACDF2CB13966FC /* WorkerApp.swift */; };
+		97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A941B9A364029F5DFECA61A /* FixtureTests.swift */; };
+		9B3D03C00149A7E7428DC0C1 /* long-title.json in Resources */ = {isa = PBXBuildFile; fileRef = 0DEA1761EBEC0851AF9E883B /* long-title.json */; };
+		DB636AFBEC28409FE187B71A /* idle.json in Resources */ = {isa = PBXBuildFile; fileRef = C04443B11F0D14E1D399213B /* idle.json */; };
+		E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		57C96E4B4D4D07EF04B171A1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E3CF4A5BB7B91B49893AC3B1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B310701327795EC733CB29D9;
+			remoteInfo = SignalboxWorker;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0DEA1761EBEC0851AF9E883B /* long-title.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "long-title.json"; path = "Resources/Fixtures/long-title.json"; sourceTree = "<group>"; };
+		36E10101A7ACDF2CB13966FC /* WorkerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerApp.swift; path = Apps/Worker/WorkerApp.swift; sourceTree = "<group>"; };
+		4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureSession.swift; path = Services/WorkerService/FixtureSession.swift; sourceTree = "<group>"; };
+		6D5B3C7D31C8372F481E7CA4 /* unknown.json */ = {isa = PBXFileReference; includeInIndex = 1; name = unknown.json; path = Resources/Fixtures/unknown.json; sourceTree = "<group>"; };
+		8A941B9A364029F5DFECA61A /* FixtureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureTests.swift; path = Tests/WorkerTests/FixtureSessionTests.swift; sourceTree = "<group>"; };
+		9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		9E8EB302318E06DDC189EC78 /* Signalbox Worker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Signalbox Worker.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C04443B11F0D14E1D399213B /* idle.json */ = {isa = PBXFileReference; includeInIndex = 1; name = idle.json; path = Resources/Fixtures/idle.json; sourceTree = "<group>"; };
+		D5C0EB95F6FDE0C7E684F783 /* active.json */ = {isa = PBXFileReference; includeInIndex = 1; name = active.json; path = Resources/Fixtures/active.json; sourceTree = "<group>"; };
+		EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; name = Localizable.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
+		F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerMenu.swift; path = Apps/Worker/WorkerMenu.swift; sourceTree = "<group>"; };
+		F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxWorkerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		94D558B4BF8260C1343455C6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */,
+				275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CEB2D7D0769D0B4DD7D77D2E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */,
+				0960546B39B84049473EC808 /* SignalboxCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		04FF366E7980A0A4224BCB56 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E0FE6918E7DF0F300C36EB19 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		9A733CB492DB8E5722629AE9 = {
+			isa = PBXGroup;
+			children = (
+				B17E19CD39E6E4836A46C348 /* Products */,
+				04FF366E7980A0A4224BCB56 /* Frameworks */,
+				36E10101A7ACDF2CB13966FC /* WorkerApp.swift */,
+				4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */,
+				F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */,
+				8A941B9A364029F5DFECA61A /* FixtureTests.swift */,
+				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
+				D5C0EB95F6FDE0C7E684F783 /* active.json */,
+				C04443B11F0D14E1D399213B /* idle.json */,
+				0DEA1761EBEC0851AF9E883B /* long-title.json */,
+				6D5B3C7D31C8372F481E7CA4 /* unknown.json */,
+			);
+			sourceTree = "<group>";
+		};
+		B17E19CD39E6E4836A46C348 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9E8EB302318E06DDC189EC78 /* Signalbox Worker.app */,
+				F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E0FE6918E7DF0F300C36EB19 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A6F186F948124190681535D7 /* SignalboxWorkerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D599B87F5C0CE996AE7D14B6 /* Build configuration list for PBXNativeTarget "SignalboxWorkerTests" */;
+			buildPhases = (
+				AA9A09C48AB3D5AF04666011 /* Sources */,
+				CEB2D7D0769D0B4DD7D77D2E /* Frameworks */,
+				E076AC06BD81DC89184A65F0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5B5A9619DB2E1831CFB673B1 /* PBXTargetDependency */,
+			);
+			name = SignalboxWorkerTests;
+			packageProductDependencies = (
+				5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */,
+			);
+			productName = SignalboxWorkerTests;
+			productReference = F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B310701327795EC733CB29D9 /* SignalboxWorker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0D6040EDD4F3484A3781852 /* Build configuration list for PBXNativeTarget "SignalboxWorker" */;
+			buildPhases = (
+				2EFE67A6348223E89FE0AD08 /* Sources */,
+				94D558B4BF8260C1343455C6 /* Frameworks */,
+				BCDC3AE0D3167223415D9825 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SignalboxWorker;
+			packageProductDependencies = (
+				92EF263C435B1FB3499A19DF /* SignalboxCore */,
+			);
+			productName = SignalboxWorker;
+			productReference = 9E8EB302318E06DDC189EC78 /* Signalbox Worker.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E3CF4A5BB7B91B49893AC3B1 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = CDC390E390591D6680F942AC /* Build configuration list for PBXProject "SignalboxWorker" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				es,
+				de,
+				fr,
+				ja,
+				Base,
+			);
+			mainGroup = 9A733CB492DB8E5722629AE9;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */,
+			);
+			preferredProjectObjectVersion = 100;
+			productRefGroup = B17E19CD39E6E4836A46C348 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B310701327795EC733CB29D9 /* SignalboxWorker */,
+				A6F186F948124190681535D7 /* SignalboxWorkerTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BCDC3AE0D3167223415D9825 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */,
+				76E81DC3BB763FC04BB788C0 /* active.json in Resources */,
+				DB636AFBEC28409FE187B71A /* idle.json in Resources */,
+				9B3D03C00149A7E7428DC0C1 /* long-title.json in Resources */,
+				63C26B0D7CDB8199A22A77E9 /* unknown.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E076AC06BD81DC89184A65F0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2EFE67A6348223E89FE0AD08 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				79CD6860E5C52FFF1D61059A /* WorkerApp.swift in Sources */,
+				61603EA21B1254592055AD91 /* FixtureSession.swift in Sources */,
+				4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA9A09C48AB3D5AF04666011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5B5A9619DB2E1831CFB673B1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SignalboxWorker;
+			target = B310701327795EC733CB29D9 /* SignalboxWorker */;
+			targetProxy = 57C96E4B4D4D07EF04B171A1 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0AC7A4C203BB8FD6C7F1E59B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker;
+				PRODUCT_MODULE_NAME = SignalboxWorker;
+				PRODUCT_NAME = "Signalbox Worker";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		183AC734FC0C37657C7DEC5D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		4DFEF6BE7BF3BE3EC34BF645 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.tests;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Signalbox Worker.app/Contents/MacOS/Signalbox Worker";
+			};
+			name = Release;
+		};
+		6A8332C64F98E1ABDBBF91EA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.tests;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Signalbox Worker.app/Contents/MacOS/Signalbox Worker";
+			};
+			name = Debug;
+		};
+		8B45301629359405BFBDC0FA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		CAB743A333DE9864917730B5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker;
+				PRODUCT_MODULE_NAME = SignalboxWorker;
+				PRODUCT_NAME = "Signalbox Worker";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B0D6040EDD4F3484A3781852 /* Build configuration list for PBXNativeTarget "SignalboxWorker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CAB743A333DE9864917730B5 /* Release */,
+				0AC7A4C203BB8FD6C7F1E59B /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CDC390E390591D6680F942AC /* Build configuration list for PBXProject "SignalboxWorker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				183AC734FC0C37657C7DEC5D /* Debug */,
+				8B45301629359405BFBDC0FA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D599B87F5C0CE996AE7D14B6 /* Build configuration list for PBXNativeTarget "SignalboxWorkerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4DFEF6BE7BF3BE3EC34BF645 /* Release */,
+				6A8332C64F98E1ABDBBF91EA /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://gitlab.com/tools5921030/signalbox/signalbox-core.git";
+			requirement = {
+				kind = revision;
+				revision = 4b9d449e6f9de4c06caa5d7ac65bbccff2aa322d;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */;
+			productName = SignalboxCore;
+		};
+		92EF263C435B1FB3499A19DF /* SignalboxCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */;
+			productName = SignalboxCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E3CF4A5BB7B91B49893AC3B1 /* Project object */;
+}

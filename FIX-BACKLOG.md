@@ -10,7 +10,7 @@ Only applicable open findings appear below. Root tracking documents and semver p
 
 **State:** ❌
 
-**Evidence:** First audit at `ab2b808` reported exactly: “no test/run.sh at the repo root”. `test/run.sh` is absent; there is no source implementation or `.gitlab-ci.yml`. The repository is explicitly planning only (`README.md`).
+**Evidence:** First audit at `ab2b808` reported exactly: “no test/run.sh at the repo root”. The S-01 local candidate now contains executable `test/run.sh` and meaningful native behavioural tests; `.gitlab-ci.yml` remains absent. The path/executable portion of the exact Check is locally satisfied, but native test execution/coverage and candidate landing remain inconclusive. The finding is retained until that candidate is verified and landed. The repository is explicitly planning only (`README.md`).
 
 **Fix:** S-01 creates an executable entry point that runs meaningful Worker tests once the native skeleton exists. Any later CI pipeline must invoke that entry point. CI setup is implementation work, not this onboarding task.
 
