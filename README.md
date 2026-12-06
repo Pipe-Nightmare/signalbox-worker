@@ -9,6 +9,13 @@ This is an internal native macOS menu bar app and per-user background service, p
 - [Integration ownership](docs/INTEGRATION.md) maps the original fleet plan and cross-repository prerequisites.
 - [Agent guidance](CLAUDE.md), [issues](ISSUES.md), [standards backlog](FIX-BACKLOG.md) and [decisions](DECISIONS.md) keep construction separate from approval.
 
-Shared contracts and the canonical three-repository architecture live in [signalbox-core](../signalbox-core/docs/ARCHITECTURE.md). [signalbox-control](../signalbox-control) owns the Studio service and native dashboard. The mature Python/shell lease and verifier adapters stay in `claude-config`.
+Shared contracts and the canonical three-repository architecture live in [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md). [signalbox-control](https://github.com/Pipe-Nightmare/signalbox-control) owns the Studio service and native dashboard. The mature Python/shell lease and verifier adapters stay in `claude-config`.
 
 Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](docs/NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. [Developer installation](docs/INSTALLATION.md) documents the signed service menu, local connection diagnostics and remaining host acceptance. No CI pipeline is configured.
+
+## Repository hosting
+
+GitHub under [Pipe Nightmare](https://github.com/Pipe-Nightmare) is the authoritative
+source for Signalbox Core, Control and Worker. The earlier private GitLab repositories
+are retained as migration recovery copies. This is a development preview; publication
+does not establish live integration, real-host acceptance or release readiness.

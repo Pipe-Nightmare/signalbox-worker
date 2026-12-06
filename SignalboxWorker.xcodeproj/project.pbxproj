@@ -664,7 +664,7 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://gitlab.com/tools5921030/signalbox/signalbox-core.git";
+			repositoryURL = "https://github.com/Pipe-Nightmare/signalbox-core.git";
 			requirement = {
 				kind = revision;
 				revision = 4b9d449e6f9de4c06caa5d7ac65bbccff2aa322d;

@@ -13,3 +13,12 @@ Independent laptop merge runners, remote compilation and a shared shell endpoint
 **RESOLVED 2026-12-05 — recorded design scope:** From the native fleet review and rollout contract, fixtures, implementation checks, real-unit acceptance, whole-gate acceptance, native lifecycle and Greg’s visual first look are separate records. Unit acceptance precedes remote simulator UI enablement.
 
 Treating model tests or agent inspection as human visual approval is excluded by that contract; none of these acceptances has occurred. No direct user quotation is claimed here.
+
+## D-03 · Where is the public project hosted? — RESOLVED
+
+**RESOLVED 2026-12-06 by Greg:** move Signalbox from GitLab to public GitHub
+repositories owned by Pipe Nightmare (`Pipe-Nightmare`). Preserve the three repository
+owners and their existing histories. GitHub becomes authoritative; the private GitLab
+repositories remain recovery copies. Local Git operations use the authorised SSH account.
+This supersedes the earlier private-hosting direction without changing construction,
+verification, installation or product-acceptance requirements.
