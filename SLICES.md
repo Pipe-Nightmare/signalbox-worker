@@ -66,7 +66,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 |---|---|---|---|---|---|
 | ~~S-01~~ | ~~A fixture job reaches the native menu~~ | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | 2026-12-06 | W0 |
 | ~~S-02~~ | ~~The service outlives its menu app~~ | Closing and reopening the client reconnects to the same per-user service session | S-01 | 2026-12-06 | W0 |
-| S-03 | Only the paired Studio can assign work | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | | W1 |
+| ~~S-03~~ | ~~Only the paired Studio can assign work~~ | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | 2026-12-06 | W1 |
 | S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | | W1 |
 | S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | | W1 |
 | S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | | W1 |
@@ -77,26 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-03 — Only the paired Studio can assign work
-
-**Feature** F-02 — Secure pairing and truthful readiness, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/PairingStore.swift`, `Services/WorkerService/ControllerConnection.swift`, `Apps/Worker/PairingView.swift`, `Tests/WorkerTests/PairingTests.swift`, pairing sections of `docs/INSTALLATION.md`.
-
-**Context** Reuse [pairing](SPEC.md#pairing-and-transport) and core S-03 framed/trust contracts, pinned at implementation. Control’s complementary pairing endpoint is required for real paired acceptance, not fixture-backed construction. Network.framework initiates outbound mutual TLS; secure storage is per user. Discovery and matching-code display do not grant trust by themselves.
-Dependencies: S-02, signalbox-core:S-03. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- approved short-lived pairing pins exactly one controller; expired approval and changed identity require a new pairing;
-- unpaired/revoked peer, unsupported protocol major, malformed/oversized frame and wrong operation are refused;
-- reconnect uses pinned identity; no Worker listener or arbitrary shell-command operation is exposed;
-- bounded transfer cannot block control traffic; secure-key material never enters diagnostic output;
-- pairing/setup/error strings have en/es/de/fr/ja entries; real certificate/XPC enforcement needs signed paired-host evidence.
-
-**Demonstrate** Against a deterministic controller fixture, record successful approved connection and each rejection. Then record real mutual-TLS pairing with Control when its endpoint is available, without marking fixtures as that acceptance.
-
-**Out of scope** Readiness S-04, simulator admission S-05 and artifact execution S-06/S-07.
 
 ### S-04 — Readiness says why work cannot start
 

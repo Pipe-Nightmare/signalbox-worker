@@ -1,0 +1,3 @@
+# Test-only TLS identity
+
+`test-only.p12` (password `fixture-only`) and `test-only.cer` are public fixture material for app-hosted loopback mutual TLS. They are copied only into the test bundle. The test imports the identity into process memory only on macOS 15+, never into the user's Keychain, and tears down its loopback listener/connections. The shipping Worker has no listener and never reads these files. Never use this known private key to enroll a real host. Expiry is intentionally tested using an injected X.509 verification date; a future fixture refresh must regenerate both files and retain the same test-only boundary.

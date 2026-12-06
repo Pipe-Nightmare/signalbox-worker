@@ -1,6 +1,6 @@
 # Signalbox Worker — Specification
 
-Status: S-01 fixture and S-02 signed per-user lifecycle construction tested, 2026-12-06; local reconnect and idle stop demonstrated. Pairing/execution and broader host/visual acceptance remain pending. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
+Status: S-01 fixture and S-02 signed per-user lifecycle construction tested, 2026-12-06; local reconnect and idle stop demonstrated. S-03 native pairing boundary and fixture/loopback checks are constructed; real paired-host acceptance, execution and broader host/visual acceptance remain pending. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
 
 ## Authority and references
 
@@ -10,7 +10,7 @@ This repo owns the native Worker app, bundled WorkerService, local XPC client, o
 
 ## Native application and lifecycle
 
-Use SwiftUI and AppKit for a quiet menu bar app, with `Signalbox Worker.app` bundling a per-user LaunchAgent through `SMAppService`. Proposed paths are `SignalboxWorker.xcodeproj`, `Apps/Worker/`, `Services/WorkerService/`, `Tests/WorkerTests/`, `Tests/WorkerAppTests/`, `Resources/` and `tools/`. The native project, menu, fixture seams, signed bundled helper, authenticated local client, tests, resources and launchers now exist; pairing/execution paths remain proposed. Local development identity and macOS 14 target are documented in docs/NATIVE-FOUNDATION.md. Signed per-user installation, reconnect and idle stop were exercised locally as documented in docs/INSTALLATION.md; full lifecycle and two-host rollout acceptance remain separate and pending.
+Use SwiftUI and AppKit for a quiet menu bar app, with `Signalbox Worker.app` bundling a per-user LaunchAgent through `SMAppService`. Proposed paths are `SignalboxWorker.xcodeproj`, `Apps/Worker/`, `Services/WorkerService/`, `Tests/WorkerTests/`, `Tests/WorkerAppTests/`, `Resources/` and `tools/`. The native project, menu, fixture seams, signed bundled helper, authenticated local client, tests, resources and launchers now exist; native pairing paths now exist; readiness and execution paths remain proposed. Local development identity and macOS 14 target are documented in docs/NATIVE-FOUNDATION.md. Signed per-user installation, reconnect and idle stop were exercised locally as documented in docs/INSTALLATION.md; full lifecycle and two-host rollout acceptance remain separate and pending.
 
 One supervisor per machine/execution user survives closing or quitting the app; reopening or starting another UI instance reconnects to it through authenticated same-team/client XPC. UI closure differs from logout, reboot or permission revocation. There is no pre-login execution promise or privileged daemon. Missing/revoked service permission remains a visible setup state.
 

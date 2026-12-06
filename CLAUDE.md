@@ -2,7 +2,7 @@
 
 ## State and authority
 
-This repository has verified S-01 fixture and S-02 signed per-user lifecycle foundations; pairing and execution remain planned. Read `SPEC.md`, `ROADMAP.md`, `SLICES.md`, `ROADMAP-LINKS.md`, [LANES.md](LANES.md), `DECISIONS.md` and `docs/INTEGRATION.md` before construction. Source paths and test names in briefs are proposed, not existing seams. The shared system authority is `../signalbox-core/docs/ARCHITECTURE.md`; consume its committed contracts rather than duplicating wire models. Mature lease/verifier adapters stay in `claude-config`. Control remains the Studio queue and aggregate-verdict authority.
+This repository has verified S-01 fixture, S-02 signed per-user lifecycle and S-03 fixture-backed native pairing foundations; real paired-host acceptance and execution remain pending. Read `SPEC.md`, `ROADMAP.md`, `SLICES.md`, `ROADMAP-LINKS.md`, [LANES.md](LANES.md), `DECISIONS.md` and `docs/INTEGRATION.md` before construction. Source paths and test names in briefs are proposed, not existing seams. The shared system authority is `../signalbox-core/docs/ARCHITECTURE.md`; consume its committed contracts rather than duplicating wire models. Mature lease/verifier adapters stay in `claude-config`. Control remains the Studio queue and aggregate-verdict authority.
 
 ## Boundaries
 

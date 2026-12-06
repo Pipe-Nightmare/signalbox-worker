@@ -18,6 +18,7 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
 }
 @objc protocol WorkerServiceRPC {
     func snapshot(reply: @escaping (Data) -> Void)
+    func pairing(action: String, payload: Data, reply: @escaping (Data) -> Void)
     func stopIfIdle(reply: @escaping (Bool) -> Void)
 }
 
@@ -28,9 +29,13 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     private let processID: Int32
     private var activeWorkID: String?
     private var stopping = false
+    private let pairingAction: @MainActor @Sendable (String, Data) async -> Data
     private let terminateSelf: @Sendable () -> Void
-    init(processID: Int32 = getpid(), terminateSelf: @escaping @Sendable () -> Void) {
-        self.processID = processID; self.terminateSelf = terminateSelf
+    init(processID: Int32 = getpid(),
+         pairingAction: @escaping @MainActor @Sendable (String, Data) async -> Data = { action, payload in
+             await PairingService.shared.perform(action, payload: payload)
+         }, terminateSelf: @escaping @Sendable () -> Void) {
+        self.processID = processID; self.terminateSelf = terminateSelf; self.pairingAction = pairingAction
     }
     func state() -> ServiceSessionSnapshot {
         lock.lock(); defer { lock.unlock() }
@@ -41,6 +46,9 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !stopping else { return false }
         activeWorkID = identity; return true
+    }
+    func pairing(action: String, payload: Data, reply: @escaping (Data) -> Void) {
+        Task { @MainActor in reply(await pairingAction(action, payload)) }
     }
     func snapshot(reply: @escaping (Data) -> Void) {
         // This fixed, bounded record has no user-provided encoding types.
@@ -75,6 +83,7 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             // Exit this process only, after the reply has been sent. No other process is searched or signalled.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { exit(0) }
         }
+        Task { @MainActor in _ = PairingService.shared }
         let delegate = WorkerServiceListener(supervisor: supervisor)
         let listener = NSXPCListener(machServiceName: WorkerServiceIdentity.helper)
         listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))

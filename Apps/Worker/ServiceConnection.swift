@@ -33,9 +33,14 @@ enum ServiceRegistration: String, Codable, CaseIterable {
     func unregister() async throws { try await service.unregister() }
 }
 protocol ServiceTransport: AnyObject {
+    func pairing(action: String, payload: Data) async throws -> PairingSnapshot
     func snapshot() async throws -> ServiceSessionSnapshot
     func stopIfIdle() async throws -> Bool
     func close()
+}
+
+extension ServiceTransport {
+    func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
 }
 
 /// Completes once across a reply, invalidation, error and timeout; never blocks a cooperative thread.
@@ -88,6 +93,13 @@ final class XPCServiceTransport: ServiceTransport {
     func stopIfIdle() async throws -> Bool {
         try await request { proxy, reply in proxy.stopIfIdle { reply.finish(.success($0)) } }
     }
+    func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
+        try await request { proxy, reply in
+            proxy.pairing(action: action, payload: payload) { data in
+                reply.finish(Result { try JSONDecoder().decode(PairingSnapshot.self, from: data) })
+            }
+        }
+    }
     func close() { connection?.invalidate(); connection = nil }
     deinit { connection?.invalidate() }
 }
@@ -95,6 +107,7 @@ final class XPCServiceTransport: ServiceTransport {
 @MainActor final class ServiceConnection: ObservableObject {
     @Published private(set) var registration: ServiceRegistration = .missing
     @Published private(set) var session: ServiceSessionSnapshot?
+    @Published private(set) var pairing = PairingSnapshot(status: "Unpaired")
     @Published private(set) var issue: String?
     private let registrar: any ServiceRegistering
     private let transport: any ServiceTransport
@@ -112,6 +125,7 @@ final class XPCServiceTransport: ServiceTransport {
             registration = registrar.status
             guard registration == .enabled else { disconnect(); return }
             session = value
+            if let snapshot = try? await transport.pairing(action: "snapshot", payload: Data()) { pairing = snapshot }
         } catch {
             disconnect(); registration = registrar.status
             if registration == .enabled { issue = "Service connection unavailable" }
@@ -128,7 +142,11 @@ final class XPCServiceTransport: ServiceTransport {
             try await registrar.unregister(); disconnect(); registration = registrar.status; issue = nil
         } catch { disconnect(); registration = registrar.status; issue = "Service stop failed" }
     }
-    func disconnect() { transport.close(); session = nil }
+    func pair(_ action: String, payload: Data = Data()) async {
+        do { pairing = try await transport.pairing(action: action, payload: payload) }
+        catch { pairing = .init(status: "Pairing failed") }
+    }
+    func disconnect() { transport.close(); session = nil; pairing = .init(status: "Unpaired") }
 }
 
 struct WorkerServiceMenu: View {
@@ -139,7 +157,12 @@ struct WorkerServiceMenu: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(text("Signalbox Worker")).font(.headline)
             Text(text(connection.label)).accessibilityLabel(text(connection.label))
-            Label(text("Unpaired"), systemImage: "link.badge.plus")
+            if connection.session != nil {
+                PairingView(snapshot: connection.pairing, language: language,
+                    begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
+                    approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
+                    revoke: { Task { await connection.pair("revoke") } })
+            } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
             Label(text("Execution disabled"), systemImage: "hand.raised")
             if let session = connection.session {
                 Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)

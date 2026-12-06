@@ -6,6 +6,7 @@ struct WorkerOptions: Equatable {
     var fixture = "unknown"
     var language = "en"
     var dark = false
+    var pairingFixture: String?
     var capture: String?
     var stateOutput: String?
     static func parse(_ arguments: [String]) throws -> Self {
@@ -14,6 +15,7 @@ struct WorkerOptions: Equatable {
             guard index + 1 < arguments.count else { throw Invalid.arguments }
             let value = arguments[index + 1]
             switch arguments[index] {
+            case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
             case "--appearance": guard ["light", "dark"].contains(value) else { throw Invalid.arguments }; result.dark = value == "dark"
@@ -32,6 +34,18 @@ struct WorkerOptions: Equatable {
     }
     @MainActor func export() throws {
         guard let capture else { return }
+        if let mode = pairingFixture {
+            let record = try PairingFixture.run()
+            var snapshot = record.snapshot
+            if mode == "pending" {
+                let store = try PairingStore(persistence: MemoryPairingPersistence(), now: { 100 })
+                _ = try store.propose(peer: PairingFixture.peer, binding: Data(repeating: 7, count: 64)); snapshot = store.snapshot()
+            } else if mode == "unpaired" { snapshot = .init(status: "Unpaired") }
+            else if mode == "error" { snapshot = .init(status: "Worker identity required") }
+            try NativePairingCapture.png(snapshot: snapshot, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput { try JSONEncoder().encode(PairingFixtureRecord(outcomes: record.outcomes, snapshot: snapshot)).write(to: URL(fileURLWithPath: stateOutput)) }
+            return
+        }
         try NativeWorkerCapture.png(state: state(), language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -45,7 +59,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()
@@ -58,11 +72,10 @@ struct WorkerOptions: Equatable {
                 }
                 let record = ServiceCommandRecord(registration: connection.registration, label: connection.label, session: connection.session)
                 if command.action == "capture" {
-                    let renderer = ImageRenderer(content: WorkerServiceMenu(connection: connection, language: command.language)
+                    let view = WorkerServiceMenu(connection: connection, language: command.language)
                         .environment(\.locale, Locale(identifier: command.language))
-                        .environment(\.colorScheme, command.dark ? .dark : .light))
-                    renderer.scale = 2
-                    guard let image = renderer.cgImage, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+                        .environment(\.colorScheme, command.dark ? .dark : .light)
+                    guard let data = try? NativePairingCapture.render(view) else { exit(1) }
                     FileHandle.standardOutput.write(data)
                 } else if let data = try? JSONEncoder().encode(record) {
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))

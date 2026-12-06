@@ -1,0 +1,313 @@
+import Foundation
+import Network
+import Security
+import CryptoKit
+import LocalAuthentication
+import SignalboxCore
+
+struct ControllerAddress: Codable, Equatable, Sendable {
+    let host: String
+    let port: UInt16
+    func validate() throws {
+        guard !host.isEmpty, host.utf8.count <= 253, !host.contains(where: { $0.isWhitespace || $0.isNewline }), port > 0 else { throw PairingFailure.invalidCandidate }
+    }
+}
+struct ControllerHello: Codable, Sendable {
+    let version: Int
+    let controller: ControllerIdentity
+    let workerNonce: Data
+    let controllerNonce: Data
+}
+struct WorkerHello: Encodable {
+    let version = 1
+    let lane: String
+    let nonce: Data
+}
+protocol ControllerByteStream: AnyObject, Sendable {
+    var fingerprint: PublicKeyFingerprint { get throws }
+    func read(_ count: Int) async throws -> Data
+    func write(_ data: Data) async throws
+    func close()
+}
+protocol ControllerDialing: Sendable {
+    func open(_ address: ControllerAddress, pin: PublicKeyFingerprint?) async throws -> any ControllerByteStream
+}
+/// The only production dialer creates outbound connections. There is no network listener.
+struct NativeControllerDialer: ControllerDialing {
+    let identityLabel: String
+    init(identityLabel: String = "com.signalbox.worker.tls.identity") { self.identityLabel = identityLabel }
+    func open(_ address: ControllerAddress, pin: PublicKeyFingerprint?) async throws -> any ControllerByteStream {
+        try address.validate()
+        let identity = try Self.identity(label: identityLabel)
+        return try await NativeTLSStream.connect(address: address, identity: identity, pin: pin)
+    }
+    static func identity(label: String) throws -> SecIdentity {
+        let context = LAContext(); context.interactionNotAllowed = true
+        let query: [String: Any] = [kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: label,
+            kSecReturnRef as String: true, kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne, kSecUseAuthenticationContext as String: context]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let item = result as? [String: Any], item[kSecAttrLabel as String] as? String == label,
+              let value = item[kSecValueRef as String], CFGetTypeID(value as CFTypeRef) == SecCertificateGetTypeID() else { throw PairingFailure.setupRequired }
+        var identity: SecIdentity?
+        guard SecIdentityCreateWithCertificate(nil, value as! SecCertificate, &identity) == errSecSuccess,
+              let identity else { throw PairingFailure.setupRequired }
+        return identity
+    }
+}
+/// Exactly-once completion across cancellation, timeout and Network callbacks.
+private final class NetworkReply<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    init(_ continuation: CheckedContinuation<T, Error>) { self.continuation = continuation }
+    func finish(_ result: Result<T, Error>) {
+        lock.lock(); let value = continuation; continuation = nil; lock.unlock()
+        value?.resume(with: result)
+    }
+}
+private final class VerifiedPin: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pin: PublicKeyFingerprint?
+    func set(_ pin: PublicKeyFingerprint?) { lock.lock(); self.pin = pin; lock.unlock() }
+    func get() -> PublicKeyFingerprint? { lock.lock(); defer { lock.unlock() }; return pin }
+}
+final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "com.signalbox.worker.tls", qos: .userInitiated)
+    private let lock = NSLock()
+    private var peerPin: PublicKeyFingerprint?
+    private init(connection: NWConnection) { self.connection = connection }
+    var fingerprint: PublicKeyFingerprint {
+        get throws { lock.lock(); defer { lock.unlock() }; guard let peerPin else { throw PairingFailure.closed }; return peerPin }
+    }
+    /// Public-key pin plus X.509 validity/signature checks. During enrollment only, the
+    /// presented leaf anchors its own chain; this establishes no persisted/work trust.
+    static func validate(_ trust: SecTrust, pin: PublicKeyFingerprint?) -> PublicKeyFingerprint? {
+        guard let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = certificates.first,
+              let key = SecCertificateCopyKey(leaf), let bytes = SecKeyCopyExternalRepresentation(key, nil) as Data?,
+              let fingerprint = try? PublicKeyFingerprint(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()),
+              pin == nil || fingerprint == pin else { return nil }
+        guard SecTrustSetPolicies(trust, SecPolicyCreateBasicX509()) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else { return nil }
+        return fingerprint
+    }
+    static func connect(address: ControllerAddress, identity: SecIdentity, pin: PublicKeyFingerprint?) async throws -> NativeTLSStream {
+        let tls = NWProtocolTLS.Options()
+        guard let local = sec_identity_create(identity) else { throw PairingFailure.setupRequired }
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, local)
+        sec_protocol_options_set_peer_authentication_required(tls.securityProtocolOptions, true)
+        let verified = VerifiedPin()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            let result = Self.validate(sec_trust_copy_ref(trust).takeRetainedValue(), pin: pin)
+            verified.set(result); complete(result != nil)
+        }, DispatchQueue(label: "com.signalbox.worker.verify"))
+        let connection = NWConnection(host: NWEndpoint.Host(address.host), port: NWEndpoint.Port(rawValue: address.port)!, using: NWParameters(tls: tls, tcp: .init()))
+        let stream = NativeTLSStream(connection: connection)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let reply = NetworkReply(continuation)
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready: reply.finish(.success(()))
+                    case .failed, .cancelled: reply.finish(.failure(PairingFailure.unavailable))
+                    default: break
+                    }
+                }
+                stream.queue.asyncAfter(deadline: .now() + 10) { reply.finish(.failure(PairingFailure.unavailable)); if connection.state != .ready { connection.cancel() } }
+                connection.start(queue: stream.queue)
+            }
+        } onCancel: { connection.cancel() }
+        stream.peerPin = verified.get()
+        return stream
+    }
+    func read(_ count: Int) async throws -> Data {
+        guard count > 0, count <= ControlFrameCodec.maximumPayloadBytes else { throw PairingFailure.oversized }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let reply = NetworkReply<Data>(continuation)
+                connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, complete, error in
+                    guard error == nil, let data, data.count == count else { reply.finish(.failure(PairingFailure.closed)); return }
+                    reply.finish(.success(data))
+                }
+                queue.asyncAfter(deadline: .now() + 30) { reply.finish(.failure(PairingFailure.unavailable)) }
+            }
+        } onCancel: { self.close() }
+    }
+    func write(_ data: Data) async throws {
+        guard data.count <= ControlFrameCodec.maximumPayloadBytes + 4 else { throw PairingFailure.oversized }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let reply = NetworkReply(continuation)
+                connection.send(content: data, completion: .contentProcessed { error in
+                    reply.finish(error == nil ? .success(()) : .failure(PairingFailure.closed))
+                })
+                queue.asyncAfter(deadline: .now() + 30) { reply.finish(.failure(PairingFailure.unavailable)) }
+            }
+        } onCancel: { self.close() }
+    }
+    func close() { connection.cancel() }
+    deinit { connection.cancel() }
+}
+
+/// The control and bulk channels own separate streams and queues. Bulk cannot enqueue
+/// bytes ahead of authority/control traffic. No arbitrary paths or shell operations exist.
+final class ControllerConnection: @unchecked Sendable {
+    let store: PairingStore
+    private let dialer: any ControllerDialing
+    private let lock = NSLock()
+    private var control: (any ControllerByteStream)?
+    private var bulk: (any ControllerByteStream)?
+    private var peer: PresentedController?
+    init(store: PairingStore, dialer: any ControllerDialing) { self.store = store; self.dialer = dialer }
+    private func hello(_ stream: any ControllerByteStream, lane: String) async throws -> (PresentedController, Data) {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw PairingFailure.unavailable }
+        let nonce = Data(bytes)
+        let payload = try JSONEncoder().encode(WorkerHello(lane: lane, nonce: nonce))
+        let count = UInt32(payload.count)
+        try await stream.write(Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload)
+        let size = try ControlFrameCodec.payloadLength(header: await stream.read(4))
+        guard size <= 4096 else { throw PairingFailure.oversized }
+        let response: ControllerHello
+        do {
+            let bytes = try await stream.read(size)
+            response = try JSONDecoder().decode(ControllerHello.self, from: bytes)
+            let original = try JSONSerialization.jsonObject(with: bytes) as? NSDictionary
+            let canonical = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? NSDictionary
+            guard original == canonical else { throw PairingFailure.invalidCandidate }
+        } catch { throw PairingFailure.invalidCandidate }
+        guard response.version == 1, response.workerNonce == nonce, response.controllerNonce.count == 32 else { throw PairingFailure.invalidCandidate }
+        return (PresentedController(identity: response.controller, fingerprint: try stream.fingerprint), nonce + response.controllerNonce)
+    }
+    func begin(_ address: ControllerAddress) async throws {
+        close()
+        let stream = try await dialer.open(address, pin: nil); defer { stream.close() }
+        let (peer, binding) = try await hello(stream, lane: "enrollment")
+        _ = try store.propose(peer: peer, binding: binding)
+    }
+    func reconnect(_ address: ControllerAddress) async throws {
+        close()
+        let pin = try store.pin()
+        let first = try await dialer.open(address, pin: pin.fingerprint)
+        do {
+            let (peer, _) = try await hello(first, lane: "control"); try store.authorize(peer)
+            let second = try await dialer.open(address, pin: pin.fingerprint)
+            do {
+                let (bulkPeer, _) = try await hello(second, lane: "bulk"); try store.authorize(bulkPeer)
+                guard peer == bulkPeer else { throw TrustRejection.controllerMismatch }
+                install(control: first, bulk: second, peer: peer)
+            } catch { second.close(); throw error }
+        } catch { first.close(); throw error }
+    }
+    private func install(control: any ControllerByteStream, bulk: any ControllerByteStream, peer: PresentedController) {
+        lock.lock(); defer { lock.unlock() }; self.control = control; self.bulk = bulk; self.peer = peer
+    }
+    private func channels() throws -> (any ControllerByteStream, any ControllerByteStream, PresentedController) {
+        lock.lock(); defer { lock.unlock() }
+        guard let control, let bulk, let peer else { throw PairingFailure.closed }; return (control, bulk, peer)
+    }
+    func receiveControl() async throws -> ControlFrame {
+        do {
+            let (stream, _, peer) = try channels(); try store.authorize(peer)
+            let header = try await stream.read(4)
+            let count = try ControlFrameCodec.payloadLength(header: header)
+            let bytes = try await stream.read(count)
+            return try store.frame(header + bytes, peer: peer)
+        } catch { close(); throw error }
+    }
+    func sendBulk(_ bytes: Data) async throws {
+        guard !bytes.isEmpty, bytes.count <= 65_536 else { throw PairingFailure.oversized }
+        let (_, stream, peer) = try channels(); try store.authorize(peer)
+        try await stream.write(bytes)
+        try store.authorize(peer)
+    }
+    func revoke() throws { close(); try store.revoke() }
+    func close() {
+        lock.lock(); let first = control; let second = bulk
+        control = nil; bulk = nil; peer = nil; lock.unlock()
+        first?.close(); second?.close()
+    }
+    deinit { close() }
+}
+
+/// One native owner in the persistent service. XPC callers are already authenticated
+/// by S-02. No approval is accepted from the network or from a fixture transcript.
+@MainActor final class PairingService {
+    static let shared = PairingService()
+    private var store: PairingStore?
+    private var connection: ControllerConnection?
+    private var address: ControllerAddress?
+    private var loop: Task<Void, Never>?
+    private var issue: String?
+    private var connected = false
+    private var saveAddress: (ControllerAddress?) -> Void = { _ in }
+    init(store: PairingStore, dialer: any ControllerDialing, address: ControllerAddress? = nil,
+         saveAddress: @escaping (ControllerAddress?) -> Void = { _ in }) {
+        self.store = store; self.connection = ControllerConnection(store: store, dialer: dialer)
+        self.address = address; self.saveAddress = saveAddress
+    }
+    init() {
+        saveAddress = { address in
+            if let address, let bytes = try? JSONEncoder().encode(address) { UserDefaults.standard.set(bytes, forKey: "com.signalbox.worker.controller-address") }
+            else { UserDefaults.standard.removeObject(forKey: "com.signalbox.worker.controller-address") }
+        }
+        do {
+            let store = try PairingStore(persistence: KeychainPairingPersistence())
+            self.store = store; self.connection = ControllerConnection(store: store, dialer: NativeControllerDialer())
+            if let bytes = UserDefaults.standard.data(forKey: "com.signalbox.worker.controller-address"),
+               let address = try? JSONDecoder().decode(ControllerAddress.self, from: bytes),
+               (try? store.pin()) != nil { self.address = address; start() }
+        } catch { issue = "Secure storage unavailable" }
+    }
+    func perform(_ action: String, payload: Data) async -> Data {
+        do {
+            guard payload.count <= 4096, let store, let connection else { throw PairingFailure.storage }
+            switch action {
+            case "snapshot": break
+            case "begin":
+                let value = try JSONDecoder().decode(ControllerAddress.self, from: payload); try value.validate()
+                loop?.cancel(); loop = nil; connected = false; address = value
+                try await connection.begin(value); issue = nil
+            case "approve":
+                let token = try JSONDecoder().decode(UUID.self, from: payload)
+                try store.approve(token: token)
+                saveAddress(address)
+                issue = nil; start()
+            case "revoke":
+                loop?.cancel(); loop = nil; connected = false
+                saveAddress(nil)
+                try connection.revoke(); issue = nil
+            default: throw PairingFailure.wrongOperation
+            }
+        } catch {
+            // Fixed vocabulary only: no error interpolation, keys, peer bytes or secrets.
+            issue = error as? PairingFailure == .setupRequired ? "Worker identity required" : "Pairing failed"
+        }
+        var snapshot = store?.snapshot() ?? PairingSnapshot(status: "Secure storage unavailable")
+        snapshot.address = address?.host
+        if let issue { snapshot.status = issue }
+        else if snapshot.controller != nil { snapshot.status = connected ? "Controller connected" : "Paired controller unavailable" }
+        return (try? JSONEncoder().encode(snapshot)) ?? Data()
+    }
+    func shutdown() { loop?.cancel(); loop = nil; connected = false; connection?.close() }
+    private func start() {
+        loop?.cancel()
+        guard let address, let connection else { return }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await connection.reconnect(address)
+                    self?.connected = true
+                    while !Task.isCancelled { _ = try await connection.receiveControl() }
+                } catch { self?.connected = false; connection.close() }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            }
+            connection.close()
+        }
+    }
+}

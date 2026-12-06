@@ -160,8 +160,8 @@ struct ServiceLifecycleTests {
             }
             for status in ServiceRegistration.allCases {
                 registration.status = status; await client.refresh()
-                let renderer = ImageRenderer(content: WorkerServiceMenu(connection: client, language: language))
-                #expect(renderer.cgImage != nil)
+                let data = try NativePairingCapture.render(WorkerServiceMenu(connection: client, language: language))
+                #expect(NSBitmapImageRep(data: data) != nil)
             }
         }
     }
