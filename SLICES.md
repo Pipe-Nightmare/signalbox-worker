@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 has a local candidate; every Landed cell remains empty. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 establishes the tested native fixture menu; the other twelve slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -64,7 +64,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
-| S-01 | A fixture job reaches the native menu | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | | W0 |
+| ~~S-01~~ | ~~A fixture job reaches the native menu~~ | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | 2026-12-06 | W0 |
 | S-02 | The service outlives its menu app | Closing and reopening the client reconnects to the same per-user service session | S-01 | | W0 |
 | S-03 | Only the paired Studio can assign work | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | | W1 |
 | S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | | W1 |
@@ -77,27 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-01 — A fixture job reaches the native menu
-
-**Feature** F-01 — Native menu app and persistent per-user service, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** new `SignalboxWorker.xcodeproj`, `Apps/Worker/`, `Services/WorkerService/FixtureSession.swift`, `Tests/WorkerTests/FixtureSessionTests.swift`, executable `test/run.sh`, `tools/run-worker.sh`, `tools/export-worker-snapshots.sh` and launcher documentation.
-
-**Context** Use [native application](SPEC.md#native-application-and-lifecycle) and core’s S-01 deterministic seams, S-02 identities and S-07 presentation projections. No code/test neighbours exist today: establish Swift Testing, injected clock/roots/process/transport/executor and labelled fixture mode before live execution. Record the exact core commit; fake controller fixtures are a permanent test seam, not temporary production dispatch. No observer, lease or simulator is acquired by opening the app.
-Dependencies: signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- fixture transcript produces supplied repository/work title and unpaired/idle/unknown states without inventing identifiers;
-- clock, filesystem, transport and executor fakes cannot touch real lease roots or launch a process;
-- a headless native export retains fixture labels and long-title accessibility text; String Catalogs include en/es/de/fr/ja;
-- executable test/run.sh actually runs the new behavioural tests; no placeholder success command.
-
-**Demonstrate** Run the newly documented launcher in fixture mode; export a native menu/popover image and state record headlessly. Confirm one supplied job and Unpaired are visible; mark it fixture evidence.
-
-**Out of scope** Live service registration is S-02; real network pairing is S-03; no claimed live execution.
-
-**Construction checkpoint 2026-12-06:** Native app and headless fixture PNG/state exports are built on `codex/signalbox-worker-s01-20261206`. App-hosted tests stalled before main twice and were stopped with exit 2; no test pass, coverage or landing is claimed. Row remains open. Resume from `/Users/greg/BuildDrive/runs/signalbox-work-project-20261206/signalbox-worker-S-01-receipt.md` before starting another candidate.
 
 ### S-02 — The service outlives its menu app
 

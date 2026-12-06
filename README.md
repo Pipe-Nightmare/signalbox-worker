@@ -2,7 +2,7 @@
 
 Signalbox Worker lets another Mac execute the Studio’s already-built simulator tests while the Studio keeps control of the gate and landing.
 
-This is an internal native macOS menu bar app and per-user background service, planned for Greg’s 16 GB MacBook Pro first. The local native fixture menu is implemented. No service is installed and no remote execution, product visual approval, lifecycle or real-host acceptance is complete.
+This is an internal native macOS menu bar app and per-user background service, planned for Greg’s 16 GB MacBook Pro first. The native fixture menu is implemented and tested. No service is installed and no remote execution, product visual approval, lifecycle or real-host acceptance is complete.
 
 - [Specification](SPEC.md) defines the Worker’s boundaries.
 - [Roadmap](ROADMAP.md) and [slices](SLICES.md) plan v1.0.0; [feature links](ROADMAP-LINKS.md) retain pending acceptance.

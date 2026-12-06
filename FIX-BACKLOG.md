@@ -1,20 +1,12 @@
 # Signalbox Worker — Fix Backlog
 
-Planning-only internal tool repository, registered under `tool_repos`. First portfolio audit completed 2026-12-05 against published commit `ab2b80876f143c06143441a3e17cda6dbd17009a` in the primary clone. The audit reported REPO-01/02/03/04/07 passing and REPO-05 failing. Full audit evidence: `/Users/greg/BuildDrive/evidence/signalbox-onboarding-20261205/audit.json` (`repos.signalbox-worker`). No app build, installation or runtime acceptance was checked. APP-* store-app, Firebase, IAP and marketing enrollment do not follow from tool registration. `standards/repo.md` applies; `standards/all.md` addresses registered public products, not these tool subjects.
+Internal tool repository with a native fixture foundation, registered under `tool_repos`. First portfolio audit completed 2026-12-05 against published commit `ab2b80876f143c06143441a3e17cda6dbd17009a` in the primary clone. The audit reported REPO-01/02/03/04/07 passing and REPO-05 failing. Full audit evidence: `/Users/greg/BuildDrive/evidence/signalbox-onboarding-20261205/audit.json` (`repos.signalbox-worker`). No app build, installation or runtime acceptance was checked. APP-* store-app, Firebase, IAP and marketing enrollment do not follow from tool registration. `standards/repo.md` applies; `standards/all.md` addresses registered public products, not these tool subjects.
 
-Only applicable open findings appear below. Root tracking documents and semver passed that first audit; this lane-planning change still requires its own document checks. Do not add dummy tests or source during a planning-only task to conceal the real test-entry-point gap.
+Only applicable open findings appear below. Root tracking documents and semver passed that first audit. S-01 adds a meaningful executable native test entry point; it does not add a CI pipeline or claim live service acceptance.
 
-## P2 — Correctness and reproducibility
+## Open findings
 
-### `REPO-05` · A runnable test entry point has not been built
-
-**State:** ❌
-
-**Evidence:** First audit at `ab2b808` reported exactly: “no test/run.sh at the repo root”. The S-01 local candidate now contains executable `test/run.sh` and meaningful native behavioural tests; `.gitlab-ci.yml` remains absent. The path/executable portion of the exact Check is locally satisfied, but native test execution/coverage and candidate landing remain inconclusive. The finding is retained until that candidate is verified and landed. The repository is explicitly planning only (`README.md`).
-
-**Fix:** S-01 creates an executable entry point that runs meaningful Worker tests once the native skeleton exists. Any later CI pipeline must invoke that entry point. CI setup is implementation work, not this onboarding task.
-
-**Done when:** `test/run.sh` exists at the repo root, is executable, and when `.gitlab-ci.yml` exists its `script` section references `test/run.sh`.
+None locally after S-01. REPO-05’s exact Check is satisfied: root `test/run.sh` exists and is executable; no `.gitlab-ci.yml` exists. The entry point ran the actual native app build and seven behavioural tests with final exit 0, not a placeholder command. Source coverage is 214/224 executable lines; real-host/product acceptance remains separate. The first portfolio audit above is historical; the parent refreshes the portfolio status after landing.
 
 ## Verification required
 

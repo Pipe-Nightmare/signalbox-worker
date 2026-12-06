@@ -1,6 +1,6 @@
 # Signalbox Worker — Specification
 
-Status: S-01 local native fixture construction, 2026-12-06; all runtime and separate acceptance requirements remain pending. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
+Status: S-01 tested native fixture construction, 2026-12-06; all runtime and separate acceptance requirements remain pending. This component executes eligible simulator test partitions without moving queue or verdict authority away from the Studio.
 
 ## Authority and references
 

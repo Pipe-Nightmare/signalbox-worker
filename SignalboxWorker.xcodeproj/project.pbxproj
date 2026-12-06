@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0960546B39B84049473EC808 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */; };
 		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
 		275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92EF263C435B1FB3499A19DF /* SignalboxCore */; };
 		4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */; };
@@ -62,7 +61,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */,
-				0960546B39B84049473EC808 /* SignalboxCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -129,7 +127,6 @@
 			);
 			name = SignalboxWorkerTests;
 			packageProductDependencies = (
-				5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */,
 			);
 			productName = SignalboxWorkerTests;
 			productReference = F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */;
@@ -500,11 +497,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		5BF9E234033DAF0D2FD6BF61 /* SignalboxCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */;
-			productName = SignalboxCore;
-		};
 		92EF263C435B1FB3499A19DF /* SignalboxCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 536C49B13C65FE3FE69ACE90 /* XCRemoteSwiftPackageReference "signalbox-core" */;
