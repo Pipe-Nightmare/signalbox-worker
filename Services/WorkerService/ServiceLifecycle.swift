@@ -1,0 +1,86 @@
+import Foundation
+
+/// Local IPC only; these records convey no controller or execution authority.
+enum WorkerServiceIdentity {
+    static let team = "9372WR2F3F"
+    static let client = "com.signalbox.worker"
+    static let helper = "com.signalbox.worker.service"
+    static let plist = helper + ".plist"
+    static func requirement(_ identifier: String) -> String {
+        "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+    }
+}
+struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
+    let sessionID: UUID
+    let processID: Int32
+    let activeWorkID: String?
+    let stopping: Bool
+}
+@objc protocol WorkerServiceRPC {
+    func snapshot(reply: @escaping (Data) -> Void)
+    func stopIfIdle(reply: @escaping (Bool) -> Void)
+}
+
+/// One instance in the helper, independent of every UI connection.
+final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
+    private let lock = NSLock()
+    private let sessionID = UUID()
+    private let processID: Int32
+    private var activeWorkID: String?
+    private var stopping = false
+    private let terminateSelf: @Sendable () -> Void
+    init(processID: Int32 = getpid(), terminateSelf: @escaping @Sendable () -> Void) {
+        self.processID = processID; self.terminateSelf = terminateSelf
+    }
+    func state() -> ServiceSessionSnapshot {
+        lock.lock(); defer { lock.unlock() }
+        return .init(sessionID: sessionID, processID: processID, activeWorkID: activeWorkID, stopping: stopping)
+    }
+    /// Future admission must use this atomic seam; a stopping service refuses work.
+    func setActiveWork(_ identity: String?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !stopping else { return false }
+        activeWorkID = identity; return true
+    }
+    func snapshot(reply: @escaping (Data) -> Void) {
+        // This fixed, bounded record has no user-provided encoding types.
+        reply((try? JSONEncoder().encode(state())) ?? Data())
+    }
+    func stopIfIdle(reply: @escaping (Bool) -> Void) {
+        lock.lock()
+        guard activeWorkID == nil, !stopping else { lock.unlock(); reply(false); return }
+        stopping = true; lock.unlock()
+        reply(true)
+        terminateSelf()
+    }
+}
+
+final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
+    let supervisor: ServiceSupervisor
+    init(supervisor: ServiceSupervisor) { self.supervisor = supervisor }
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        guard connection.effectiveUserIdentifier == getuid() else { return false }
+        connection.setCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        connection.exportedInterface = NSXPCInterface(with: WorkerServiceRPC.self)
+        connection.exportedObject = supervisor
+        connection.resume()
+        return true
+    }
+}
+
+#if SERVICE_HELPER
+@main enum WorkerServiceMain {
+    static func main() {
+        let supervisor = ServiceSupervisor {
+            // Exit this process only, after the reply has been sent. No other process is searched or signalled.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { exit(0) }
+        }
+        let delegate = WorkerServiceListener(supervisor: supervisor)
+        let listener = NSXPCListener(machServiceName: WorkerServiceIdentity.helper)
+        listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        listener.delegate = delegate
+        listener.resume()
+        withExtendedLifetime((delegate, listener)) { dispatchMain() }
+    }
+}
+#endif

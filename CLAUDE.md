@@ -2,7 +2,7 @@
 
 ## State and authority
 
-This repository has a verified S-01 native fixture foundation; later runtime capabilities remain planned. Read `SPEC.md`, `ROADMAP.md`, `SLICES.md`, `ROADMAP-LINKS.md`, [LANES.md](LANES.md), `DECISIONS.md` and `docs/INTEGRATION.md` before construction. Source paths and test names in briefs are proposed, not existing seams. The shared system authority is `../signalbox-core/docs/ARCHITECTURE.md`; consume its committed contracts rather than duplicating wire models. Mature lease/verifier adapters stay in `claude-config`. Control remains the Studio queue and aggregate-verdict authority.
+This repository has verified S-01 fixture and S-02 signed per-user lifecycle foundations; pairing and execution remain planned. Read `SPEC.md`, `ROADMAP.md`, `SLICES.md`, `ROADMAP-LINKS.md`, [LANES.md](LANES.md), `DECISIONS.md` and `docs/INTEGRATION.md` before construction. Source paths and test names in briefs are proposed, not existing seams. The shared system authority is `../signalbox-core/docs/ARCHITECTURE.md`; consume its committed contracts rather than duplicating wire models. Mature lease/verifier adapters stay in `claude-config`. Control remains the Studio queue and aggregate-verdict authority.
 
 ## Boundaries
 
@@ -10,7 +10,7 @@ One simulator globally on the initial 16 GB Worker, including local unmanaged us
 
 ## Construction and verification
 
-Use an owned worktree under configured BuildDrive storage. Pin exact sibling dependency commits when implementing and preserve ownership of shared leases, process groups and cache roots. S-01 provides the app-hosted Swift Testing target, executable `test/run.sh`, and `tools/run-worker.sh` / `tools/export-worker-snapshots.sh` launchers. Read docs/NATIVE-FOUNDATION.md for the exact pinned Core dependency, permanent seams and native export contract.
+Use an owned worktree under configured BuildDrive storage. Pin exact sibling dependency commits when implementing and preserve ownership of shared leases, process groups and cache roots. S-01 provides the app-hosted Swift Testing target, executable `test/run.sh`, and `tools/run-worker.sh` / `tools/export-worker-snapshots.sh` launchers. Read docs/NATIVE-FOUNDATION.md for the exact pinned Core dependency, permanent seams, native export contract and W0 foundation freeze; docs/INSTALLATION.md documents the signed service.
 
 Native app verification uses `~/.claude/scripts/verify-app.sh --repo <owned-worktree>` once supported. Standalone Swift builds/tests use `~/.claude/scripts/build-lease.sh --reason verify --label <scope> -- ...`; UI tests take the UI gate first. Use scoped checks during iteration and one required landing gate after the final source edit. Docs-only ranges run no build or app gate. Keep ordinary admission tickets; diagnose waits rather than cancelling/requeueing them. Headless native snapshot export is distinct from pointer-driving UI tests and from Greg’s first-look approval.
 

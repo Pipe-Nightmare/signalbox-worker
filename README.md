@@ -2,7 +2,7 @@
 
 Signalbox Worker lets another Mac execute the Studio’s already-built simulator tests while the Studio keeps control of the gate and landing.
 
-This is an internal native macOS menu bar app and per-user background service, planned for Greg’s 16 GB MacBook Pro first. The native fixture menu is implemented and tested. No service is installed and no remote execution, product visual approval, lifecycle or real-host acceptance is complete.
+This is an internal native macOS menu bar app and per-user background service, planned for Greg’s 16 GB MacBook Pro first. The native fixture menu and signed per-user helper are implemented and tested. Local client reconnect and idle-stop behaviour are demonstrated. Remote execution, MacBook/two-host rollout, broader lifecycle acceptance and Greg’s visual approval remain pending.
 
 - [Specification](SPEC.md) defines the Worker’s boundaries.
 - [Roadmap](ROADMAP.md) and [slices](SLICES.md) plan v1.0.0; [feature links](ROADMAP-LINKS.md) retain pending acceptance.
@@ -11,4 +11,4 @@ This is an internal native macOS menu bar app and per-user background service, p
 
 Shared contracts and the canonical three-repository architecture live in [signalbox-core](../signalbox-core/docs/ARCHITECTURE.md). [signalbox-control](../signalbox-control) owns the Studio service and native dashboard. The mature Python/shell lease and verifier adapters stay in `claude-config`.
 
-Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](docs/NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. No CI pipeline is configured.
+Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](docs/NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. [Developer installation](docs/INSTALLATION.md) documents the signed service menu, local connection diagnostics and remaining host acceptance. No CI pipeline is configured.

@@ -1,6 +1,6 @@
 # Signalbox Worker — Construction lanes
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 establishes the native fixture foundation; the other 12 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
+Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 and S-02 establish the native fixture and signed per-user lifecycle foundation; the other 11 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
 
 ## Assignment and order
 
@@ -29,7 +29,7 @@ W1 may change its own leaf files and named tests in sequence. Its broad `Apps/Wo
 
 ## Shared-file handoff and conditional overlap
 
-At S-02 completion, W0 records the foundation commit, actual app/service entry paths, catalogue paths, fixture/test support files and dependency revisions. Freeze those common files before W1 starts. W1 supplies any necessary entry/project/catalogue/test-seam change as an explicit integration request: base commit, exact path, required behaviour, symbols/string keys/target entries and scoped verification. W0 applies it serially in an integration window while the requesting lane stops editing the affected candidate, then hands back the landed revision. Integrate within the requesting slice before it can be complete; do not create placeholder APIs or defer tests.
+S-02’s landed receipt records the immutable foundation commit; docs/NATIVE-FOUNDATION.md records the actual app/service entry paths, catalogue paths, fixture/test support files and dependency revisions. Freeze those common files before W1 starts. W1 supplies any necessary entry/project/catalogue/test-seam change as an explicit integration request: base commit, exact path, required behaviour, symbols/string keys/target entries and scoped verification. W0 applies it serially in an integration window while the requesting lane stops editing the affected candidate, then hands back the landed revision. Integrate within the requesting slice before it can be complete; do not create placeholder APIs or defer tests.
 
 At S-10 completion, W1 freezes service admission/execution/receipt interfaces and transfers its named native views to W3. Record the immutable base, exact allowed W2/W3 paths, acceptance evidence that makes S-11 eligible and who holds W0 integration ownership. Only then may W2 and W3 overlap on disjoint leaf files. They submit catalogue additions, project membership, common fixtures/exporter changes and shared documentation as W0 integration requests rather than editing them concurrently. If either needs an interface change, pause overlap and complete that handoff before resuming. If the native framework/project requires broad common-file edits or disjoint ownership cannot be demonstrated, run S-11 then S-12 serially.
 

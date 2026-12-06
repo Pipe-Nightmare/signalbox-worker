@@ -7,18 +7,25 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		22BED8586EBAB97084715211 /* ServiceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */; };
 		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
 		275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92EF263C435B1FB3499A19DF /* SignalboxCore */; };
 		4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */; };
+		5921C20896A099841580B1C9 /* ServiceConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABAF7A22B16DB290B742FF09 /* ServiceConnection.swift */; };
 		61603EA21B1254592055AD91 /* FixtureSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */; };
 		63C26B0D7CDB8199A22A77E9 /* unknown.json in Resources */ = {isa = PBXBuildFile; fileRef = 6D5B3C7D31C8372F481E7CA4 /* unknown.json */; };
 		64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
+		6938D06C2DF8A1C16C1AC301 /* ServiceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */; };
 		76E81DC3BB763FC04BB788C0 /* active.json in Resources */ = {isa = PBXBuildFile; fileRef = D5C0EB95F6FDE0C7E684F783 /* active.json */; };
 		79CD6860E5C52FFF1D61059A /* WorkerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10101A7ACDF2CB13966FC /* WorkerApp.swift */; };
 		97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A941B9A364029F5DFECA61A /* FixtureTests.swift */; };
 		9B3D03C00149A7E7428DC0C1 /* long-title.json in Resources */ = {isa = PBXBuildFile; fileRef = 0DEA1761EBEC0851AF9E883B /* long-title.json */; };
+		C052EC3D2695E72DF96D47D2 /* ServiceLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652B998575CECD843B9BFF50 /* ServiceLifecycleTests.swift */; };
+		CEF9E13BC9536288E76D08D6 /* SignalboxWorkerService in Embed signed WorkerService */ = {isa = PBXBuildFile; fileRef = B7DF1FB21B2512E7A589F841 /* SignalboxWorkerService */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		D188CD9CFCBB0A650DAC5A42 /* com.signalbox.worker.service.plist in Embed LaunchAgent configuration */ = {isa = PBXBuildFile; fileRef = F745EEBC5FB8D953E968E915 /* com.signalbox.worker.service.plist */; };
 		DB636AFBEC28409FE187B71A /* idle.json in Resources */ = {isa = PBXBuildFile; fileRef = C04443B11F0D14E1D399213B /* idle.json */; };
 		E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
+		EDB41BBE4B053BD7E8397242 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,20 +36,57 @@
 			remoteGlobalIDString = B310701327795EC733CB29D9;
 			remoteInfo = SignalboxWorker;
 		};
+		5F6A989DB52EFA42358E30FE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E3CF4A5BB7B91B49893AC3B1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 88A83451188C0415E801A962;
+			remoteInfo = SignalboxWorkerService;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2B65A4116174AA27FE9C747C /* Embed signed WorkerService */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/HelperTools;
+			dstSubfolderSpec = 1;
+			files = (
+				CEF9E13BC9536288E76D08D6 /* SignalboxWorkerService in Embed signed WorkerService */,
+			);
+			name = "Embed signed WorkerService";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		960B5586E84385173B7378E3 /* Embed LaunchAgent configuration */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchAgents;
+			dstSubfolderSpec = 1;
+			files = (
+				D188CD9CFCBB0A650DAC5A42 /* com.signalbox.worker.service.plist in Embed LaunchAgent configuration */,
+			);
+			name = "Embed LaunchAgent configuration";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0DEA1761EBEC0851AF9E883B /* long-title.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "long-title.json"; path = "Resources/Fixtures/long-title.json"; sourceTree = "<group>"; };
 		36E10101A7ACDF2CB13966FC /* WorkerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerApp.swift; path = Apps/Worker/WorkerApp.swift; sourceTree = "<group>"; };
 		4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureSession.swift; path = Services/WorkerService/FixtureSession.swift; sourceTree = "<group>"; };
+		652B998575CECD843B9BFF50 /* ServiceLifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceLifecycleTests.swift; path = Tests/WorkerTests/ServiceLifecycleTests.swift; sourceTree = "<group>"; };
+		6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceLifecycle.swift; path = Services/WorkerService/ServiceLifecycle.swift; sourceTree = "<group>"; };
 		6D5B3C7D31C8372F481E7CA4 /* unknown.json */ = {isa = PBXFileReference; includeInIndex = 1; name = unknown.json; path = Resources/Fixtures/unknown.json; sourceTree = "<group>"; };
 		8A941B9A364029F5DFECA61A /* FixtureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureTests.swift; path = Tests/WorkerTests/FixtureSessionTests.swift; sourceTree = "<group>"; };
 		9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		9E8EB302318E06DDC189EC78 /* Signalbox Worker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Signalbox Worker.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		ABAF7A22B16DB290B742FF09 /* ServiceConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceConnection.swift; path = Apps/Worker/ServiceConnection.swift; sourceTree = "<group>"; };
+		B7DF1FB21B2512E7A589F841 /* SignalboxWorkerService */ = {isa = PBXFileReference; includeInIndex = 0; path = SignalboxWorkerService; sourceTree = BUILT_PRODUCTS_DIR; };
 		C04443B11F0D14E1D399213B /* idle.json */ = {isa = PBXFileReference; includeInIndex = 1; name = idle.json; path = Resources/Fixtures/idle.json; sourceTree = "<group>"; };
 		D5C0EB95F6FDE0C7E684F783 /* active.json */ = {isa = PBXFileReference; includeInIndex = 1; name = active.json; path = Resources/Fixtures/active.json; sourceTree = "<group>"; };
 		EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; name = Localizable.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerMenu.swift; path = Apps/Worker/WorkerMenu.swift; sourceTree = "<group>"; };
+		F745EEBC5FB8D953E968E915 /* com.signalbox.worker.service.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = com.signalbox.worker.service.plist; path = Resources/com.signalbox.worker.service.plist; sourceTree = "<group>"; };
 		F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxWorkerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -53,6 +97,14 @@
 			files = (
 				64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */,
 				275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CB2207892BC6EF571CBBB628 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EDB41BBE4B053BD7E8397242 /* Cocoa.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -89,6 +141,10 @@
 				C04443B11F0D14E1D399213B /* idle.json */,
 				0DEA1761EBEC0851AF9E883B /* long-title.json */,
 				6D5B3C7D31C8372F481E7CA4 /* unknown.json */,
+				6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */,
+				ABAF7A22B16DB290B742FF09 /* ServiceConnection.swift */,
+				652B998575CECD843B9BFF50 /* ServiceLifecycleTests.swift */,
+				F745EEBC5FB8D953E968E915 /* com.signalbox.worker.service.plist */,
 			);
 			sourceTree = "<group>";
 		};
@@ -97,6 +153,7 @@
 			children = (
 				9E8EB302318E06DDC189EC78 /* Signalbox Worker.app */,
 				F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */,
+				B7DF1FB21B2512E7A589F841 /* SignalboxWorkerService */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -112,6 +169,22 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		88A83451188C0415E801A962 /* SignalboxWorkerService */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 12ECB35956F9C303F3727486 /* Build configuration list for PBXNativeTarget "SignalboxWorkerService" */;
+			buildPhases = (
+				CD46ED810D30144BB1400AEF /* Sources */,
+				CB2207892BC6EF571CBBB628 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SignalboxWorkerService;
+			productName = SignalboxWorkerService;
+			productReference = B7DF1FB21B2512E7A589F841 /* SignalboxWorkerService */;
+			productType = "com.apple.product-type.tool";
+		};
 		A6F186F948124190681535D7 /* SignalboxWorkerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D599B87F5C0CE996AE7D14B6 /* Build configuration list for PBXNativeTarget "SignalboxWorkerTests" */;
@@ -126,8 +199,6 @@
 				5B5A9619DB2E1831CFB673B1 /* PBXTargetDependency */,
 			);
 			name = SignalboxWorkerTests;
-			packageProductDependencies = (
-			);
 			productName = SignalboxWorkerTests;
 			productReference = F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -139,10 +210,13 @@
 				2EFE67A6348223E89FE0AD08 /* Sources */,
 				94D558B4BF8260C1343455C6 /* Frameworks */,
 				BCDC3AE0D3167223415D9825 /* Resources */,
+				2B65A4116174AA27FE9C747C /* Embed signed WorkerService */,
+				960B5586E84385173B7378E3 /* Embed LaunchAgent configuration */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A4938B873CFB58225C04FB00 /* PBXTargetDependency */,
 			);
 			name = SignalboxWorker;
 			packageProductDependencies = (
@@ -185,6 +259,7 @@
 			targets = (
 				B310701327795EC733CB29D9 /* SignalboxWorker */,
 				A6F186F948124190681535D7 /* SignalboxWorkerTests */,
+				88A83451188C0415E801A962 /* SignalboxWorkerService */,
 			);
 		};
 /* End PBXProject section */
@@ -219,6 +294,8 @@
 				79CD6860E5C52FFF1D61059A /* WorkerApp.swift in Sources */,
 				61603EA21B1254592055AD91 /* FixtureSession.swift in Sources */,
 				4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */,
+				22BED8586EBAB97084715211 /* ServiceLifecycle.swift in Sources */,
+				5921C20896A099841580B1C9 /* ServiceConnection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -227,6 +304,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
+				C052EC3D2695E72DF96D47D2 /* ServiceLifecycleTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CD46ED810D30144BB1400AEF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6938D06C2DF8A1C16C1AC301 /* ServiceLifecycle.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -238,6 +324,12 @@
 			name = SignalboxWorker;
 			target = B310701327795EC733CB29D9 /* SignalboxWorker */;
 			targetProxy = 57C96E4B4D4D07EF04B171A1 /* PBXContainerItemProxy */;
+		};
+		A4938B873CFB58225C04FB00 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SignalboxWorkerService;
+			target = 88A83451188C0415E801A962 /* SignalboxWorkerService */;
+			targetProxy = 5F6A989DB52EFA42358E30FE /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -351,6 +443,25 @@
 			};
 			name = Release;
 		};
+		591BD424E9CC71508A8C7BB2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.service;
+				PRODUCT_NAME = SignalboxWorkerService;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SERVICE_HELPER";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		6A8332C64F98E1ABDBBF91EA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -453,9 +564,37 @@
 			};
 			name = Release;
 		};
+		CCE655E57BA5B0B94D412BE9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.service;
+				PRODUCT_NAME = SignalboxWorkerService;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SERVICE_HELPER";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		12ECB35956F9C303F3727486 /* Build configuration list for PBXNativeTarget "SignalboxWorkerService" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CCE655E57BA5B0B94D412BE9 /* Release */,
+				591BD424E9CC71508A8C7BB2 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		B0D6040EDD4F3484A3781852 /* Build configuration list for PBXNativeTarget "SignalboxWorker" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

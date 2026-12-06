@@ -9,13 +9,13 @@ roadmap:
 
 # Signalbox Worker — Roadmap
 
-The native fixture menu is constructed and tested; the remaining service and execution capabilities are planned and all separate acceptance remains pending. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
+The native fixture menu and signed per-user service are constructed and tested; local client reconnect and idle stop are demonstrated. Pairing/execution and all broader host/visual acceptance remain pending. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
 
 ## v1.0.0 — One trusted simulator worker
 
 | Feature | Notes | Progress |
 |---|---|---|
-| Native menu app and persistent per-user service | F-01; fixture menu constructed; persistent service and separate acceptance remain pending. | F-01: 1/2 slices; open: S-02; acceptance: pending; Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence. |
+| Native menu app and persistent per-user service | F-01; fixture menu and signed per-user lifecycle constructed; local reconnect/idle stop demonstrated; separate host/visual acceptance remains pending. | F-01: 2/2 slices; acceptance: pending; Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence. |
 | Secure pairing and truthful readiness | F-02; construction and separate acceptance remain pending. | F-02: 0/2 slices; open: S-03, S-04; acceptance: pending; Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed. |
 | One globally admitted simulator | F-03; construction and separate acceptance remain pending. | F-03: 0/1 slices; open: S-05; acceptance: pending; Two competing real jobs plus local unmanaged simulator use never exceed one laptop simulator; waiting ticket and unavailable-state refusal observed. |
 | Exact artifact and remote unit evidence | F-04; construction and separate acceptance remain pending. | F-04: 0/3 slices; open: S-06, S-07, S-08; acceptance: pending; Real Studio-built unit partition with matching manifest/environment and raw evidence; deliberate failure retained; complete local+remote gate has Studio-only proof. |

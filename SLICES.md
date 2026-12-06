@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 establishes the tested native fixture menu; the other twelve slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 and S-02 establish the tested native fixture menu and signed per-user lifecycle; the other eleven slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -65,7 +65,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
 | ~~S-01~~ | ~~A fixture job reaches the native menu~~ | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | 2026-12-06 | W0 |
-| S-02 | The service outlives its menu app | Closing and reopening the client reconnects to the same per-user service session | S-01 | | W0 |
+| ~~S-02~~ | ~~The service outlives its menu app~~ | Closing and reopening the client reconnects to the same per-user service session | S-01 | 2026-12-06 | W0 |
 | S-03 | Only the paired Studio can assign work | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | | W1 |
 | S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | | W1 |
 | S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | | W1 |
@@ -77,25 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-02 — The service outlives its menu app
-
-**Feature** F-01 — Native menu app and persistent per-user service, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/ServiceLifecycle.swift`, `Apps/Worker/ServiceConnection.swift`, app/helper signing and LaunchAgent configuration, `Tests/WorkerTests/ServiceLifecycleTests.swift`, `docs/INSTALLATION.md`.
-
-**Context** Follow [lifecycle](SPEC.md#native-application-and-lifecycle), using authenticated same-team/client XPC and SMAppService. Establish real signing and bundle identities from the developer setup; do not guess them from this plan. The core fixture clock/session seam is from S-01. A revoked service permission is a setup state, never Ready. Closing UI, stopping service and logout are different events.
-Dependencies: S-01. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- closing/reconnecting a fake UI preserves service session and active work; a second client uses that supervisor;
-- wrong-client XPC identity is refused and absent/revoked registration projects a concrete setup state;
-- service stop without active work terminates only its owned process; active-work drain policy remains S-10;
-- lifecycle/error labels and accessibility names have en/es/de/fr/ja entries; actual system permission dialogs require signed-host evidence.
-
-**Demonstrate** Use the documented signed installation procedure, close/reopen the client and retain service session evidence. Where real host approval is unavailable, retain pending lifecycle acceptance rather than substituting a fixture.
-
-**Out of scope** Pairing S-03 and active-work drain S-10; notarization/release uploads are not authorized.
 
 ### S-03 — Only the paired Studio can assign work
 

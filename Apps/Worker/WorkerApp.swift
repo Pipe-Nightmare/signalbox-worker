@@ -41,8 +41,37 @@ struct WorkerOptions: Equatable {
 }
 @main struct SignalboxWorkerApp: App {
     private let options: WorkerOptions
+    private let fixtureMode: Bool
+    @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
+        fixtureMode = args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if args.first == "--service" {
+            guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
+            options = WorkerOptions()
+            Task { @MainActor in
+                let connection = ServiceConnection()
+                switch command.action {
+                case "install": await connection.install()
+                case "stop": await connection.stop()
+                default: await connection.refresh()
+                }
+                let record = ServiceCommandRecord(registration: connection.registration, label: connection.label, session: connection.session)
+                if command.action == "capture" {
+                    let renderer = ImageRenderer(content: WorkerServiceMenu(connection: connection, language: command.language)
+                        .environment(\.locale, Locale(identifier: command.language))
+                        .environment(\.colorScheme, command.dark ? .dark : .light))
+                    renderer.scale = 2
+                    guard let image = renderer.cgImage, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+                    FileHandle.standardOutput.write(data)
+                } else if let data = try? JSONEncoder().encode(record) {
+                    FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
+                }
+                let success = connection.issue == nil && (["status", "capture"].contains(command.action) || (command.action == "stop" ? connection.registration == .missing : connection.session != nil))
+                connection.disconnect(); exit(success ? 0 : 2)
+            }
+            return
+        }
         do { options = try WorkerOptions.parse(args) }
         catch { fputs("Invalid fixture arguments\n", stderr); exit(2) }
         if options.capture != nil {
@@ -52,9 +81,30 @@ struct WorkerOptions: Equatable {
     }
     var body: some Scene {
         MenuBarExtra("Signalbox Worker", systemImage: "questionmark.circle") {
-            WorkerMenu(state: options.state(), language: options.language)
+            if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
+            else { WorkerServiceMenu(connection: service, language: options.language) }
             Divider()
             Button(WorkerStrings.text("Quit", options.language)) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
         }.menuBarExtraStyle(.window)
+    }
+}
+
+struct ServiceCommandRecord: Codable {
+    let registration: ServiceRegistration
+    let label: String
+    let session: ServiceSessionSnapshot?
+}
+
+struct ServiceCommandOptions: Equatable {
+    let action: String
+    var language = "en"
+    var dark = false
+    static func parse(_ arguments: [String]) throws -> Self {
+        guard arguments.first == "--service", arguments.count >= 2 else { throw WorkerOptions.Invalid.arguments }
+        let action = arguments[1]
+        if ["status", "install", "probe", "stop"].contains(action), arguments.count == 2 { return Self(action: action) }
+        guard action == "capture", arguments.count == 4,
+              WorkerStrings.languages.contains(arguments[2]), ["light", "dark"].contains(arguments[3]) else { throw WorkerOptions.Invalid.arguments }
+        return Self(action: action, language: arguments[2], dark: arguments[3] == "dark")
     }
 }
