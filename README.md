@@ -35,6 +35,8 @@ Worker is being built to run the controller’s prebuilt simulator tests on anot
 The menu app, signed service and pairing foundations are implemented. Real two-Mac pairing and remote execution remain in development.
 Setup, implementation notes and current limitations live in the [documentation](docs/README.md).
 
+The preserved readiness candidate remains open pending its required shared integration. [Readiness handoff](docs/READINESS.md) records its permanent fixtures, native exports and acceptance limits.
+
 ---
 
 <p align="center">

@@ -220,6 +220,15 @@ final class ControllerConnection: @unchecked Sendable {
             return try store.frame(header + bytes, peer: peer)
         } catch { close(); throw error }
     }
+    func sendReadiness(_ publication: ReadinessPublication) async throws {
+        let (stream, _, peer) = try channels(); try store.authorize(peer)
+        var bytes = Data()
+        if let capabilities = publication.report.host.capabilities {
+            bytes += try ControlFrameCodec.encode(.init(requestID: UUID(), operation: .capabilities(capabilities)))
+        }
+        bytes += try ControlFrameCodec.encode(.init(requestID: UUID(), operation: .heartbeat(sequence: publication.event.sequence)))
+        try await stream.write(bytes); try store.authorize(peer)
+    }
     func sendBulk(_ bytes: Data) async throws {
         guard !bytes.isEmpty, bytes.count <= 65_536 else { throw PairingFailure.oversized }
         let (_, stream, peer) = try channels(); try store.authorize(peer)
@@ -245,6 +254,7 @@ final class ControllerConnection: @unchecked Sendable {
     private var loop: Task<Void, Never>?
     private var issue: String?
     private var connected = false
+    private var lastContactNanoseconds: UInt64?
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
     init(store: PairingStore, dialer: any ControllerDialing, address: ControllerAddress? = nil,
          saveAddress: @escaping (ControllerAddress?) -> Void = { _ in }) {
@@ -270,6 +280,7 @@ final class ControllerConnection: @unchecked Sendable {
             switch action {
             case "snapshot": break
             case "begin":
+                lastContactNanoseconds = nil
                 let value = try JSONDecoder().decode(ControllerAddress.self, from: payload); try value.validate()
                 loop?.cancel(); loop = nil; connected = false; address = value
                 try await connection.begin(value); issue = nil
@@ -279,6 +290,7 @@ final class ControllerConnection: @unchecked Sendable {
                 saveAddress(address)
                 issue = nil; start()
             case "revoke":
+                lastContactNanoseconds = nil
                 loop?.cancel(); loop = nil; connected = false
                 saveAddress(nil)
                 try connection.revoke(); issue = nil
@@ -294,6 +306,14 @@ final class ControllerConnection: @unchecked Sendable {
         else if snapshot.controller != nil { snapshot.status = connected ? "Controller connected" : "Paired controller unavailable" }
         return (try? JSONEncoder().encode(snapshot)) ?? Data()
     }
+    func contactAge(clock: any MonotonicClock = WorkerMonotonicClock()) -> UInt64? {
+        guard let lastContactNanoseconds else { return nil }
+        let now = clock.nowNanoseconds(); return now >= lastContactNanoseconds ? now - lastContactNanoseconds : nil
+    }
+    func publish(_ publication: ReadinessPublication) async throws {
+        guard connected, let connection else { throw PairingFailure.closed }
+        try await connection.sendReadiness(publication)
+    }
     func shutdown() { loop?.cancel(); loop = nil; connected = false; connection?.close() }
     private func start() {
         loop?.cancel()
@@ -303,7 +323,11 @@ final class ControllerConnection: @unchecked Sendable {
                 do {
                     try await connection.reconnect(address)
                     self?.connected = true
-                    while !Task.isCancelled { _ = try await connection.receiveControl() }
+                    self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
+                    while !Task.isCancelled {
+                        _ = try await connection.receiveControl()
+                        self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
+                    }
                 } catch { self?.connected = false; connection.close() }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }

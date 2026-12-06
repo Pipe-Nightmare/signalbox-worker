@@ -1,11 +1,14 @@
 import AppKit
 import SwiftUI
+import SignalboxCore
 
 struct WorkerOptions: Equatable {
     enum Invalid: Error { case arguments }
     var fixture = "unknown"
     var language = "en"
     var dark = false
+    var readinessLocal = false
+    var readinessFixture: String?
     var pairingFixture: String?
     var capture: String?
     var stateOutput: String?
@@ -15,6 +18,8 @@ struct WorkerOptions: Equatable {
             guard index + 1 < arguments.count else { throw Invalid.arguments }
             let value = arguments[index + 1]
             switch arguments[index] {
+            case "--readiness-observation": guard value == "local" else { throw Invalid.arguments }; result.readinessLocal = true
+            case "--readiness-fixture": guard ReadinessFixture.names.contains(value) else { throw Invalid.arguments }; result.readinessFixture = value
             case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
@@ -34,6 +39,22 @@ struct WorkerOptions: Equatable {
     }
     @MainActor func export() throws {
         guard let capture else { return }
+        if readinessLocal {
+            let report = ReadinessCollector(host: NativeHostReadinessObserver(), leases: UnavailableLeaseObserver()).collect(policy: nil, batteryAllowed: UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"))
+            let source = SourceIdentity(machine: .init(installationID: UUID()), localSourceID: "local-read-only-observation")
+            var receiver = ReadinessReceiver(source: source)
+            receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(), sequence: 1, receivedAtNanoseconds: 0, kind: .full)), at: 0)
+            let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 0))
+            try NativeReadinessCapture.png(contact: contact, language: language, dark: dark, fixture: false).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput { try JSONEncoder().encode(contact).write(to: URL(fileURLWithPath: stateOutput)) }
+            return
+        }
+        if let name = readinessFixture {
+            let contact = ReadinessFixture.contact(name)
+            try NativeReadinessCapture.png(contact: contact, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput { try JSONEncoder().encode(contact).write(to: URL(fileURLWithPath: stateOutput)) }
+            return
+        }
         if let mode = pairingFixture {
             let record = try PairingFixture.run()
             var snapshot = record.snapshot
@@ -59,7 +80,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()

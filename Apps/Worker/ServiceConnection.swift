@@ -1,4 +1,5 @@
 import Foundation
+import SignalboxCore
 import ServiceManagement
 import SwiftUI
 
@@ -33,6 +34,7 @@ enum ServiceRegistration: String, Codable, CaseIterable {
     func unregister() async throws { try await service.unregister() }
 }
 protocol ServiceTransport: AnyObject {
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot
     func snapshot() async throws -> ServiceSessionSnapshot
     func stopIfIdle() async throws -> Bool
@@ -40,6 +42,7 @@ protocol ServiceTransport: AnyObject {
 }
 
 extension ServiceTransport {
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication { throw XPCServiceTransport.Failure.unavailable }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
 }
 
@@ -100,6 +103,13 @@ final class XPCServiceTransport: ServiceTransport {
             }
         }
     }
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication {
+        try await request { proxy, reply in
+            proxy.readiness(action: action, payload: payload) { data in
+                reply.finish(Result { try JSONDecoder().decode(ReadinessPublication.self, from: data) })
+            }
+        }
+    }
     func close() { connection?.invalidate(); connection = nil }
     deinit { connection?.invalidate() }
 }
@@ -109,6 +119,9 @@ final class XPCServiceTransport: ServiceTransport {
     @Published private(set) var session: ServiceSessionSnapshot?
     @Published private(set) var pairing = PairingSnapshot(status: "Unpaired")
     @Published private(set) var issue: String?
+    @Published private(set) var readiness: ReadinessContact?
+    private var readinessReceiver: ReadinessReceiver?
+    private var readinessSource: SourceIdentity?
     private let registrar: any ServiceRegistering
     private let transport: any ServiceTransport
     convenience init() { self.init(registrar: SystemServiceRegistration(), transport: XPCServiceTransport()) }
@@ -125,11 +138,28 @@ final class XPCServiceTransport: ServiceTransport {
             registration = registrar.status
             guard registration == .enabled else { disconnect(); return }
             session = value
+            await refreshReadiness()
             if let snapshot = try? await transport.pairing(action: "snapshot", payload: Data()) { pairing = snapshot }
         } catch {
             disconnect(); registration = registrar.status
             if registration == .enabled { issue = "Service connection unavailable" }
         }
+    }
+    func refreshReadiness(action: String = "snapshot", payload: Data = Data()) async {
+        if let publication = try? await transport.readiness(action: action, payload: payload) {
+            if readinessSource != publication.event.source {
+                readinessSource = publication.event.source; readinessReceiver = .init(source: publication.event.source)
+            }
+            // A repeated poll is not a fresh heartbeat and must not reset receipt age.
+            if readiness?.source.generation != publication.event.generation || readiness?.source.sequence != publication.event.sequence {
+                readinessReceiver?.receive(publication, at: WorkerMonotonicClock().nowNanoseconds())
+                if readinessReceiver?.contact(clock: WorkerMonotonicClock()).source.snapshotRequired == true,
+                   let full = try? await transport.readiness(action: "reconcile", payload: Data()), full.event.source == readinessSource, full.event.kind == .full {
+                    readinessReceiver?.receive(full, at: WorkerMonotonicClock().nowNanoseconds())
+                }
+            }
+        }
+        readiness = readinessReceiver?.contact(clock: WorkerMonotonicClock())
     }
     func install() async {
         do { try registrar.register(); await refresh() }
@@ -168,6 +198,8 @@ struct WorkerServiceMenu: View {
                     approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
                     revoke: { Task { await connection.pair("revoke") } })
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
+            ReadinessView(contact: connection.readiness, language: language,
+                setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
             Label(text("Execution disabled"), systemImage: "hand.raised")
             if let session = connection.session {
                 Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)

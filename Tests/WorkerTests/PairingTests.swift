@@ -17,6 +17,8 @@ private final class ControllerFixtureStream: ControllerByteStream, @unchecked Se
     private var input = Data()
     private var closed = false
     private var bulk = false
+    private var sentFrames: [ControlFrame] = []
+    func frames() -> [ControlFrame] { lock.lock(); defer { lock.unlock() }; return sentFrames }
     var brokenHello = false
     var oversizedHello = false
     var controlBytes: Data?
@@ -33,10 +35,24 @@ private final class ControllerFixtureStream: ControllerByteStream, @unchecked Se
             try await withCheckedThrowingContinuation { continuation in hold(continuation) }
             return
         }
+        if try recordReadiness(data) { return }
         try hello(data)
     }
     private func hold(_ continuation: CheckedContinuation<Void, Error>) {
         lock.lock(); heldBulk = continuation; didHoldBulk = true; lock.unlock()
+    }
+    private func recordReadiness(_ data: Data) throws -> Bool {
+        guard data.count >= 4 else { return false }
+        let size = try ControlFrameCodec.payloadLength(header: Data(data.prefix(4)))
+        guard data.count >= size + 4,
+              let object = try JSONSerialization.jsonObject(with: Data(data.dropFirst(4).prefix(size))) as? [String: Any], object["operation"] != nil else { return false }
+        var remaining = data; var frames: [ControlFrame] = []
+        while !remaining.isEmpty {
+            let length = try ControlFrameCodec.payloadLength(header: Data(remaining.prefix(4)))
+            frames.append(try ControlFrameCodec.decode(Data(remaining.prefix(length + 4))))
+            remaining.removeFirst(length + 4)
+        }
+        lock.lock(); sentFrames += frames; lock.unlock(); return true
     }
     private func hello(_ data: Data) throws {
         lock.lock(); defer { lock.unlock() }
@@ -75,6 +91,7 @@ private final class ControllerFixtureDialer: ControllerDialing, @unchecked Senda
         streams.append(stream); pins.append(pin); return stream
     }
     func allPins() -> [PublicKeyFingerprint?] { lock.lock(); defer { lock.unlock() }; return pins }
+    func first() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.first! }
     func last() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.last! }
 }
 private final class PairingResourceBundle: NSObject {}
@@ -165,6 +182,10 @@ struct PairingTests {
         let transfer = Task { try await connection.sendBulk(Data(repeating: 1, count: 65_536)) }
         for _ in 0..<100 where !bulk.bulkIsHeld() { await Task.yield() }
         #expect(bulk.bulkIsHeld())
+        let readiness = ReadinessPublication(report: ReadinessFixture.report("capabilities"), event: .init(source: ReadinessFixture.source, generation: UUID(), sequence: 7, receivedAtNanoseconds: 0, kind: .full))
+        try await connection.sendReadiness(readiness)
+        #expect(dialer.first().frames().map(\.operation.kind) == [.capabilities, .heartbeat])
+        #expect(dialer.first().frames().last?.operation == .heartbeat(sequence: 7))
         #expect(try await connection.receiveControl().operation == .heartbeat(sequence: 42))
         bulk.releaseBulk(); try await transfer.value
         await #expect(throws: PairingFailure.oversized) { try await connection.sendBulk(Data(repeating: 1, count: 65_537)) }
