@@ -8,6 +8,7 @@ struct WorkerOptions: Equatable {
     var language = "en"
     var dark = false
     var readinessLocal = false
+    var readinessToolRoot: String?
     var readinessFixture: String?
     var pairingFixture: String?
     var capture: String?
@@ -18,6 +19,7 @@ struct WorkerOptions: Equatable {
             guard index + 1 < arguments.count else { throw Invalid.arguments }
             let value = arguments[index + 1]
             switch arguments[index] {
+            case "--readiness-tool-root": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.readinessToolRoot = value
             case "--readiness-observation": guard value == "local" else { throw Invalid.arguments }; result.readinessLocal = true
             case "--readiness-fixture": guard ReadinessFixture.names.contains(value) else { throw Invalid.arguments }; result.readinessFixture = value
             case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
@@ -30,6 +32,7 @@ struct WorkerOptions: Equatable {
             }
             index += 2
         }
+        guard result.readinessToolRoot == nil || result.readinessLocal else { throw Invalid.arguments }
         guard result.capture != nil || result.stateOutput == nil else { throw Invalid.arguments }
         return result
     }
@@ -40,10 +43,12 @@ struct WorkerOptions: Equatable {
     @MainActor func export() throws {
         guard let capture else { return }
         if readinessLocal {
-            let report = ReadinessCollector(host: NativeHostReadinessObserver(), leases: UnavailableLeaseObserver()).collect(policy: nil, batteryAllowed: UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"))
+            var lease: LeaseReadiness?
+            let root = readinessToolRoot.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
+            let report = ReadinessCollector(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver(root: root)).collect(policy: nil, batteryAllowed: UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"), leaseObserved: { lease = $0 })
             let source = SourceIdentity(machine: .init(installationID: UUID()), localSourceID: "local-read-only-observation")
-            var receiver = ReadinessReceiver(source: source)
-            receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(), sequence: 1, receivedAtNanoseconds: 0, kind: .full)), at: 0)
+            var receiver = NativeReadinessReceiver(source: source)
+            receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(), sequence: 1, receivedAtNanoseconds: 0, kind: .full), leaseObservation: lease), at: 0)
             let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 0))
             try NativeReadinessCapture.png(contact: contact, language: language, dark: dark, fixture: false).write(to: URL(fileURLWithPath: capture))
             if let stateOutput { try JSONEncoder().encode(contact).write(to: URL(fileURLWithPath: stateOutput)) }

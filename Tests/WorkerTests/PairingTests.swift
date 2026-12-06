@@ -184,13 +184,71 @@ struct PairingTests {
         #expect(bulk.bulkIsHeld())
         let readiness = ReadinessPublication(report: ReadinessFixture.report("capabilities"), event: .init(source: ReadinessFixture.source, generation: UUID(), sequence: 7, receivedAtNanoseconds: 0, kind: .full))
         try await connection.sendReadiness(readiness)
-        #expect(dialer.first().frames().map(\.operation.kind) == [.capabilities, .heartbeat])
-        #expect(dialer.first().frames().last?.operation == .heartbeat(sequence: 7))
+        #expect(dialer.first().frames().map(\.operation.kind) == [.readinessSnapshot])
+        #expect(dialer.first().frames().last?.operation == .readinessSnapshot(readiness.snapshot))
         #expect(try await connection.receiveControl().operation == .heartbeat(sequence: 42))
         bulk.releaseBulk(); try await transfer.value
         await #expect(throws: PairingFailure.oversized) { try await connection.sendBulk(Data(repeating: 1, count: 65_537)) }
         await #expect(throws: PairingFailure.oversized) { try await connection.sendBulk(Data()) }
         connection.close()
+    }
+    @Test @MainActor func authenticatedReadinessContextAndCorrelatedFullResponseCrossRealCodec() async throws {
+        let (store, _) = try approved(); let dialer = ControllerFixtureDialer()
+        let requestID = UUID()
+        let context = ControlFrame(version: .init(major: 1, minor: 1), requestID: UUID(),
+            operation: .readinessContext(.init(source: ReadinessFixture.source, requirements: ReadinessFixture.policy)))
+        let request = ControlFrame(requestID: requestID, operation: .requestSnapshot(ReadinessFixture.source))
+        dialer.controlBytes = try ControlFrameCodec.encode(context) + ControlFrameCodec.encode(request)
+        let connection = ControllerConnection(store: store, dialer: dialer)
+        let service = ReadinessService(collector: .init(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+            leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "permanent-controller-fixture"))),
+            clock: FixedMonotonicClock(nanoseconds: 1), source: ReadinessFixture.source, saveBattery: { _ in })
+        service.values = ReadinessFixture.values()
+        service.onPublication = { try await connection.sendReadiness($0) }
+        service.onSnapshotResponse = { try await connection.sendSnapshot($0) }
+        try await connection.reconnect(address)
+        let incoming = try await connection.receiveControl()
+        try await service.handleControl(incoming)
+        let requested = try await connection.receiveControl()
+        try await service.handleControl(requested)
+        let frames = dialer.first().frames()
+        #expect(frames.count == 2 && frames.allSatisfy { $0.version == .init(major: 1, minor: 1) })
+        var receiver = SignalboxCore.ReadinessReceiver(source: ReadinessFixture.source)
+        receiver.expectSnapshotResponse(requestID: requestID)
+        for (index, frame) in frames.enumerated() {
+            guard case .readinessSnapshot(let snapshot) = frame.operation else { Issue.record("missing canonical report"); return }
+            #expect(snapshot.report.requirements == ReadinessFixture.policy && snapshot.event.values == ReadinessFixture.values())
+            let accepted = receiver.receive(snapshot, receivedAtNanoseconds: UInt64(index + 10))
+            #expect(accepted)
+            if index == 1 {
+                #expect(snapshot.inReplyTo == requestID && snapshot.event.kind == .full)
+                let duplicate = receiver.receive(snapshot, receivedAtNanoseconds: 999)
+                #expect(!duplicate)
+            }
+        }
+        let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 35_000_000_011), requirements: ReadinessFixture.policy)
+        #expect(contact.requirementsMatch == .matched && contact.source.status == .stale)
+        #expect(contact.source.values == ReadinessFixture.values())
+        let foreign = SourceIdentity(machine: .init(installationID: UUID()), localSourceID: "foreign")
+        await #expect(throws: PairingFailure.invalidCandidate) {
+            try await service.handleControl(.init(version: .init(major: 1, minor: 1), requestID: UUID(), operation: .readinessContext(.init(source: foreign, requirements: ReadinessFixture.policy))))
+        }
+        try await service.handleControl(.init(version: .init(major: 1, minor: 1), requestID: UUID(), operation: .readinessContext(.init(source: ReadinessFixture.source, requirements: nil))))
+        #expect(service.policy == nil)
+        service.policy = ReadinessFixture.policy; await service.clearControllerContext(); #expect(service.policy == nil)
+        await #expect(throws: PairingFailure.wrongOperation) { try await service.handleControl(.init(requestID: UUID(), operation: .drain)) }
+        connection.close(); service.shutdown()
+    }
+    @Test @MainActor func revocationClearsTrustedContextEvenWhenSecurePersistenceFails() async throws {
+        let (store, persistence) = try approved()
+        let service = PairingService(store: store, dialer: ControllerFixtureDialer())
+        var cleared = false
+        service.onDisconnect = { cleared = true }
+        persistence.failWrites = true
+        _ = await service.perform("revoke", payload: Data())
+        #expect(cleared)
+        #expect(throws: TrustRejection.revoked) { try store.authorize(PairingFixture.peer) }
+        service.shutdown()
     }
     @Test func invalidAddressesAndMissingOwnedIdentityFailClosed() async throws {
         for address in [ControllerAddress(host: "", port: 1), .init(host: "bad host", port: 1), .init(host: "localhost", port: 0)] {

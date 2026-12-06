@@ -3,7 +3,7 @@ import AppKit
 import SignalboxCore
 
 struct ReadinessView: View {
-    let contact: ReadinessContact?
+    let contact: NativeReadinessContact?
     var language = "en"
     var setBattery: ((Bool) -> Void)?
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
@@ -23,9 +23,9 @@ struct ReadinessView: View {
                 if let report = contact.report {
                     Label(text(report.eligible && current ? "Environment eligible — execution disabled" : "New work blocked"), systemImage: "hand.raised")
                     ForEach(report.blockers, id: \.self) { blocker in
-                        Text(text(blocker)).fixedSize(horizontal: false, vertical: true)
+                        Text(text(blocker.label)).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let capabilities = report.host.capabilities {
+                    if let capabilities = report.capabilities {
                         Text(capabilities.architecture + " · " + capabilities.operatingSystemVersion).font(.caption)
                         Text("Xcode " + capabilities.xcodeVersion + " (" + capabilities.xcodeBuild + ")").font(.caption.monospaced())
                         Text(text("Simulator runtimes") + ": " + String(capabilities.simulators.count)).font(.caption)
@@ -35,9 +35,7 @@ struct ReadinessView: View {
                         }
                         Text(text("Available storage") + ": " + String(capabilities.availableStorageBytes / 1_000_000_000) + " GB").font(.caption)
                     }
-                    if let lease = report.lease {
-                        Text(text("Occupied simulator slots") + ": " + String(lease.occupied) + " / 1").font(.caption)
-                    } else { Text(text("Occupancy unknown")).font(.caption) }
+                    Text(text(report.lease == .occupied ? "Simulator capacity occupied" : report.lease == .available ? "Simulator capacity observed available" : "Occupancy unknown")).font(.caption)
                     if let setBattery {
                         Toggle(text("Allow work on battery"), isOn: Binding(get: { report.batteryAllowed }, set: setBattery))
                     } else { Text(text(report.batteryAllowed ? "Battery work allowed" : "External power required")).font(.caption) }
@@ -52,7 +50,7 @@ struct ReadinessView: View {
     }
 }
 @MainActor enum NativeReadinessCapture {
-    static func png(contact: ReadinessContact, language: String, dark: Bool, fixture: Bool = true) throws -> Data {
+    static func png(contact: NativeReadinessContact, language: String, dark: Bool, fixture: Bool = true) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
             Text(WorkerStrings.text(fixture ? "Fixture preview" : "Local read-only observation", language)).font(.headline)
             ReadinessView(contact: contact, language: language)

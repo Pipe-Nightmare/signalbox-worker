@@ -41,41 +41,44 @@ struct ReadinessTests {
     @Test func exactEnvironmentMismatchAndMissingToolsBlock() {
         let base = ReadinessFixture.policy
         #expect(collector().collect(policy: base, batteryAllowed: false).eligible)
-        for mismatch in ["architecture", "xcodeVersion", "xcodeBuild", "runtimeIdentifier", "runtimeBuild", "modelIdentifier"] {
-            var policy = base
-            switch mismatch {
-            case "architecture": policy.architecture = "x86_64"
-            case "xcodeVersion": policy.xcodeVersion = "26.2"
-            case "xcodeBuild": policy.xcodeBuild = "different"
-            case "runtimeIdentifier": policy.runtimeIdentifier = "missing"
-            case "runtimeBuild": policy.runtimeBuild = "different"
-            default: policy.modelIdentifier = "different"
-            }
+        for mismatch in ["architecture", "sdk", "xcodeVersion", "xcodeBuild", "runtimeIdentifier", "runtimeBuild", "modelIdentifier", "verifierVersion", "protocolMajor", "workKind"] {
+            let e = base.environment
+            let environment = ArtifactEnvironment(sdk: mismatch == "sdk" ? "wrong" : e.sdk,
+                architecture: mismatch == "architecture" ? "wrong" : e.architecture,
+                xcodeVersion: mismatch == "xcodeVersion" ? "wrong" : e.xcodeVersion,
+                xcodeBuild: mismatch == "xcodeBuild" ? "wrong" : e.xcodeBuild,
+                runtimeIdentifier: mismatch == "runtimeIdentifier" ? "wrong" : e.runtimeIdentifier,
+                runtimeBuild: mismatch == "runtimeBuild" ? "wrong" : e.runtimeBuild,
+                modelIdentifier: mismatch == "modelIdentifier" ? "wrong" : e.modelIdentifier,
+                verifierVersion: mismatch == "verifierVersion" ? "wrong" : e.verifierVersion,
+                protocolMajor: mismatch == "protocolMajor" ? 2 : e.protocolMajor)
+            let policy = ReadinessRequirements(identifier: base.identifier, environment: environment,
+                workKind: mismatch == "workKind" ? .attachedPhysicalDevice : base.workKind, minimumStorageBytes: base.minimumStorageBytes)
             #expect(!collector().collect(policy: policy, batteryAllowed: false).eligible)
         }
-        #expect(ReadinessFixture.report("missing-runtime").blockers.contains("Required simulator runtime missing"))
+        #expect(ReadinessFixture.report("missing-runtime").blockers.contains(.environmentMismatch))
         var host = ReadinessFixture.host(); host.capabilities = nil; host.issues = ["Required tools missing"]
         let report = collector(host).collect(policy: base, batteryAllowed: false)
-        #expect(report.blockers.contains("Required tools missing") && report.blockers.contains("Capabilities unavailable"))
-        #expect(collector().collect(policy: nil, batteryAllowed: false).blockers == ["Required environment not configured"])
+        #expect(report.blockers.contains(.toolsUnavailable) && report.blockers.contains(.capabilitiesUnavailable))
+        #expect(collector().collect(policy: nil, batteryAllowed: false).blockers == [.requirementsUnknown])
     }
     @Test func unreadableLeasesPressureStorageAndPowerLossBlockWithoutErasingWork() {
-        #expect(collector(lease: nil).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains("Lease observation unavailable"))
-        #expect(collector(lease: .init(available: false, occupied: 0, source: "partial")).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains("Lease observation unavailable"))
-        #expect(collector(lease: .init(available: true, occupied: 1, source: "authoritative")).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains("Simulator capacity occupied"))
-        #expect(collector(ReadinessFixture.host(storage: 1)).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains("Storage too low"))
+        #expect(collector(lease: nil).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains(.leaseUnavailable))
+        #expect(collector(lease: .init(available: false, occupied: 0, source: "partial")).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains(.leaseUnavailable))
+        #expect(collector(lease: .init(available: true, occupied: 1, source: "authoritative")).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains(.capacityOccupied))
+        #expect(collector(ReadinessFixture.host(storage: 1)).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains(.storageLow))
         for pressure in [false, nil] as [Bool?] {
             var host = ReadinessFixture.host(); host.pressureNormal = pressure
-            #expect(collector(host).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains("Memory pressure blocks new work"))
+            #expect(collector(host).collect(policy: ReadinessFixture.policy, batteryAllowed: false).blockers.contains(pressure == nil ? .pressureUnknown : .pressure))
         }
-        #expect(ReadinessFixture.report("power-loss").blockers == ["Connect external power"])
+        #expect(ReadinessFixture.report("power-loss").blockers == [.externalPowerRequired])
         #expect(collector(ReadinessFixture.host(power: false)).collect(policy: ReadinessFixture.policy, batteryAllowed: true).eligible)
         var unknown = ReadinessFixture.host(); unknown.externalPower = nil
-        #expect(collector(unknown).collect(policy: ReadinessFixture.policy, batteryAllowed: true).blockers.contains("Power state unavailable"))
-        #expect(collector().collect(policy: ReadinessFixture.policy, batteryAllowed: false, awake: false).blockers.contains("Worker sleeping"))
-        #expect(collector().collect(policy: ReadinessFixture.policy, batteryAllowed: false, loggedIn: false).blockers.contains("Execution user unavailable"))
+        #expect(collector(unknown).collect(policy: ReadinessFixture.policy, batteryAllowed: true).blockers.contains(.powerUnknown))
+        #expect(collector().collect(policy: ReadinessFixture.policy, batteryAllowed: false, awake: false).blockers.contains(.sleeping))
+        #expect(collector().collect(policy: ReadinessFixture.policy, batteryAllowed: false, loggedIn: false).blockers.contains(.executionUserUnavailable))
         let live = ReadinessCollector(host: FixtureHostReadinessObserver(value: .init()), leases: UnavailableLeaseObserver()).collect(policy: nil, batteryAllowed: false)
-        #expect(!live.eligible && live.lease == nil)
+        #expect(!live.eligible && live.lease == .unknown)
     }
     @Test func heartbeatUsesTenSecondsAndSignificantEventsRetainSequence() throws {
         let clock = ReadinessClock(); let generation = UUID()
@@ -94,7 +97,7 @@ struct ReadinessTests {
         #expect(publisher.publication(report: report, values: .init())?.event.sequence == 6)
     }
     @Test func staleAndUnavailableUseReceiptClockAndRetainLastKnownWork() {
-        let generation = UUID(); var receiver = ReadinessReceiver(source: ReadinessFixture.source)
+        let generation = UUID(); var receiver = NativeReadinessReceiver(source: ReadinessFixture.source)
         receiver.receive(publication(generation: generation), at: 10_000_000_000)
         for (now, status) in [(39_999_999_999, SourceStatus.current), (40_000_000_000, .stale), (70_000_000_000, .unavailable)] {
             let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: UInt64(now)))
@@ -109,7 +112,7 @@ struct ReadinessTests {
         #expect(contact.source.values == ReadinessFixture.values() && contact.report != nil)
     }
     @Test func localObservationAndControllerContactHaveIndependentFreshness() {
-        let generation = UUID(); var receiver = ReadinessReceiver(source: ReadinessFixture.source)
+        let generation = UUID(); var receiver = NativeReadinessReceiver(source: ReadinessFixture.source)
         var first = publication(generation: generation); first.controllerContactAgeNanoseconds = 31_000_000_000
         receiver.receive(first, at: 100)
         let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 100))
@@ -124,8 +127,8 @@ struct ReadinessTests {
     @Test @MainActor func actualLocalReadOnlyObservationExportsExplicitUnknownLeaseAndContact() throws {
         let host = NativeHostReadinessObserver().observe()
         let report = collector(host, lease: nil).collect(policy: nil, batteryAllowed: false)
-        #expect(!report.eligible && report.blockers.contains("Lease observation unavailable"))
-        #expect(report.blockers.contains("Required environment not configured"))
+        #expect(!report.eligible && report.blockers.contains(.leaseUnavailable))
+        #expect(report.blockers.contains(.requirementsUnknown))
         #expect(host.capabilities != nil || !host.issues.isEmpty)
         let options = try WorkerOptions.parse(["--readiness-observation", "local", "--capture", "/dev/null", "--state", "/dev/null"])
         #expect(options.readinessLocal)
@@ -133,7 +136,7 @@ struct ReadinessTests {
         #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--readiness-observation", "remote"]) }
     }
     @Test func sequenceGapsReorderingRestartAndPartialRequestReconciliation() {
-        let generation = UUID(); var receiver = ReadinessReceiver(source: ReadinessFixture.source)
+        let generation = UUID(); var receiver = NativeReadinessReceiver(source: ReadinessFixture.source)
         receiver.receive(publication(generation: generation), at: 1)
         receiver.receive(publication(sequence: 3, generation: generation, kind: .delta, values: .init()), at: 2)
         #expect(receiver.contact(clock: FixedMonotonicClock(nanoseconds: 2)).source.snapshotRequired)
@@ -178,15 +181,15 @@ struct ReadinessTests {
         #expect(await service.perform("battery", payload: Data("garbage".utf8)).isEmpty)
         await service.setPresence(awake: false, loggedIn: true)
         let sleeping = try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("snapshot", payload: Data()))
-        #expect(sleeping.report.blockers.contains("Worker sleeping") && sleeping.event.values == ReadinessFixture.values())
+        #expect(sleeping.report.blockers.contains(.sleeping) && sleeping.event.values == ReadinessFixture.values())
         service.activeWork = { "actual-owned-work" }
         await service.setPresence(awake: true, loggedIn: false)
         let inactive = try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("snapshot", payload: Data()))
-        #expect(inactive.report.blockers.contains("Execution user unavailable") && inactive.event.values.resources["active"]?.jobKey == "actual-owned-work")
+        #expect(inactive.report.blockers.contains(.executionUserUnavailable) && inactive.event.values.resources["active"]?.jobKey == "actual-owned-work")
         await service.setPresence(awake: false)
         await service.setPresence(awake: true)
         let stillInactive = try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("snapshot", payload: Data()))
-        #expect(stillInactive.report.blockers.contains("Execution user unavailable"))
+        #expect(stillInactive.report.blockers.contains(.executionUserUnavailable))
         service.activeWork = { nil }; await service.sample(significant: true)
         let idle = try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("snapshot", payload: Data()))
         #expect(idle.event.values.resources.isEmpty)
@@ -227,8 +230,8 @@ struct ReadinessTests {
         try plist(["ProductBuildVersion": "17B55"], developer.deletingLastPathComponent().appendingPathComponent("version.plist"))
         let runtimes = root.appendingPathComponent("Runtimes")
         let runtime = runtimes.appendingPathComponent("test.simruntime")
-        try plist(["CFBundleIdentifier": ReadinessFixture.policy.runtimeIdentifier, "ProductBuildVersion": ReadinessFixture.policy.runtimeBuild], runtime.appendingPathComponent("Contents/Info.plist"))
-        try plist(["SupportedDeviceTypes": [["identifier": ReadinessFixture.policy.modelIdentifier]]], runtime.appendingPathComponent("Contents/Resources/profile.plist"))
+        try plist(["CFBundleIdentifier": ReadinessFixture.policy.environment.runtimeIdentifier!, "ProductBuildVersion": ReadinessFixture.policy.environment.runtimeBuild!], runtime.appendingPathComponent("Contents/Info.plist"))
+        try plist(["SupportedDeviceTypes": [["identifier": ReadinessFixture.policy.environment.modelIdentifier!]]], runtime.appendingPathComponent("Contents/Resources/profile.plist"))
         let missing = root.appendingPathComponent("missing")
         let unreadable = root.appendingPathComponent("file-instead-of-directory")
         try Data([1, 2, 3]).write(to: unreadable)
@@ -244,7 +247,7 @@ struct ReadinessTests {
         let observer = NativeHostReadinessObserver(developerDirectory: developer, runtimeRoots: [runtimes, missing, unreadable], storageRoot: root, verifier: tool)
         let host = observer.observe()
         #expect(host.capabilities?.xcodeBuild == "17B55")
-        #expect(host.capabilities?.simulators.first?.modelIdentifiers == [ReadinessFixture.policy.modelIdentifier])
+        #expect(host.capabilities?.simulators.first?.modelIdentifiers == [ReadinessFixture.policy.environment.modelIdentifier!])
         #expect(host.issues.contains("Runtime inventory incomplete"))
         #expect(try fingerprint() == before)
         #expect(!FileManager.default.fileExists(atPath: missing.path))
@@ -253,10 +256,10 @@ struct ReadinessTests {
         #expect(try fingerprint() == before)
         #expect(throws: (any Error).self) { try NativeHostReadinessObserver.plist(unreadable) }
         let isolated = collector(host).collect(policy: ReadinessFixture.policy, batteryAllowed: false)
-        #expect(!isolated.eligible && isolated.lease != nil)
+        #expect(!isolated.eligible && isolated.lease != .unknown)
     }
     @Test @MainActor func nativeFixturesAndAllLocaleSetupContactAndCountLabelsRender() throws {
-        let labels = ["Allow work on battery", "Architecture mismatch", "Available storage", "Battery work allowed", "Capabilities unavailable", "Connect external power", "Contact stale", "Contact unavailable", "Controller contact current", "Controller contact unknown", "Current observation", "Environment eligible — execution disabled", "Execution user unavailable", "External power required", "Full reconciliation required", "Last contact", "Last controller contact", "Last-known work", "Lease observation unavailable", "Local read-only observation", "Memory observation unavailable", "Memory pressure blocks new work", "New work blocked", "Observation age", "Occupied simulator slots", "Power state unavailable", "Readiness", "Required environment not configured", "Required simulator runtime missing", "Required tools missing", "Required tools or storage unavailable", "Runtime inventory incomplete", "Simulator capacity occupied", "Simulator runtimes", "Storage too low", "Worker sleeping", "Xcode mismatch", "seconds ago"]
+        let labels = ["Environment mismatch", "Simulator capacity observed available", "Allow work on battery", "Architecture mismatch", "Available storage", "Battery work allowed", "Capabilities unavailable", "Connect external power", "Contact stale", "Contact unavailable", "Controller contact current", "Controller contact unknown", "Current observation", "Environment eligible — execution disabled", "Execution user unavailable", "External power required", "Full reconciliation required", "Last contact", "Last controller contact", "Last-known work", "Lease observation unavailable", "Local read-only observation", "Memory observation unavailable", "Memory pressure blocks new work", "New work blocked", "Observation age", "Occupied simulator slots", "Power state unavailable", "Readiness", "Required environment not configured", "Required simulator runtime missing", "Required tools missing", "Required tools or storage unavailable", "Runtime inventory incomplete", "Simulator capacity occupied", "Simulator runtimes", "Storage too low", "Worker sleeping", "Xcode mismatch", "seconds ago"]
         for language in WorkerStrings.languages {
             for label in labels {
                 #expect(!WorkerStrings.text(label, language).isEmpty)
@@ -274,4 +277,72 @@ struct ReadinessTests {
         let options = try WorkerOptions.parse(["--readiness-fixture", "stale", "--capture", "/dev/null", "--state", "/dev/null"])
         try options.export()
     }
+    private func producer(machine: UUID?, session: UUID?, sequence: UInt64, complete: Bool = true,
+                          occupied: Int = 0, status: String = "available", observedAt: Double = 100) throws -> Data {
+        let source: [String: Any] = ["status": status]
+        return try JSONSerialization.data(withJSONObject: [
+            "schema_version": 1, "kind": "worker_resource_observation", "observed_at": observedAt, "sequence": String(sequence),
+            "producer": ["api": "simulator-lease.observe_resources", "api_version": 1, "source_sha256": AuthoritativeLeaseObserver.sourceHash],
+            "machine": ["installation_id": machine?.uuidString as Any? ?? NSNull(), "boot_session_id": session?.uuidString as Any? ?? NSNull(), "identity_provenance": machine == nil ? "unknown" : "supplied"],
+            "process_source": source,
+            "simulator_pool": ["source": source, "inventory_source": source, "capacity_source": source,
+                "complete": complete, "state": occupied > 0 ? "occupied" : "idle", "blockers": complete ? [] : ["incomplete source"],
+                "occupied_observed_minimum": occupied, "unoccupied_observed": complete ? max(0, 1 - occupied) as Any : NSNull()]
+        ])
+    }
+    @Test func authoritativeProducerMapsConservativeSourceStatesAndRefusesWrongProvenance() throws {
+        let machine = UUID(), session = UUID()
+        func map(_ bytes: Data, now: Double = 100) throws -> LeaseReadiness {
+            try AuthoritativeLeaseObserver.map(bytes, expectedMachine: machine, expectedSession: session, expectedSequence: 1, now: now)
+        }
+        let idle = try producer(machine: machine, session: session, sequence: 1)
+        #expect(try map(idle).available)
+        let occupied = try map(producer(machine: machine, session: session, sequence: 1, occupied: 2))
+        #expect(occupied.available && occupied.occupied == 2)
+        for status in ["missing", "partial", "unavailable", "stale", "unknown"] {
+            let mapped = try map(producer(machine: machine, session: session, sequence: 1, status: status))
+            #expect(!mapped.available && mapped.sourceStates["lease"] == status)
+            #expect(mapped.status != .current)
+        }
+        #expect(try !map(producer(machine: nil, session: nil, sequence: 1)).available)
+        #expect(try !map(producer(machine: UUID(), session: session, sequence: 1)).available)
+        #expect(try !map(producer(machine: machine, session: session, sequence: 1, complete: false)).available)
+        #expect(try !map(idle, now: 131).available)
+        #expect(try !map(idle, now: 99).available)
+        for (key, value) in [("kind", "studio"), ("schema_version", 2), ("sequence", "2"), ("producer", [:])] as [(String, Any)] {
+            var object = try JSONSerialization.jsonObject(with: idle) as! [String: Any]; object[key] = value
+            let bad = try JSONSerialization.data(withJSONObject: object)
+            #expect(throws: (any Error).self) { try map(bad) }
+        }
+        #expect(throws: (any Error).self) { try map(Data("partial".utf8)) }
+        #expect(throws: (any Error).self) { try map(Data(repeating: 1, count: 1_048_577)) }
+    }
+    @Test func authoritativeFailureRetainsOriginalSourceAgeAndOccupancyWithoutAvailability() throws {
+        final class Inputs: @unchecked Sendable {
+            var calls = 0
+            let bytes: Data
+            init(_ bytes: Data) { self.bytes = bytes }
+            func next() throws -> Data { calls += 1; if calls > 1 { throw ReadinessFailure.unavailable }; return bytes }
+        }
+        let machine = UUID(), session = UUID(), time = Date().timeIntervalSince1970
+        let inputs = Inputs(try producer(machine: machine, session: session, sequence: 1, occupied: 1, observedAt: time))
+        let observer = AuthoritativeLeaseObserver(root: URL(fileURLWithPath: "/never-created"), machine: machine, session: session,
+            probe: { _ in try inputs.next() }, sourceDigest: { _ in AuthoritativeLeaseObserver.sourceHash })
+        let first = try observer.observe(), failed = try observer.observe()
+        #expect(first.available && first.occupied == 1)
+        #expect(!failed.available && failed.occupied == 1 && failed.sourceObservedAt == time && failed.sourceStatus == "unavailable")
+        let wrong = AuthoritativeLeaseObserver(root: URL(fileURLWithPath: "/never-created"), probe: { _ in Issue.record("must not invoke wrong source"); return Data() }, sourceDigest: { _ in "wrong" })
+        #expect(throws: (any Error).self) { try wrong.observe() }
+        #expect(!FileManager.default.fileExists(atPath: "/never-created"))
+    }
+    @Test func supportedRuntimeQueryMapsModernExactBuildAndModelsAndRefusesPartialData() throws {
+        let complete = Data(#"{"runtimes":[{"identifier":"modern-cryptex","buildversion":"24B8117","isAvailable":true,"supportedDeviceTypes":[{"identifier":"phone-model"}]},{"identifier":"unavailable","buildversion":"old","isAvailable":false}]}"#.utf8)
+        let result = try NativeHostReadinessObserver.runtimeCapabilities(complete)
+        #expect(result == [.init(runtimeIdentifier: "modern-cryptex", runtimeBuild: "24B8117", modelIdentifiers: ["phone-model"])])
+        for partial in [#"{"runtimes":[{"identifier":"runtime","buildversion":"build","isAvailable":true}]}"#, #"{"runtimes":[]"#] {
+            #expect(throws: (any Error).self) { try NativeHostReadinessObserver.runtimeCapabilities(Data(partial.utf8)) }
+        }
+        #expect(try NativeHostReadinessObserver.runtimeCapabilities(Data(#"{"runtimes":[]}"#.utf8)).isEmpty)
+    }
+
 }

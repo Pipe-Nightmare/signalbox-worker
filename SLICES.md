@@ -84,7 +84,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 
 **Owns** `Services/WorkerService/ReadinessCollector.swift`, `Services/WorkerService/HeartbeatPublisher.swift`, `Apps/Worker/ReadinessView.swift`, `Tests/WorkerTests/ReadinessTests.swift`.
 
-**Candidate status 2026-12-06:** Native construction is preserved on the owned S-04 branch; required landed claude-config authoritative observation contract is missing. The slice remains open and unlanded. See [readiness candidate handoff](docs/READINESS.md).
+**Candidate status 2026-12-06:** Native Core 1.1 context/report/full-response and the source-landed authoritative observation adapter are integrated on the owned S-04 branch; approved default backend activation and its fresh actual native export remain required. The slice remains open and unlanded. See [readiness candidate handoff](docs/READINESS.md).
 
 **Context** Follow [readiness](SPEC.md#readiness-and-live-state). Read host tools/runtime/power/storage and authoritative lease observation through narrow adapters; never acquire/reap/prune state while observing it. Core provides ordered snapshots and capability models. Use the S-01 injected clock and fake roots. Contact freshness and execution authorization are independent; S-09 owns expiry.
 Dependencies: S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07. All named source paths are proposed unless an earlier landed slice creates them.

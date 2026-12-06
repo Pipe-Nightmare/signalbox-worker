@@ -95,6 +95,9 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             ReadinessService.shared.controllerContactAge = { PairingService.shared.contactAge() }
             ReadinessService.shared.activeWork = { supervisor.state().activeWorkID }
             ReadinessService.shared.onPublication = { value in try await PairingService.shared.publish(value) }
+            ReadinessService.shared.onSnapshotResponse = { value in try await PairingService.shared.publishSnapshot(value) }
+            PairingService.shared.onControl = { frame in try await ReadinessService.shared.handleControl(frame) }
+            PairingService.shared.onDisconnect = { await ReadinessService.shared.clearControllerContext() }
             ReadinessService.shared.start()
         }
         let delegate = WorkerServiceListener(supervisor: supervisor)

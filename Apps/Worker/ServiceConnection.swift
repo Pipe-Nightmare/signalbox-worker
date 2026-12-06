@@ -119,8 +119,8 @@ final class XPCServiceTransport: ServiceTransport {
     @Published private(set) var session: ServiceSessionSnapshot?
     @Published private(set) var pairing = PairingSnapshot(status: "Unpaired")
     @Published private(set) var issue: String?
-    @Published private(set) var readiness: ReadinessContact?
-    private var readinessReceiver: ReadinessReceiver?
+    @Published private(set) var readiness: NativeReadinessContact?
+    private var readinessReceiver: NativeReadinessReceiver?
     private var readinessSource: SourceIdentity?
     private let registrar: any ServiceRegistering
     private let transport: any ServiceTransport

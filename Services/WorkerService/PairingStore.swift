@@ -102,7 +102,7 @@ final class PairingStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let frame = try ControlFrameCodec.authorize(bytes, approval: approval, peer: peer)
         // Later slices implement admission/cancellation. A paired peer cannot execute yet.
-        guard frame.operation.kind == .heartbeat || frame.operation.kind == .requestSnapshot else { throw PairingFailure.wrongOperation }
+        guard frame.operation.kind == .heartbeat || frame.operation.kind == .requestSnapshot || frame.operation.kind == .readinessContext else { throw PairingFailure.wrongOperation }
         return frame
     }
 }

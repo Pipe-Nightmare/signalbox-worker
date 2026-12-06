@@ -4,19 +4,15 @@ import IOKit.ps
 import Darwin
 import SignalboxCore
 
-struct ReadinessPolicy: Codable, Equatable, Sendable {
-    var architecture: String
-    var xcodeVersion: String
-    var xcodeBuild: String
-    var runtimeIdentifier: String
-    var runtimeBuild: String
-    var modelIdentifier: String
-    var minimumStorageBytes: UInt64 = 10_000_000_000
-}
 struct LeaseReadiness: Codable, Equatable, Sendable {
     let available: Bool
     let occupied: UInt32
     let source: String
+    var sourceObservedAt: Double? = nil
+    var sourceStatus: String = "available"
+    var status: SourceStatus = .current
+    var sourceStates: [String: String] = [:]
+    var blockers: [String] = []
 }
 /// Only the authoritative adapter may interpret claims. Unavailable is never free.
 protocol LeaseReadinessObserving: Sendable { func observe() throws -> LeaseReadiness }
@@ -31,39 +27,69 @@ struct HostReadiness: Codable, Equatable, Sendable {
     var awake: Bool? = true
     var loggedIn: Bool? = true
     var issues: [String] = []
+    var sdks: [String] = []
 }
 protocol HostReadinessObserving: Sendable { func observe() -> HostReadiness }
-struct ReadinessReport: Codable, Equatable, Sendable {
-    let host: HostReadiness
-    let lease: LeaseReadiness?
-    let batteryAllowed: Bool
-    let blockers: [String]
-    var eligible: Bool { blockers.isEmpty }
+typealias ReadinessReport = SignalboxCore.ReadinessReport
+extension SignalboxCore.ReadinessReport {
+    var eligible: Bool { advice == .ready && blockers.isEmpty }
+}
+extension ReadinessBlocker {
+    var label: String {
+        switch self {
+        case .requirementsUnknown: "Required environment not configured"
+        case .environmentMismatch: "Environment mismatch"
+        case .capabilitiesUnavailable: "Capabilities unavailable"
+        case .runtimeInventoryIncomplete: "Runtime inventory incomplete"
+        case .toolsUnavailable: "Required tools missing"
+        case .storageUnavailable: "Required tools or storage unavailable"
+        case .storageLow: "Storage too low"
+        case .leaseUnavailable: "Lease observation unavailable"
+        case .capacityOccupied: "Simulator capacity occupied"
+        case .pressure, .pressureUnknown: "Memory pressure blocks new work"
+        case .externalPowerRequired: "Connect external power"
+        case .powerUnknown: "Power state unavailable"
+        case .sleeping: "Worker sleeping"
+        case .presenceUnknown, .executionUserUnavailable: "Execution user unavailable"
+        case .paused: "Paused"
+        case .draining: "Draining"
+        }
+    }
 }
 struct ReadinessCollector: Sendable {
     let host: any HostReadinessObserving
     let leases: any LeaseReadinessObserving
-    func collect(policy: ReadinessPolicy?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true) -> ReadinessReport {
+    func collect(policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true, leaseObserved: ((LeaseReadiness?) -> Void)? = nil) -> ReadinessReport {
         let observation = host.observe()
         let lease = try? leases.observe()
-        var blockers = observation.issues
-        if policy == nil { blockers.append("Required environment not configured") }
+        leaseObserved?(lease)
+        var blockers: [ReadinessBlocker] = observation.issues.map {
+            $0 == "Runtime inventory incomplete" ? .runtimeInventoryIncomplete : $0 == "Memory observation unavailable" ? .pressureUnknown : .toolsUnavailable
+        }
+        if policy == nil { blockers.append(.requirementsUnknown) }
         if let capabilities = observation.capabilities, let policy {
-            if capabilities.architecture != policy.architecture { blockers.append("Architecture mismatch") }
-            if capabilities.xcodeVersion != policy.xcodeVersion || capabilities.xcodeBuild != policy.xcodeBuild { blockers.append("Xcode mismatch") }
-            if !capabilities.simulators.contains(where: { $0.runtimeIdentifier == policy.runtimeIdentifier && $0.runtimeBuild == policy.runtimeBuild && $0.modelIdentifiers.contains(policy.modelIdentifier) }) { blockers.append("Required simulator runtime missing") }
-            if capabilities.availableStorageBytes < policy.minimumStorageBytes { blockers.append("Storage too low") }
-            if capabilities.verifierVersion.isEmpty { blockers.append("Required tools missing") }
-        } else if observation.capabilities == nil { blockers.append("Capabilities unavailable") }
-        if lease == nil || lease?.available != true { blockers.append("Lease observation unavailable") }
-        else if lease!.occupied > 0 { blockers.append("Simulator capacity occupied") }
-        if observation.pressureNormal != true { blockers.append("Memory pressure blocks new work") }
-        if observation.externalPower == nil { blockers.append("Power state unavailable") }
-        else if observation.externalPower == false && !batteryAllowed { blockers.append("Connect external power") }
-        if observation.awake != true || !awake { blockers.append("Worker sleeping") }
-        if observation.loggedIn != true || !loggedIn { blockers.append("Execution user unavailable") }
-        return .init(host: observation, lease: lease, batteryAllowed: batteryAllowed,
-                     blockers: Array(Set(blockers)).sorted())
+            let expected = policy.environment
+            if capabilities.architecture != expected.architecture || capabilities.xcodeVersion != expected.xcodeVersion || capabilities.xcodeBuild != expected.xcodeBuild || capabilities.verifierVersion != expected.verifierVersion || capabilities.protocolVersion.major != expected.protocolMajor || !observation.sdks.contains(expected.sdk) || !capabilities.allowedWorkKinds.contains(policy.workKind) {
+                blockers.append(.environmentMismatch)
+            }
+            if !capabilities.simulators.contains(where: { $0.runtimeIdentifier == expected.runtimeIdentifier && $0.runtimeBuild == expected.runtimeBuild && $0.modelIdentifiers.contains(expected.modelIdentifier ?? "") }) { blockers.append(.environmentMismatch) }
+            if capabilities.availableStorageBytes < policy.minimumStorageBytes { blockers.append(.storageLow) }
+            if capabilities.verifierVersion.isEmpty { blockers.append(.toolsUnavailable) }
+        } else if observation.capabilities == nil { blockers.append(.capabilitiesUnavailable) }
+        if lease?.available != true { blockers.append(.leaseUnavailable) }
+        if let lease, lease.occupied > 0 { blockers.append(.capacityOccupied) }
+        if observation.pressureNormal != true { blockers.append(observation.pressureNormal == nil ? .pressureUnknown : .pressure) }
+        if observation.externalPower == nil { blockers.append(.powerUnknown) }
+        else if observation.externalPower == false && !batteryAllowed { blockers.append(.externalPowerRequired) }
+        if observation.awake != true || !awake { blockers.append(.sleeping) }
+        if observation.loggedIn != true || !loggedIn { blockers.append(.executionUserUnavailable) }
+        let unique = Array(Set(blockers)).sorted { $0.rawValue < $1.rawValue }
+        return .init(requirements: policy, capabilities: observation.capabilities,
+            runtimeInventoryComplete: !observation.issues.contains("Runtime inventory incomplete"),
+            externalPower: observation.externalPower, pressureNormal: observation.pressureNormal,
+            awake: observation.awake.map { $0 && awake }, executionUserAvailable: observation.loggedIn.map { $0 && loggedIn },
+            batteryAllowed: batteryAllowed, lease: lease?.occupied ?? 0 > 0 ? .occupied : lease?.available == true ? .available : .unknown,
+            advice: unique.isEmpty ? .ready : .blocked, blockers: unique)
     }
 }
 
@@ -71,7 +97,8 @@ struct ReadinessCollector: Sendable {
 /// never created directories or empty-success inventory. No build, simctl, lease or cleanup call.
 struct NativeHostReadinessObserver: HostReadinessObserving {
     var developerDirectory: URL? = nil
-    var runtimeRoots: [URL] = [URL(fileURLWithPath: "/Library/Developer/CoreSimulator/Profiles/Runtimes"), URL(fileURLWithPath: "/Library/Developer/CoreSimulator/Volumes")]
+    var runtimeRoots: [URL]? = nil
+    var runtimeProbe: @Sendable () throws -> Data = { try ReadOnlyProbe.run(.runtimes) }
     var storageRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive")
     var verifier = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/scripts/verify-app.sh")
     func observe() -> HostReadiness {
@@ -102,6 +129,7 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
             let disk = try FileManager.default.attributesOfFileSystem(forPath: storageRoot.path)
             guard let free = disk[.systemFreeSize] as? NSNumber else { throw ReadinessFailure.unavailable }
             var simulators: [SimulatorCapability] = []
+            if let runtimeRoots {
             for root in runtimeRoots {
                 do {
                     let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
@@ -126,6 +154,17 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
                     }
                 } catch { result.issues.append("Runtime inventory incomplete") }
             }
+            } else {
+                do { simulators = try Self.runtimeCapabilities(runtimeProbe()) }
+                catch { result.issues.append("Runtime inventory incomplete") }
+            }
+            let sdkRoot = developer.appendingPathComponent("Platforms/iPhoneSimulator.platform/Developer/SDKs")
+            if let sdks = try? FileManager.default.contentsOfDirectory(at: sdkRoot, includingPropertiesForKeys: nil) {
+                result.sdks = sdks.compactMap { sdk in
+                    guard let metadata = try? Self.plist(sdk.appendingPathComponent("SDKSettings.plist")) else { return nil }
+                    return metadata["CanonicalName"] as? String
+                }
+            }
             var system = utsname(); uname(&system)
             let architecture = withUnsafePointer(to: &system.machine) { ptr in ptr.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
             var osBuild = [CChar](repeating: 0, count: 256); var size = osBuild.count
@@ -133,10 +172,28 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
             result.capabilities = .init(architecture: architecture, operatingSystemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                 operatingSystemBuild: String(cString: osBuild), xcodeVersion: xcode, xcodeBuild: build,
                 simulators: simulators.sorted { $0.runtimeIdentifier < $1.runtimeIdentifier }, verifierVersion: verifierHash,
-                protocolVersion: .init(major: 1, minor: 0), availableStorageBytes: free.uint64Value,
+                protocolVersion: .init(major: 1, minor: 1), availableStorageBytes: free.uint64Value,
                 capacities: [.init(poolKind: "simulator", count: 1)], allowedWorkKinds: [.simulatorUnit])
         } catch { result.issues.append("Required tools or storage unavailable") }
         return result
+    }
+    static func runtimeCapabilities(_ bytes: Data) throws -> [SimulatorCapability] {
+        struct Inventory: Decodable { let runtimes: [Runtime] }
+        struct Runtime: Decodable {
+            struct Model: Decodable { let identifier: String }
+            let identifier: String
+            let buildversion: String
+            let isAvailable: Bool
+            let supportedDeviceTypes: [Model]?
+        }
+        let inventory = try JSONDecoder().decode(Inventory.self, from: bytes)
+        var seen = Set<String>()
+        return try inventory.runtimes.filter(\.isAvailable).map { runtime in
+            guard !runtime.identifier.isEmpty, !runtime.buildversion.isEmpty,
+                  seen.insert(runtime.identifier).inserted, let models = runtime.supportedDeviceTypes,
+                  !models.isEmpty, models.allSatisfy({ !$0.identifier.isEmpty }) else { throw ReadinessFailure.unavailable }
+            return .init(runtimeIdentifier: runtime.identifier, runtimeBuild: runtime.buildversion, modelIdentifiers: models.map(\.identifier).sorted())
+        }.sorted { $0.runtimeIdentifier < $1.runtimeIdentifier }
     }
     static func plist(_ url: URL) throws -> [String: Any] {
         guard let value = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any] else { throw ReadinessFailure.unavailable }
@@ -145,5 +202,128 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
     static func externalPower() -> Bool? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return nil }
         return (type as String) == kIOPSACPowerValue
+    }
+}
+
+/// Closed read-only command vocabulary. No caller shell, boot, build or mutable lease API.
+enum ReadOnlyProbe {
+    enum Query {
+        case runtimes
+        case worker(root: URL, machine: UUID?, session: UUID?, sequence: UInt64)
+    }
+    private final class Child: @unchecked Sendable {
+        let process = Process()
+        let lock = NSLock()
+        var expired = false
+        func expire() {
+            lock.lock(); defer { lock.unlock() }
+            guard process.isRunning else { return }
+            expired = true
+            // Only this probe's direct child; never a shared command-name signal.
+            kill(process.processIdentifier, SIGKILL)
+        }
+        var timedOut: Bool { lock.lock(); defer { lock.unlock() }; return expired }
+    }
+    static func run(_ query: Query) throws -> Data {
+        let child = Child(); let pipe = Pipe()
+        switch query {
+        case .runtimes:
+            child.process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            child.process.arguments = ["simctl", "list", "runtimes", "--json"]
+        case .worker(let root, let machine, let session, let sequence):
+            child.process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            var args = ["-B", root.appendingPathComponent("scripts/verification-fleet.py").path, "--mode", "worker", "--sequence", String(sequence)]
+            if let machine, let session { args += ["--machine-id", machine.uuidString, "--boot-id", session.uuidString] }
+            child.process.arguments = args
+        }
+        child.process.environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1"]) { _, new in new }
+        child.process.standardOutput = pipe; child.process.standardError = FileHandle.nullDevice
+        try child.process.run()
+        let timeout = DispatchWorkItem { child.expire() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
+        defer { timeout.cancel(); if child.process.isRunning { child.expire() }; child.process.waitUntilExit() }
+        var data = Data()
+        while let chunk = try pipe.fileHandleForReading.read(upToCount: min(65_536, 1_048_577 - data.count)), !chunk.isEmpty {
+            data += chunk
+            guard data.count <= 1_048_576 else { throw ReadinessFailure.unavailable }
+        }
+        child.process.waitUntilExit()
+        guard !child.timedOut, child.process.terminationStatus == 0 else { throw ReadinessFailure.unavailable }
+        return data
+    }
+}
+
+/// Consumes the mature owner's versioned observation; never parses its private state or derives policy.
+final class AuthoritativeLeaseObserver: LeaseReadinessObserving, @unchecked Sendable {
+    static let sourceRevision = "a323e52848aec3f4508a153e53b627b710742e53"
+    static let sourceHash = "ac595f33a03c4a8f8f7afb394d309184433ac0adda7441b4a2ef37d521fd36a3"
+    let root: URL
+    let machine: UUID?
+    let session: UUID?
+    private let probe: @Sendable (ReadOnlyProbe.Query) throws -> Data
+    private let sourceDigest: @Sendable (URL) throws -> String
+    private let lock = NSLock()
+    private var sequence: UInt64 = 0
+    private var lastGood: LeaseReadiness?
+    init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
+         machine: UUID? = nil, session: UUID? = nil,
+         probe: @escaping @Sendable (ReadOnlyProbe.Query) throws -> Data = { try ReadOnlyProbe.run($0) },
+         sourceDigest: @escaping @Sendable (URL) throws -> String = { root in
+             SHA256.hash(data: try Data(contentsOf: root.appendingPathComponent("scripts/simulator-lease.py"))).map { String(format: "%02x", $0) }.joined()
+         }) {
+        self.root = root; self.machine = machine; self.session = session; self.probe = probe; self.sourceDigest = sourceDigest
+    }
+    func observe() throws -> LeaseReadiness {
+        lock.lock(); defer { lock.unlock() }
+        do {
+            guard try sourceDigest(root) == Self.sourceHash,
+                  sequence < UInt64.max else { throw ReadinessFailure.unavailable }
+            sequence += 1
+            let bytes = try probe(.worker(root: root, machine: machine, session: session, sequence: sequence))
+            let value = try Self.map(bytes, expectedMachine: machine, expectedSession: session, expectedSequence: sequence)
+            if value.sourceStatus == "available" { lastGood = value }
+            return value
+        } catch {
+            // Failure keeps the original last-good age and count, but never its availability.
+            if let lastGood { return .init(available: false, occupied: lastGood.occupied, source: lastGood.source,
+                sourceObservedAt: lastGood.sourceObservedAt, sourceStatus: "unavailable", status: .unavailable, sourceStates: lastGood.sourceStates, blockers: ["observation failed; retained last known"]) }
+            throw error
+        }
+    }
+    static func map(_ bytes: Data, expectedMachine: UUID?, expectedSession: UUID?, expectedSequence: UInt64, now: Double = Date().timeIntervalSince1970) throws -> LeaseReadiness {
+        struct Observation: Decodable {
+            struct Producer: Decodable { let api: String; let api_version: Int; let source_sha256: String }
+            struct Machine: Decodable { let installation_id: String?; let boot_session_id: String?; let identity_provenance: String }
+            struct Source: Decodable { let status: String }
+            struct Pool: Decodable {
+                let source: Source; let inventory_source: Source; let capacity_source: Source
+                let complete: Bool; let state: String; let blockers: [String]
+                let occupied_observed_minimum: UInt32
+                let unoccupied_observed: UInt32?
+            }
+            let schema_version: Int; let kind: String; let producer: Producer
+            let machine: Machine; let observed_at: Double; let sequence: String
+            let process_source: Source; let simulator_pool: Pool
+        }
+        guard bytes.count <= 1_048_576 else { throw ReadinessFailure.unavailable }
+        let value = try JSONDecoder().decode(Observation.self, from: bytes)
+        guard value.schema_version == 1, value.kind == "worker_resource_observation",
+              value.producer.api == "simulator-lease.observe_resources", value.producer.api_version == 1,
+              value.producer.source_sha256 == sourceHash, value.sequence == String(expectedSequence),
+              value.observed_at.isFinite, value.observed_at >= 0 else { throw ReadinessFailure.unavailable }
+        let identityMatches = expectedMachine != nil && expectedSession != nil && value.machine.identity_provenance == "supplied" && UUID(uuidString: value.machine.installation_id ?? "") == expectedMachine && UUID(uuidString: value.machine.boot_session_id ?? "") == expectedSession
+        let pool = value.simulator_pool
+        let statuses = [pool.source.status, pool.inventory_source.status, pool.capacity_source.status, value.process_source.status]
+        let fresh = value.observed_at <= now && now - value.observed_at <= 30
+        let complete = identityMatches && fresh && pool.complete && pool.blockers.isEmpty && statuses.allSatisfy { $0 == "available" }
+        // The producer already computed conservative remainder and every occupied claim/device.
+        // The Worker's one-product budget is additional to the mature local admission policy.
+        let available = complete && (pool.occupied_observed_minimum > 0 || pool.state == "idle" && pool.unoccupied_observed.map { $0 > 0 } == true)
+        let sourceStates = ["lease": pool.source.status, "inventory": pool.inventory_source.status,
+                            "capacity": pool.capacity_source.status, "process": value.process_source.status]
+        let state: SourceStatus = complete ? .current : statuses.contains("partial") ? .partial : statuses.contains("stale") || !fresh ? .stale : statuses.contains(where: { ["missing", "unavailable"].contains($0) }) ? .unavailable : .unknown
+        return .init(available: available, occupied: pool.occupied_observed_minimum, source: "simulator-lease.observe_resources/v1",
+                     sourceObservedAt: value.observed_at, sourceStatus: complete ? "available" : state.rawValue, status: state, sourceStates: sourceStates,
+                     blockers: pool.blockers + (identityMatches ? [] : ["machine/session identity unavailable"]))
     }
 }

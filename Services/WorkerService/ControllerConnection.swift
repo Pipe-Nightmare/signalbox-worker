@@ -221,13 +221,12 @@ final class ControllerConnection: @unchecked Sendable {
         } catch { close(); throw error }
     }
     func sendReadiness(_ publication: ReadinessPublication) async throws {
+        try await sendSnapshot(publication.snapshot)
+    }
+    func sendSnapshot(_ snapshot: ReadinessSnapshot) async throws {
         let (stream, _, peer) = try channels(); try store.authorize(peer)
-        var bytes = Data()
-        if let capabilities = publication.report.host.capabilities {
-            bytes += try ControlFrameCodec.encode(.init(requestID: UUID(), operation: .capabilities(capabilities)))
-        }
-        bytes += try ControlFrameCodec.encode(.init(requestID: UUID(), operation: .heartbeat(sequence: publication.event.sequence)))
-        try await stream.write(bytes); try store.authorize(peer)
+        let frame = ControlFrame(version: .init(major: 1, minor: 1), requestID: UUID(), operation: .readinessSnapshot(snapshot))
+        try await stream.write(ControlFrameCodec.encode(frame)); try store.authorize(peer)
     }
     func sendBulk(_ bytes: Data) async throws {
         guard !bytes.isEmpty, bytes.count <= 65_536 else { throw PairingFailure.oversized }
@@ -255,6 +254,8 @@ final class ControllerConnection: @unchecked Sendable {
     private var issue: String?
     private var connected = false
     private var lastContactNanoseconds: UInt64?
+    var onControl: (ControlFrame) async throws -> Void = { _ in }
+    var onDisconnect: () async -> Void = {}
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
     init(store: PairingStore, dialer: any ControllerDialing, address: ControllerAddress? = nil,
          saveAddress: @escaping (ControllerAddress?) -> Void = { _ in }) {
@@ -283,6 +284,7 @@ final class ControllerConnection: @unchecked Sendable {
                 lastContactNanoseconds = nil
                 let value = try JSONDecoder().decode(ControllerAddress.self, from: payload); try value.validate()
                 loop?.cancel(); loop = nil; connected = false; address = value
+                await onDisconnect()
                 try await connection.begin(value); issue = nil
             case "approve":
                 let token = try JSONDecoder().decode(UUID.self, from: payload)
@@ -293,6 +295,7 @@ final class ControllerConnection: @unchecked Sendable {
                 lastContactNanoseconds = nil
                 loop?.cancel(); loop = nil; connected = false
                 saveAddress(nil)
+                await onDisconnect()
                 try connection.revoke(); issue = nil
             default: throw PairingFailure.wrongOperation
             }
@@ -314,6 +317,10 @@ final class ControllerConnection: @unchecked Sendable {
         guard connected, let connection else { throw PairingFailure.closed }
         try await connection.sendReadiness(publication)
     }
+    func publishSnapshot(_ snapshot: ReadinessSnapshot) async throws {
+        guard connected, let connection else { throw PairingFailure.closed }
+        try await connection.sendSnapshot(snapshot)
+    }
     func shutdown() { loop?.cancel(); loop = nil; connected = false; connection?.close() }
     private func start() {
         loop?.cancel()
@@ -325,10 +332,11 @@ final class ControllerConnection: @unchecked Sendable {
                     self?.connected = true
                     self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     while !Task.isCancelled {
-                        _ = try await connection.receiveControl()
+                        let frame = try await connection.receiveControl()
+                        try await self?.onControl(frame)
                         self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     }
-                } catch { self?.connected = false; connection.close() }
+                } catch { self?.connected = false; connection.close(); await self?.onDisconnect() }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
             connection.close()

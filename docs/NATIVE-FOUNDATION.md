@@ -6,7 +6,7 @@ The Worker can show supplied work in a native menu without admitting or executin
 
 `./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s01"` invokes the canonical native verifier. It builds the actual app and runs app-hosted Swift Testing, including native renders and compiled translations. The scheme lists its test target directly; there is no separate test plan, package-only suite or pointer-driving UI target.
 
-Core is a remote Swift package pinned to `4b9d449e6f9de4c06caa5d7ac65bbccff2aa322d` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
+Core is a remote Swift package pinned to `456a8f3d6ce4b8642cd727480ecd449ce5ef2e1d` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
 
 ## Launch and export
 
@@ -53,4 +53,4 @@ S-03 construction verification passed the final canonical full app/helper gate w
 
 ## S-04 candidate handoff — not landed
 
-The sole S-04 worker received the serial W0 integration window at immutable base `e0847aa`. The concrete native readiness candidate and shared composition changes are documented in [READINESS.md](READINESS.md). Its required landed claude-config authoritative observation contract is absent, so S-04 stays open, F-02 stays 1/2 and no landing or real-host acceptance is claimed. The exact Core dependency and S-03 foundation are preserved.
+The sole S-04 worker received the serial W0 integration window at immutable base `e0847aa`. The concrete native readiness candidate and shared composition changes are documented in [READINESS.md](READINESS.md). The continuation rebases onto migration 08fa3b6, adopts exact Core 456a8f3 through GitHub and integrates the source-landed read-only producer a323e528. Structured report/context/full-response transport and supported runtime discovery now exist. Approved default backend activation and an actual default native export remain required, so S-04 stays open, F-02 stays 1/2 and no landing or real-host acceptance is claimed. S-01 package linkage and the S-03 renderer are preserved.
