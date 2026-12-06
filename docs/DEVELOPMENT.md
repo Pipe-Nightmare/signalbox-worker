@@ -1,0 +1,34 @@
+# Developing Signalbox Worker
+
+## Working with this checkout
+
+The supported baseline is macOS 14 or later. Core uses the Swift 6.0 package toolchain;
+the native apps require Xcode and their configured signing environment.
+The current launchers also depend on the maintainer’s private `~/.claude/scripts` build
+and verification tools. Those tools are not bundled here, so a fresh public clone does
+not yet provide a standalone build-and-test setup. Read the linked component guide
+before running a command; fixture previews do not establish real-host acceptance.
+
+[Documentation index](README.md) · [Contributing](CONTRIBUTING.md)
+
+## Component guide
+
+Signalbox Worker lets another Mac execute the Studio’s already-built simulator tests while the Studio keeps control of the gate and landing.
+
+This is an internal native macOS menu bar app and per-user background service, planned for Greg’s 16 GB MacBook Pro first. The native fixture menu and signed per-user helper are implemented and tested. Local client reconnect and idle-stop behaviour are demonstrated. The pairing boundary is implemented with fixture approval, actual loopback mutual TLS, per-user secure pin storage and authenticated local XPC checks; real two-host pairing remains pending. Remote execution, MacBook/two-host rollout, broader lifecycle acceptance and Greg’s visual approval remain pending.
+
+- [Specification](../SPEC.md) defines the Worker’s boundaries.
+- [Roadmap](../ROADMAP.md) and [slices](../SLICES.md) plan v1.0.0; [feature links](../ROADMAP-LINKS.md) retain pending acceptance.
+- [Integration ownership](INTEGRATION.md) maps the original fleet plan and cross-repository prerequisites.
+- [Agent guidance](../CLAUDE.md), [issues](../ISSUES.md), [standards backlog](../FIX-BACKLOG.md) and [decisions](../DECISIONS.md) keep construction separate from approval.
+
+Shared contracts and the canonical three-repository architecture live in [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md). [signalbox-control](https://github.com/Pipe-Nightmare/signalbox-control) owns the Studio service and native dashboard. The mature Python/shell lease and verifier adapters stay in `claude-config`.
+
+Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. [Developer installation](INSTALLATION.md) documents the signed service menu, local connection diagnostics and remaining host acceptance. No CI pipeline is configured.
+
+## Repository hosting
+
+GitHub under [Pipe Nightmare](https://github.com/Pipe-Nightmare) is the authoritative
+source for Signalbox Core, Control and Worker. The earlier private GitLab repositories
+are retained as migration recovery copies. This is a development preview; publication
+does not establish live integration, real-host acceptance or release readiness.
