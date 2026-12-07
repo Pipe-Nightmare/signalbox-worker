@@ -22,3 +22,11 @@ owners and their existing histories. GitHub becomes authoritative; the private G
 repositories remain recovery copies. Local Git operations use the authorised SSH account.
 This supersedes the earlier private-hosting direction without changing construction,
 verification, installation or product-acceptance requirements.
+## D-04 · May the Worker's pinned lease-producer digest move to the current tooling checkout?
+**What it blocks:** `S-04` — the default-backend readiness export cannot show simulator occupancy until the Worker accepts the tooling checkout's current lease script.
+The Worker refuses to read simulator occupancy unless the lease script in the active private tooling checkout matches one pinned SHA-256 (`ac595f33…`, claude-config `a323e52`). That checkout's script has since changed (admission API, `9ce89dc`), so the default export shows "Lease observation unavailable" and "Occupancy unknown". Re-pinning accepts the newer script as the trusted producer; leaving the pin keeps the stricter check but the default backend can never report occupancy.
+Options:
+- **(Recommended — the loop's proposal, not a ruling)** Re-pin to the current script digest after a reviewer confirms the producer's schema 1 / API 1 output is unchanged, then re-run the full gate and the default-root export.
+- Keep the pin at `a323e52` and require a tooling checkout that still carries that exact script (for example a dedicated owned checkout as the default root).
+- Replace the pin with a declared compatible API version only, dropping the digest check.
+Context: S-04 candidate `slice/04-readiness` passes the full gate (46 tests, exit 0) on `02668bf`. Even with a matching pin, production has no approved Worker enrollment identity, so readiness would still report blocked with "machine/session identity unavailable"; that is intended. Evidence: `~/.claude/runs/signalbox-worker/S-04/default-root-local.{png,json}`.
