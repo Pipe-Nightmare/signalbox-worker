@@ -36,6 +36,7 @@
 		E9355BC383BBC4CEA20D2881 /* test-only.cer in Resources */ = {isa = PBXBuildFile; fileRef = EB6680101AEF66FF0672884F /* test-only.cer */; };
 		EDB41BBE4B053BD7E8397242 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
 		F46120BCA98D8BFA152414E2 /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB51C6011020FC787D42FD3 /* PairingStore.swift */; };
+		7B4D492DD927D36466EE3914 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 73E469DD2EA2BD6965D47241 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -105,6 +106,7 @@
 		F19164AB0CD2688329308E20 /* PairingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingTests.swift; path = Tests/WorkerTests/PairingTests.swift; sourceTree = "<group>"; };
 		F745EEBC5FB8D953E968E915 /* com.signalbox.worker.service.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = com.signalbox.worker.service.plist; path = Resources/com.signalbox.worker.service.plist; sourceTree = "<group>"; };
 		F89317A1414B0F2717DEA824 /* SignalboxWorkerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxWorkerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		73E469DD2EA2BD6965D47241 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -148,6 +150,7 @@
 		9A733CB492DB8E5722629AE9 = {
 			isa = PBXGroup;
 			children = (
+				73E469DD2EA2BD6965D47241 /* Assets.xcassets */,
 				B17E19CD39E6E4836A46C348 /* Products */,
 				04FF366E7980A0A4224BCB56 /* Frameworks */,
 				36E10101A7ACDF2CB13966FC /* WorkerApp.swift */,
@@ -297,6 +300,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7B4D492DD927D36466EE3914 /* Assets.xcassets in Resources */,
 				2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */,
 				76E81DC3BB763FC04BB788C0 /* active.json in Resources */,
 				DB636AFBEC28409FE187B71A /* idle.json in Resources */,

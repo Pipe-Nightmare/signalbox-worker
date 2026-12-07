@@ -1,5 +1,11 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/signalbox-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/brand/signalbox-light.png">
+  <img src="docs/brand/signalbox-light.png" alt="Signalbox routed S logo" width="112" height="112">
+</picture>
+
 # Signalbox Worker
 
 **Put another Mac to work.**

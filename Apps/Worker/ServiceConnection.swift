@@ -155,7 +155,12 @@ struct WorkerServiceMenu: View {
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(text("Signalbox Worker")).font(.headline)
+            HStack(spacing: 8) {
+                Image("SignalboxLogo").resizable().scaledToFit()
+                    .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
+                Text(text("Signalbox Worker")).font(.headline)
+            }
             Text(text(connection.label)).accessibilityLabel(text(connection.label))
             if connection.session != nil {
                 PairingView(snapshot: connection.pairing, language: language,

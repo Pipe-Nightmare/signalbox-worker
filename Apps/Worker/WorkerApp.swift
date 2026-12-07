@@ -93,7 +93,7 @@ struct WorkerOptions: Equatable {
         }
     }
     var body: some Scene {
-        MenuBarExtra("Signalbox Worker", systemImage: "questionmark.circle") {
+        MenuBarExtra("Signalbox Worker", image: "SignalboxMenuBar") {
             if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
             else { WorkerServiceMenu(connection: service, language: options.language) }
             Divider()

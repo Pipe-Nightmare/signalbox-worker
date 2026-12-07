@@ -6,6 +6,7 @@ A quiet menu bar app for Signalbox’s remote test workers.
 
 | Guide | What it covers |
 | --- | --- |
+| [Brand artwork](brand/README.md) | Approved light and dark logo masters. |
 | [Development guide](DEVELOPMENT.md) | Setup requirements, commands and current implementation. |
 | [Native foundation](NATIVE-FOUNDATION.md) | Fixture rendering, test seams and dependency ownership. |
 | [Developer installation](INSTALLATION.md) | Signed service setup and local diagnostics. |

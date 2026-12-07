@@ -19,7 +19,9 @@ struct WorkerMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
-                Image(systemName: "desktopcomputer").font(.title2).accessibilityHidden(true)
+                Image("SignalboxLogo").resizable().scaledToFit()
+                    .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(text("Signalbox Worker")).font(.headline)
                     Text(text("Fixture preview")).font(.caption).foregroundStyle(.secondary)
