@@ -36,7 +36,11 @@ Options:
 - Replace the pin with a declared compatible API version only, dropping the digest check.
 Context: S-04 candidate `slice/04-readiness` passes the full gate (46 tests, exit 0) on `02668bf`. Even with a matching pin, production has no approved Worker enrollment identity, so readiness would still report blocked with "machine/session identity unavailable"; that is intended. Evidence: `~/.claude/runs/signalbox-worker/S-04/default-root-local.{png,json}`.
 
-## D-05 · How should the public Worker depend on the private unit-execution adapter?
+## D-05 · How should the public Worker depend on the private unit-execution adapter? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: Option 1: the tooling repository gives the adapter a command-line front, and the Worker starts it as a child process pinned by exact digest, as it already does the lease script (D-04). The public project keeps building alone and refuses an adapter it has not been pinned to. (Greg picked "Launch it as a pinned helper (Recommended)" when asked on 2026-12-08.).**
+>
+> **What was rejected and why.** A local path reference to the private package: a fresh public clone could no longer resolve its packages, and the public project file would name a private layout. Publishing the adapter as its own package: it would make the verifiers execution sources public, and the adapter must first stop finding its scripts from its own source location.
 
 **What it blocks:** the unsliced F-04 construction in `ROADMAP-LINKS.md` (binding the Worker's execution seam to the verifier's adapter) and, through it, real-unit acceptance. It does not block S-08 to S-10, which build against the seam.
 The Worker can run a real test partition only by calling the verifier's execution adapter, which is private tooling, while this repository is public; the way the two are joined decides whether a fresh public clone still builds on its own and whether private code or a private layout becomes part of the public project.
