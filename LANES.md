@@ -1,6 +1,6 @@
 # Signalbox Worker — Construction lanes
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 to S-07 establish the native fixture, signed per-user lifecycle, fixture-backed pairing boundary, read-only readiness, one-simulator admission, exact artifact admission and unit partition execution against recorded invocations; the other 6 of the first 13 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md); F-04 carries one piece of unsliced construction (binding the execution seam to the verifier's adapter and the paired route, behind D-05) and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
+Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 to S-08 establish the native fixture, signed per-user lifecycle, fixture-backed pairing boundary, read-only readiness, one-simulator admission, exact artifact admission unit partition execution against recorded invocations, and receipts with their evidence sent to a stand-in for the Studio; the other 5 of the first 13 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md); F-04 carries two pieces of unsliced construction (binding the execution seam to the verifier's adapter and the paired route, under the D-05 ruling, and binding the receipt transport seam to a Core receipt contract and Control's endpoint) and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and are taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
 
@@ -9,7 +9,7 @@ Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 
 | Lane | Slices | Role | Eligible handoff |
 |---|---|---|---|
 | W0 | S-01, S-02, S-13 | Foundation, shared-file integration and final host rollout | S-01 after qualified core contracts; S-02 after S-01; S-13 only after every listed slice/paired prerequisite |
-| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-15 and S-14 landed 2026-12-08; S-08 follows on that chain |
+| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-08, S-15 and S-14 landed 2026-12-08; S-09 follows on that chain |
 | W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
 | W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement |
 

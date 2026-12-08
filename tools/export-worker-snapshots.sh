@@ -34,6 +34,13 @@ for fixture in passed failed inconclusive held refused; do
   done
 done
 
+# Each receipt fixture collects that replay's evidence and sends it to a stand-in. It contacts no Studio.
+for fixture in delivered failed zero-tests interrupted repeated; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --receipt-fixture "$fixture" --receipt-scratch "$scratch" --appearance "$appearance" --capture "$out/receipt-$fixture-$appearance.png" --state "$out/receipt-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

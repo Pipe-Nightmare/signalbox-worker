@@ -35,6 +35,8 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
     var claims: [Data] { lock.lock(); defer { lock.unlock() }; return claimed }
     var calls: Int { lock.lock(); defer { lock.unlock() }; return count }
     private func note(_ authorization: UnitRunAuthorization) { lock.lock(); seen.append(authorization); lock.unlock() }
+    /// What the next run will stand for. A run already under way keeps the script it started with.
+    func rescript(_ script: Script) { lock.lock(); self.script = script; lock.unlock() }
 
     func run(_ binding: AdmissionBinding, owner: any UnitRunOwner, localOwner: QualifiedProcessIdentity,
              roots: ExecutionRoots) throws -> UnitRunRecord {
@@ -294,5 +296,140 @@ enum UnitExecutionFixture {
                       simulatorsStopped: bench.simulator.stopped.map(\.uuidString), cachePinned: pinned,
                       attemptOutcome: attempt?.outcome, attemptCleanup: attempt?.cleanup,
                       leftovers: ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted())
+    }
+}
+
+/// A recorded stand-in for the Studio's receipt endpoint. It keeps what it is sent in memory, checks every
+/// item against the receipt before it keeps one, and never replaces a receipt it holds. It reads no test
+/// result, evaluates no gate and contacts no Studio.
+final class RecordedStudio: ReceiptTransport, @unchecked Sendable {
+    enum Dropped: Error { case connection, order }
+    private struct Offer {
+        let header: Data
+        var whole: [String: Data] = [:], partial: [String: Data] = [:]
+        var committed = false
+    }
+    private let lock = NSLock()
+    private var offers: [String: Offer] = [:]
+    private var kept: [String] = []
+    private var piecesLeft: Int?
+    private var opened = 0, pieces = 0
+    private var standing = AggregateStanding(gate: .pending, landing: .pending, acceptance: .pending)
+
+    /// The receipts it keeps, oldest first, by reference.
+    var receipts: [String] { lock.lock(); defer { lock.unlock() }; return kept }
+    var opens: Int { lock.lock(); defer { lock.unlock() }; return opened }
+    /// Every piece that arrived, over every receipt.
+    var sends: Int { lock.lock(); defer { lock.unlock() }; return pieces }
+    func header(_ reference: String) -> Data? { lock.lock(); defer { lock.unlock() }; return offers[reference]?.header }
+    /// The items it holds whole for one receipt, by hash.
+    func items(_ reference: String) -> [String: Data] { lock.lock(); defer { lock.unlock() }; return offers[reference]?.whole ?? [:] }
+    /// Lets that many more pieces through and then fails every call. Nil restores the connection.
+    func drop(after count: Int?) { lock.lock(); piecesLeft = count; lock.unlock() }
+    /// What it will say about the whole gate for a receipt it keeps. A stand-in's word, not a Studio's.
+    func say(_ standing: AggregateStanding) { lock.lock(); self.standing = standing; lock.unlock() }
+
+    func open(reference: String, header: Data) throws -> ReceiptHolding {
+        lock.lock(); defer { lock.unlock() }
+        guard piecesLeft != 0 else { throw Dropped.connection }
+        opened += 1
+        if offers[reference] == nil { offers[reference] = Offer(header: header) }
+        let offer = offers[reference]!
+        return ReceiptHolding(items: Set(offer.whole.keys), committed: offer.committed, standing: offer.committed ? standing : AggregateStanding())
+    }
+
+    func send(_ chunk: ReceiptChunk) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard piecesLeft != 0 else { throw Dropped.connection }
+        if let left = piecesLeft { piecesLeft = left - 1 }
+        guard var offer = offers[chunk.reference] else { throw Dropped.order }
+        // A piece continues the item where it stopped, or starts it again from nothing.
+        var bytes = chunk.offset == 0 ? Data() : offer.partial[chunk.item] ?? Data()
+        guard bytes.count == chunk.offset else { throw Dropped.order }
+        bytes.append(chunk.bytes)
+        pieces += 1
+        offer.partial[chunk.item] = chunk.last ? nil : bytes
+        // Only bytes that hash to the item's own name are held as that item.
+        if chunk.last, EvidenceDigest.hex(bytes) == chunk.item { offer.whole[chunk.item] = bytes }
+        offers[chunk.reference] = offer
+    }
+
+    func commit(reference: String) throws -> ReceiptAnswer {
+        lock.lock(); defer { lock.unlock() }
+        guard piecesLeft != 0 else { throw Dropped.connection }
+        guard var offer = offers[reference] else { throw Dropped.order }
+        guard EvidenceReceipt.reference(offer.header) == reference,
+              let receipt = try? JSONDecoder().decode(EvidenceReceipt.self, from: offer.header) else { return .refused("receiptUnreadable") }
+        guard receipt.items.allSatisfy({ offer.whole[$0.sha256]?.count == $0.bytes }) else { return .refused("evidenceIncomplete") }
+        if !offer.committed {
+            offer.committed = true
+            offers[reference] = offer
+            kept.append(reference)
+        }
+        return .held(standing)
+    }
+}
+
+/// Replays of one order through the real executor, collector and uploader, with the recorded runner in the
+/// adapter's place and the recorded stand-in in the Studio's. They prove no Xcode run, no upload to a real
+/// Studio, and no gate, landing or acceptance.
+enum ReceiptFixture {
+    static let names = ["delivered", "failed", "zero-tests", "interrupted", "repeated"]
+
+    struct Replay: Codable, Equatable, Sendable {
+        let fixture: String
+        var label = "recorded invocation and a stand-in Studio, not an Xcode run or a real upload"
+        var executionEnabled = false
+        var xcodeInvoked = false
+        var studioContacted = false
+        let report: ExecutionReport
+        let receipt: EvidenceReceipt
+        /// Every upload try, in order.
+        let uploads: [UploadReport]
+        /// What the stand-in kept afterwards: receipts by reference, and how many items of this one it holds whole.
+        let studioReceipts: [String]
+        let studioItems: Int
+        /// What the attempt's own evidence directory still held after the last try.
+        let evidenceKept: [String]
+        /// Names left in the fixture's own scratch directory after it cleaned up. Always empty.
+        let leftovers: [String]
+        var upload: UploadReport { uploads.last ?? UploadReport() }
+    }
+
+    /// Runs one named scenario beneath the caller's existing scratch directory and removes what it made.
+    static func run(_ name: String, scratch: URL) throws -> Replay {
+        guard names.contains(name) else { throw UnitExecutionFixture.Invalid.name }
+        guard scratch.path.hasPrefix("/"), let resolved = ArtifactTree.canonical(scratch.path), ArtifactTree.isOwnedDirectory(resolved)
+        else { throw UnitExecutionFixture.Invalid.scratch }
+        let root = resolved + "/receipt-fixture-" + UUID().uuidString
+        guard mkdir(root, 0o700) == 0 else { throw UnitExecutionFixture.Invalid.scratch }
+        defer { ArtifactTree.remove(root) }
+        var script = RecordedUnitRunner.Script(tests: UnitExecutionFixture.passing)
+        switch name {
+        case "failed":
+            script.tests = [UnitExecutionFixture.test("testAdmitsOneSimulator()"), UnitExecutionFixture.test("testKeepsItsTicket()", .failed),
+                            UnitExecutionFixture.test("testRefusesAForeignRelease()")]
+            script.exitCode = 1
+        case "zero-tests": script.tests = []
+        default: break
+        }
+        let bench = try UnitExecutionFixture.Bench(root: root, script: script)
+        let package = try ArtifactPackageFixture.makePackage(), binding = UnitExecutionFixture.binding()
+        guard try bench.admit(package) != nil, bench.ask(binding).state == .admitted else { throw UnitExecutionFixture.Invalid.setup }
+        let order = UnitExecutionFixture.order(package, binding)
+        let result = try bench.executor.execute(order)
+        let receipt = try ResultCollector(evidenceRoot: bench.roots.evidence).collect(result, order: order)
+        let studio = RecordedStudio()
+        let uploader = ReceiptUploader(transport: studio, evidenceRoot: bench.roots.evidence)
+        // The connection drops after two pieces, before the receipt can be kept.
+        if name == "interrupted" { studio.drop(after: 2) }
+        var uploads = [uploader.upload(receipt)]
+        if name == "repeated" { uploads.append(uploader.upload(receipt)) }
+        let directory = bench.roots.evidence.appendingPathComponent(binding.backendAttemptID.uuidString.lowercased())
+        let kept = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+        let held = uploads[0].reference.map { studio.items($0).count } ?? 0
+        for owned in ["cache", "arena", "evidence"] { ArtifactTree.remove(root + "/" + owned) }
+        return Replay(fixture: name, report: result.report, receipt: receipt, uploads: uploads, studioReceipts: studio.receipts, studioItems: held,
+                      evidenceKept: kept, leftovers: ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted())
     }
 }

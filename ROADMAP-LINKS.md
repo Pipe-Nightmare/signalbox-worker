@@ -61,7 +61,8 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
         "S-08"
       ],
       "remaining": [
-        "Bind the Worker's unit execution seam to the verifier's execution adapter and order it from the paired controller route. Needs the D-05 ruling, a Core contract that delivers an order's trusted artifact declaration and run envelope, and relocation evidence from the prepared-product producer."
+        "Bind the Worker's unit execution seam to the verifier's execution adapter and order it from the paired controller route. Needs the D-05 ruling, a Core contract that delivers an order's trusted artifact declaration and run envelope, and relocation evidence from the prepared-product producer.",
+        "Bind the Worker's receipt transport seam to the paired controller connection. Needs a Core operation or stream that carries a receipt and its evidence, and a Control endpoint that takes it, validates the raw result and reports the gate's standing."
       ],
       "acceptance": {
         "state": "pending",

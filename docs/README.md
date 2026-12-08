@@ -14,6 +14,7 @@ A quiet menu bar app for Signalbox’s remote test workers.
 | [Simulator admission](ADMISSION.md) | How requests wait for the one simulator. |
 | [Artifact admission](ARTIFACTS.md) | How a transferred test package earns a place in the cache. |
 | [Unit execution](EXECUTION.md) | How one ordered unit partition is checked, run once and read back. |
+| [Receipts and evidence](EVIDENCE.md) | What a finished attempt sends the Studio, and what is kept when sending fails. |
 | [Acceptance](ACCEPTANCE.md) | Real-host checks still owed. |
 | [Integration map](INTEGRATION.md) | Component ownership and dependencies. |
 | [Contributing](CONTRIBUTING.md) | Reports, focused changes and verification evidence. |

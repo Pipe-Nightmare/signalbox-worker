@@ -16,6 +16,8 @@ struct WorkerOptions: Equatable {
     var artifactScratch: String?
     var executionFixture: String?
     var executionScratch: String?
+    var receiptFixture: String?
+    var receiptScratch: String?
     var capture: String?
     var stateOutput: String?
     static func parse(_ arguments: [String]) throws -> Self {
@@ -32,6 +34,8 @@ struct WorkerOptions: Equatable {
             case "--artifact-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.artifactScratch = value
             case "--execution-fixture": guard UnitExecutionFixture.names.contains(value) else { throw Invalid.arguments }; result.executionFixture = value
             case "--execution-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.executionScratch = value
+            case "--receipt-fixture": guard ReceiptFixture.names.contains(value) else { throw Invalid.arguments }; result.receiptFixture = value
+            case "--receipt-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.receiptScratch = value
             case "--pairing-fixture": guard PairingFixture.modes.contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
@@ -46,6 +50,7 @@ struct WorkerOptions: Equatable {
         guard result.capture != nil || result.stateOutput == nil else { throw Invalid.arguments }
         guard (result.artifactFixture == nil) == (result.artifactScratch == nil) else { throw Invalid.arguments }
         guard (result.executionFixture == nil) == (result.executionScratch == nil) else { throw Invalid.arguments }
+        guard (result.receiptFixture == nil) == (result.receiptScratch == nil) else { throw Invalid.arguments }
         return result
     }
     func state() -> WorkerState {
@@ -108,6 +113,15 @@ struct WorkerOptions: Equatable {
             }
             return
         }
+        if let name = receiptFixture, let receiptScratch {
+            let replay = try ReceiptFixture.run(name, scratch: URL(fileURLWithPath: receiptScratch))
+            try NativeReceiptCapture.png(replay: replay, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(replay).write(to: URL(fileURLWithPath: stateOutput))
+            }
+            return
+        }
         if let mode = pairingFixture {
             let record = try PairingFixture.record(mode: mode)
             try NativePairingCapture.png(snapshot: record.snapshot, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
@@ -130,7 +144,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()

@@ -73,7 +73,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-05~~ | ~~Competing jobs wait for the same simulator~~ | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | 2026-12-08 | W1 |
 | ~~S-06~~ | ~~Only the exact artifact becomes runnable~~ | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | 2026-12-08 | W1 |
 | ~~S-07~~ | ~~One unit partition runs without rebuilding~~ | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | 2026-12-08 | W1 |
-| S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | | W1 |
+| ~~S-08~~ | ~~A receipt retains the full test evidence~~ | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | 2026-12-08 | W1 |
 | S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | | W1 |
 | S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | | W1 |
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
@@ -82,33 +82,13 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-14~~ | ~~This Mac makes its own link identity~~ | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | 2026-12-08 | W1 |
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
 
-### S-08 — A receipt retains the full test evidence
-
-**Feature** F-04 — Exact artifact and remote unit evidence, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/ResultCollector.swift`, `Services/WorkerService/ReceiptUploader.swift`, `Apps/Worker/AttemptDetailView.swift`, `Tests/WorkerTests/ReceiptTests.swift`.
-
-**Context** Follow [evidence](SPEC.md#execution-and-evidence) and core S-06 completeness models; Studio revalidates raw results rather than trusting a passed boolean. Control’s receipt endpoint and claude-config aggregate verifier are separate real-gate dependencies. S-07 already created `AttemptDetailView.swift`, `ExecutionFixture.swift` and `PartitionResult` (the adapter’s Core receipt plus the raw result location): extend them, and read docs/EXECUTION.md first. A scoped Worker result never issues full proof. Keep tests passed, gate passed, landed and accepted distinct; unknown aggregate status stays unknown.
-Dependencies: S-07, signalbox-core:S-06. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- receipt binds epoch/run/partition/generation, candidate/manifest/environment and expected/actual test identities;
-- raw xcresult and bounded log collection are complete or explicitly inconclusive; truncated/unparseable/missing evidence is not success;
-- repeated upload is idempotent without erasing a failed attempt; transport interruption retains local evidence;
-- diagnostic/evidence paths are resolved under approved roots and are never interpolated as shell commands;
-- native outcome details retain failures and pending gate/landing/acceptance; all labels/count plurals cover en/es/de/fr/ja.
-
-**Demonstrate** Collect a fixture receipt and failed/zero-test variants; inspect both serialized evidence and native detail. When the Studio aggregate endpoint is ready, record a complete real local+remote gate with Studio-only proof separately.
-
-**Out of scope** Generation revocation/reconnect S-09; queue landing and full proof remain Studio responsibilities.
-
 ### S-09 — Lost authorization fences the owned attempt
 
 **Feature** F-05 — Fenced recovery and safe pause/drain, mapped in `ROADMAP-LINKS.md`.
 
 **Owns** `Services/WorkerService/AuthoritySupervisor.swift`, `Services/WorkerService/RecoveryJournal.swift`, `Tests/WorkerTests/RecoveryTests.swift`, recovery section of `docs/ACCEPTANCE.md`.
 
-**Context** Follow [fencing](SPEC.md#fencing-and-recovery), using core S-05 transitions and the injected monotonic clock/process seam. Renewable 90-second execution authorization is separate from ordinary lease waits and contact freshness. Control durably journals before dispatch and invalidates generations. Reconnect reconciles epoch/attempt/process/claims/artifacts before admission; uncertain cleanup quarantines capacity.
+**Context** Follow [fencing](SPEC.md#fencing-and-recovery), using core S-05 transitions and the injected monotonic clock/process seam. Renewable 90-second execution authorization is separate from ordinary lease waits and contact freshness. Control durably journals before dispatch and invalidates generations. Reconnect reconciles epoch/attempt/process/claims/artifacts before admission; uncertain cleanup quarantines capacity. S-08 already created `ResultCollector.swift` and `ReceiptUploader.swift`: the uploader keeps its outbox in memory, reports one receipt per attempt and never withholds a receipt because its attempt was superseded, so keeping completed receipts across a restart and stopping a fenced attempt's receipt from counting are this slice's; read docs/EVIDENCE.md first.
 Dependencies: S-08, signalbox-core:S-05. All named source paths are proposed unless an earlier landed slice creates them.
 
 **Tests** Swift Testing in the named test file, with S-01’s injected seams:

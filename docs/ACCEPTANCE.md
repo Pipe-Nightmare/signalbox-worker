@@ -124,7 +124,46 @@ Pending:
       German, French and Japanese.
 
 A real unit run proves one partition on one Worker. The complete local and remote gate,
-with the Studio's own proof, is a separate record owed to S-08 and S-13.
+with the Studio's own proof, is a separate record: its receipt half is the checklist
+below, and the rest is owed to S-13.
+
+## Receipt checklist (F-04, constructed by S-08)
+
+Run against the installed signed Worker on the enrolled MacBook, paired with the real
+Studio controller, after a real unit partition has run there. Record the date, host,
+Worker commit, the receipt reference and the evidence path beside each item when it is
+observed. Construction used recorded invocations and a stand-in for the Studio: no
+receipt has been sent to a real Studio, and none of these has been observed. Landing
+S-08 grants none of them.
+
+Dependency identities for this checklist:
+
+| Dependency | Identity |
+|---|---|
+| Core result and completeness contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (`ResultReceipt`, `ResultCompletenessPolicy`) |
+| Receipt contract | Not created. Core has no operation or stream that carries a receipt and its evidence; the Worker's `ReceiptTransport` is its own provisional seam. |
+| Studio receipt endpoint | Not created. Control has no endpoint that takes a receipt, validates the raw result and answers with the gate's standing. |
+| Transport binding | Not created. Nothing joins the seam to the paired controller connection, and nothing in the service constructs a collector or an uploader. |
+| Real unit run | Not observed. Everything in the real-unit checklist above comes first. |
+
+Pending:
+
+- [ ] After a real Studio-built unit partition, the Studio holds a receipt naming that
+      attempt, with the same manifest and provenance hashes it sent, and its own
+      validation of the raw result agrees with the tests the receipt lists.
+- [ ] Every file of the real `test.xcresult` reaches the Studio with the size and hash
+      the receipt gives, within the collection bounds; the bounds are adequate for a
+      real bundle or are revised with evidence.
+- [ ] A real log longer than its bound arrives cut, says so, and the whole log is still
+      on the MacBook.
+- [ ] A deliberately failing partition's receipt is held by the Studio as a failure, and
+      a later attempt does not replace it.
+- [ ] An upload interrupted by closing the lid or dropping the link leaves the evidence
+      on the MacBook and completes on the next try without sending what the Studio holds.
+- [ ] The complete local and remote gate passes with the Studio's own proof, and the
+      Worker shows the gate, landing and acceptance only as the Studio reports them.
+- [ ] Receipt, upload and standing labels and counts read correctly in the menu in
+      English, Spanish, German, French and Japanese.
 
 ## Named-pairing checklist (F-02, constructed by S-15)
 
@@ -181,5 +220,5 @@ Pending:
 
 ## Other sections
 
-Lifecycle, the rest of pairing, readiness, receipts, recovery, simulator UI and visual first-look
+Lifecycle, the rest of pairing, readiness, recovery, simulator UI and visual first-look
 acceptance remain pending in their owning slices and are not yet listed here.

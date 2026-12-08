@@ -145,7 +145,8 @@ referenced and the evidence stays where it is. Nothing is assumed free.
   for the service's lifetime.
 - Attempt authority and cache references are in memory only.
 - The production execution roots beneath configured BuildDrive storage are not chosen.
-- Receipts are not uploaded; that is S-08.
+- Collecting an attempt's evidence into a receipt and sending it are in [evidence](EVIDENCE.md). No receipt has gone to a
+  real Studio.
 - A verdict here is this Worker's observation of its own partition. It is never a gate,
   a landing or an acceptance.
 
