@@ -261,6 +261,51 @@ final class AdmissionCoordinator: @unchecked Sendable {
                      state: effective, ticket: ticket, order: ticket == nil ? nil : entry?.record.order,
                      position: effective == .waiting ? entry?.record.position : nil, diagnostics: Self.diagnostics(detail))
     }
+    // MARK: The execution owner's view
+
+    /// The backend's own current reply for one reserved attempt, asked again now. The execution
+    /// adapter checks it against the real reservation, so it carries the backend's private token
+    /// and goes to that adapter and nowhere else. Not a controller request: the request sequence
+    /// the journal keeps is untouched.
+    func claim(for binding: AdmissionBinding) throws -> Data {
+        serial.lock(); defer { serial.unlock() }
+        let key = binding.backendAttemptID
+        guard !fenced, let backend, let entry = entries[key], entry.record.binding == binding,
+              entry.record.state == .admitted, let token = entry.token else { throw AdmissionFailure.unavailable }
+        let line: Data, answer: LeaseReply
+        do { line = try backend.exchange(try LeaseRequest.poll(attempt: key).line()); answer = try LeaseReply.decode(line) }
+        catch { fence(key); throw AdmissionFailure.invalid }
+        guard answer.state == .granted, answer.token == token, answer.owner == owner,
+              answer.udid == binding.resource.localResourceID else { throw AdmissionFailure.ownership }
+        return line
+    }
+
+    /// Gives a reserved attempt back after its own run. The owner has already stopped the simulator
+    /// it reserved; only the backend can confirm that and free the place. An unconfirmed shutdown
+    /// stays held. Like `claim`, this leaves the controller's request sequence alone.
+    func finish(_ binding: AdmissionBinding) -> AdmissionState {
+        serial.lock(); defer { serial.unlock() }
+        let key = binding.backendAttemptID
+        guard !fenced, let backend, var entry = entries[key], entry.record.binding == binding,
+              entry.record.holdsCapacity, let token = entry.token else { return .unknown }
+        let answer: LeaseReply
+        do { answer = try LeaseReply.decode(try backend.exchange(try LeaseRequest.release(attempt: key, token: token).line())) }
+        catch { fence(key); return .unknown }
+        guard answer.token == token, answer.owner == owner, [.released, .quarantined].contains(answer.state) else { return .unknown }
+        entry.record.state = answer.state == .released ? .released : .quarantined
+        entry.record.diagnostics = Self.diagnostics(answer.blockers)
+        entries[key] = entry
+        _ = holdService(heldTitle())
+        publish()
+        return entry.record.state
+    }
+    /// A failed exchange: the backend is closed for this service lifetime and what it holds stays held.
+    private func fence(_ key: UUID) {
+        fenced = true; backend?.close()
+        entries[key]?.record.diagnostics = ["Admission backend exchange failed"]
+        publish()
+    }
+
     private func heldTitle() -> String? {
         arrival.compactMap { entries[$0]?.record }.first(where: \.isLive)?.label
     }

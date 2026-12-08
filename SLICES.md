@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-06 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission and exact artifact admission; the other seven slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-07 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission and unit partition execution against recorded invocations; the other six of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices. Neither depends on the other; take S-15 first, because `signalbox-control:S-20` waits for its landed hello. ISSUES.md B-04 should also be fixed before a person sits at a real Mac to pair.
 
@@ -72,7 +72,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-04~~ | ~~Readiness says why work cannot start~~ | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | 2026-12-08 | W1 |
 | ~~S-05~~ | ~~Competing jobs wait for the same simulator~~ | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | 2026-12-08 | W1 |
 | ~~S-06~~ | ~~Only the exact artifact becomes runnable~~ | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | 2026-12-08 | W1 |
-| S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | | W1 |
+| ~~S-07~~ | ~~One unit partition runs without rebuilding~~ | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | 2026-12-08 | W1 |
 | S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | | W1 |
 | S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | | W1 |
 | S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | | W1 |
@@ -82,33 +82,13 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-14 | This Mac makes its own link identity | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | | W1 |
 | S-15 | A pairing request names this Mac | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | | W1 |
 
-### S-07 — One unit partition runs without rebuilding
-
-**Feature** F-04 — Exact artifact and remote unit evidence, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/PartitionExecutor.swift`, `Services/WorkerService/OwnedProcessRunner.swift`, `Tests/WorkerTests/UnitExecutionTests.swift`, real-unit section of `docs/ACCEPTANCE.md`.
-
-**Context** Use [execution](SPEC.md#execution-and-evidence). The existing verifier owns plan selection/residual partition and result extraction; land its remote executor adapter separately before real execution. Record adapter/core commits and declared Target/Class. Core S-05 provides attempt identities. Unit-only eligibility is enforced. S-01 fake executor exercises invocation without Xcode; real unit acceptance is a separate record, not automatically granted by landing S-07.
-Dependencies: S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- only the admitted manifest/partition/current attempt produces test-without-building arguments under owned roots;
-- no compile/package-resolution/sign/push command can be emitted; incompatible/UI/physical/macOS-pointer jobs are refused;
-- expected identities/bundles and isolation boundaries reach the existing extractor unchanged;
-- zero tests, skipped/missing bundles, deliberate failure and failed teardown retain the existing failure/inconclusive semantics;
-- own process group termination preserves evidence; running/result labels cover en/es/de/fr/ja; actual Xcode execution requires real hosts.
-
-**Demonstrate** Use fake invocation records first. On the authorized paired Studio/MacBook, run one Studio-built unit partition and one deliberate failure; retain hashes, exact counts and raw results and record real-unit acceptance explicitly.
-
-**Out of scope** Whole-gate proof belongs to Control/Studio; S-08 collects receipts and S-11 remains disabled until real acceptance.
-
 ### S-08 — A receipt retains the full test evidence
 
 **Feature** F-04 — Exact artifact and remote unit evidence, mapped in `ROADMAP-LINKS.md`.
 
 **Owns** `Services/WorkerService/ResultCollector.swift`, `Services/WorkerService/ReceiptUploader.swift`, `Apps/Worker/AttemptDetailView.swift`, `Tests/WorkerTests/ReceiptTests.swift`.
 
-**Context** Follow [evidence](SPEC.md#execution-and-evidence) and core S-06 completeness models; Studio revalidates raw results rather than trusting a passed boolean. Control’s receipt endpoint and claude-config aggregate verifier are separate real-gate dependencies. A scoped Worker result never issues full proof. Keep tests passed, gate passed, landed and accepted distinct; unknown aggregate status stays unknown.
+**Context** Follow [evidence](SPEC.md#execution-and-evidence) and core S-06 completeness models; Studio revalidates raw results rather than trusting a passed boolean. Control’s receipt endpoint and claude-config aggregate verifier are separate real-gate dependencies. S-07 already created `AttemptDetailView.swift`, `ExecutionFixture.swift` and `PartitionResult` (the adapter’s Core receipt plus the raw result location): extend them, and read docs/EXECUTION.md first. A scoped Worker result never issues full proof. Keep tests passed, gate passed, landed and accepted distinct; unknown aggregate status stays unknown.
 Dependencies: S-07, signalbox-core:S-06. All named source paths are proposed unless an earlier landed slice creates them.
 
 **Tests** Swift Testing in the named test file, with S-01’s injected seams:

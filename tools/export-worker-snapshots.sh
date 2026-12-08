@@ -27,6 +27,13 @@ for fixture in admitted receiving corrupt escape toolchain; do
   done
 done
 
+# Each execution fixture replays a recorded invocation beneath the same scratch directory. It runs no Xcode.
+for fixture in passed failed inconclusive held refused; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --execution-fixture "$fixture" --execution-scratch "$scratch" --appearance "$appearance" --capture "$out/execution-$fixture-$appearance.png" --state "$out/execution-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

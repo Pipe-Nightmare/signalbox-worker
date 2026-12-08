@@ -52,7 +52,7 @@ enum ArtifactPackageFixture {
     /// One app, one dependency, an internal link, executables and a declared signature. `mutate` lets a
     /// caller make the manifest lie; `seal` lets it change what the seal declares.
     static func makePackage(candidate: String = "fixture-tree-0001", files: [File] = baseFiles, requiredPaths: [String] = ["Fixture.app", "Dep.framework"],
-                        relocationVerified: Bool = true, seal: (inout [String: Any]) -> Void = { _ in },
+                        partition: ArtifactPartition = ArtifactPackageFixture.partition, relocationVerified: Bool = true, seal: (inout [String: Any]) -> Void = { _ in },
                         mutate: (inout [ArtifactEntry]) -> Void = { _ in }) throws -> Package {
         var entries: [ArtifactEntry] = []
         var directories: Set<String> = []
@@ -83,7 +83,8 @@ enum ArtifactPackageFixture {
         let provenance = ArtifactDigest(content: sealBytes)
         let offer = ArtifactOffer(manifestDigest: digest, provenanceDigest: provenance, candidateTree: candidate, plan: "Unit", configuration: "Debug",
                                   partition: partition, environment: environment,
-                                  remoteEvidence: relocationVerified ? ArtifactRemoteEvidence(manifestDigest: digest, relocationVerified: true) : nil)
+                                  remoteEvidence: relocationVerified ? ArtifactRemoteEvidence(manifestDigest: digest, relocationVerified: true,
+                                                                                              simulatorUIVerified: partition.kind == .simulatorUI) : nil)
         var package = Package(manifest: manifest, manifestBytes: manifestBytes, sealBytes: sealBytes, files: files, offer: offer,
                               header: ArtifactHeader(manifestDigest: digest, provenanceDigest: provenance, members: [], totalBytes: 0))
         package.header = header(for: package)

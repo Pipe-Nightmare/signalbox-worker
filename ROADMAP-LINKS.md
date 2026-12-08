@@ -1,6 +1,6 @@
 # Signalbox Worker — Roadmap links
 
-Stable feature IDs map the entire planned construction set; acceptance remains separate and pending.
+Stable feature IDs map the entire planned construction set; `remaining` names construction no slice holds yet, and acceptance remains separate and pending.
 
 ```json
 {
@@ -60,7 +60,9 @@ Stable feature IDs map the entire planned construction set; acceptance remains s
         "S-07",
         "S-08"
       ],
-      "remaining": [],
+      "remaining": [
+        "Bind the Worker's unit execution seam to the verifier's execution adapter and order it from the paired controller route. Needs the D-05 ruling, a Core contract that delivers an order's trusted artifact declaration and run envelope, and relocation evidence from the prepared-product producer."
+      ],
       "acceptance": {
         "state": "pending",
         "evidence": "Real Studio-built unit partition with matching manifest/environment and raw evidence; deliberate failure retained; complete local+remote gate has Studio-only proof."

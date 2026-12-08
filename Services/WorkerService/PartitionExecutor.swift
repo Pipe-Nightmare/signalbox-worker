@@ -1,0 +1,434 @@
+import Foundation
+import SignalboxCore
+
+// Runs one admitted unit partition through the verifier's execution adapter and reports what came back.
+//
+// The adapter is claude-config's `UnitExecutor` (`scripts/PreparedArtifacts`, result `verifier-unit-execution-v1`,
+// commit 139fd6b). It owns the fixed `xcodebuild … test-without-building` invocation, the test process group and
+// the result extraction. This file is the native owner around it. It decides whether an order may run at all,
+// answers the adapter's three owner questions from this service's own cache, reservation and Core attempt
+// authority, and checks the returned result against what was admitted. It holds no command, argument list,
+// test filter or build step, and nothing here can make one.
+//
+// The seam below mirrors the adapter's public API one for one. Nothing in the service constructs an executor
+// yet: the adapter is not linked into this product (DECISIONS.md D-05) and Core has no contract that delivers an
+// order's trusted parts, so the only runner is the labelled fixture's recorded one. See docs/EXECUTION.md.
+//
+// A verdict here is this Worker's observation of its own partition. It is never a gate, landing or acceptance.
+
+/// What the paired controller asked for. Trusted input: the authenticated route vouches for every part.
+struct PartitionOrder: Equatable, Sendable {
+    let command: PartitionCommand
+    let envelope: RunEnvelope
+    /// The declaration the artifact was admitted under, the Studio's relocation evidence included.
+    let offer: ArtifactOffer
+    var attempt: AttemptIdentity {
+        .init(run: command.attempt.run, partitionID: command.attempt.partitionID, generation: command.attempt.generation)
+    }
+}
+
+/// Where attempts may write. Each is a real, private directory of this user; every attempt gets its own child.
+struct ExecutionRoots: Equatable, Sendable {
+    let arena: URL
+    let evidence: URL
+}
+
+/// What the adapter re-reads while it works (its `UnitExecutionAuthorization`).
+struct UnitRunAuthorization: Sendable {
+    var authority: AttemptAuthority
+    let envelope: RunEnvelope
+    let manifestDigest: ArtifactDigest
+    let provenanceDigest: ArtifactDigest
+    let manifest: ArtifactManifest
+    let package: URL
+    let location: ArtifactExecutionLocation
+    let capabilities: WorkerCapabilities
+}
+
+/// The adapter's owner seam (its `UnitExecutionOwner`). Every answer comes from this service's own state.
+protocol UnitRunOwner: AnyObject {
+    func currentExecution(for binding: AdmissionBinding) throws -> UnitRunAuthorization
+    /// The lease backend's own current reply for this reservation, original token included.
+    func currentAdmission(for binding: AdmissionBinding) throws -> Data
+    /// With `processExited` the owner stops its reserved simulator and releases; without, it holds everything.
+    func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool
+}
+
+/// What the adapter returns (its `UnitExecutionResult`), as this product reads it.
+struct UnitRunRecord: Equatable, Sendable {
+    var resultDirectory: URL
+    var receipt: ResultReceipt
+    var exitCode: Int
+    var cleanupConfirmed: Bool
+    var manifestDigest: ArtifactDigest
+    var provenanceDigest: ArtifactDigest
+    /// The bundle paths the adapter's sealed selection isolated.
+    var isolation: [String]
+}
+
+/// One call into the adapter (`UnitExecutor.execute`). It blocks, so it runs on the owner's own queue.
+protocol UnitRunning: Sendable {
+    func run(_ binding: AdmissionBinding, owner: any UnitRunOwner, localOwner: QualifiedProcessIdentity,
+             roots: ExecutionRoots) throws -> UnitRunRecord
+}
+
+/// Why an order did not run. Nothing was started unless the report says so.
+enum ExecutionRefusal: Error, Equatable, Sendable {
+    case busy, artifactNotAdmitted, artifactChanged
+    case simulatorUI, pointerUI, physicalDevice, selectionUnsupported
+    case workMismatch, capabilitiesUnknown
+    /// Core's concrete result for the toolchain, work kind or remote conditions.
+    case eligibility(ArtifactRejection)
+    case notReserved, storage
+    case authority(AttemptRejection)
+    /// The adapter refused, or failed before it could return a result.
+    case adapter
+
+    var code: String {
+        switch self {
+        case .eligibility(let rejection): rejection.rawValue
+        case .authority(let rejection): rejection.rawValue
+        default: String(describing: self)
+        }
+    }
+    /// The catalogue key a person reads. One label may cover several codes.
+    var label: String {
+        switch self {
+        case .busy: "Another attempt is running"
+        case .artifactNotAdmitted: "Artifact not admitted"
+        case .artifactChanged: "Cached artifact changed"
+        case .simulatorUI: "Simulator UI tests are not enabled"
+        case .pointerUI: "Pointer UI tests never run on a Worker"
+        case .physicalDevice: "Device tests never run on a Worker"
+        case .selectionUnsupported: "Test selection not supported"
+        case .workMismatch: "Order does not match the artifact"
+        case .capabilitiesUnknown: ArtifactRefusalReason.toolchainUnknown.label
+        case .eligibility(let rejection): ArtifactRefusalReason.eligibility(rejection).label
+        case .notReserved: "Simulator not reserved"
+        case .storage: "Execution storage unavailable"
+        case .authority: "Attempt is not current"
+        case .adapter: "Execution adapter refused"
+        }
+    }
+    static let labels = ["Another attempt is running", "Artifact not admitted", "Cached artifact changed",
+                         "Simulator UI tests are not enabled", "Pointer UI tests never run on a Worker",
+                         "Device tests never run on a Worker", "Test selection not supported", "Order does not match the artifact",
+                         "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Execution adapter refused"]
+}
+
+enum ExecutionStage: String, Codable, Sendable, CaseIterable {
+    case idle, checking, running, finished, refused
+    var label: String {
+        switch self {
+        case .idle: "No attempt"
+        case .checking: "Checking the order"
+        case .running: "Running tests"
+        case .finished: "Attempt finished"
+        case .refused: "Order refused"
+        }
+    }
+}
+
+/// What this Worker saw of its own partition, in the verifier's three outcomes.
+enum ExecutionVerdict: String, Codable, Sendable, CaseIterable {
+    case testsPassed, testsFailed, unableToVerify
+    var label: String {
+        switch self {
+        case .testsPassed: "Tests passed"
+        case .testsFailed: "Tests failed"
+        case .unableToVerify: "Unable to verify"
+        }
+    }
+}
+
+/// A reason a returned result is not taken as returned. The first group means the result is not this
+/// attempt's at all, so neither its pass nor its failure counts.
+enum ExecutionDoubt: String, Codable, Sendable, CaseIterable {
+    case attempt, owner, manifest, work, selection, location, invocation
+    case exitCode, collection, noTests, allSkipped, bundles, contradiction, rawResult, log, cleanup, authority
+    var foreign: Bool { [.attempt, .owner, .manifest, .work, .selection, .location, .invocation].contains(self) }
+}
+
+/// The latest attempt as a person may read it. Identities are verbatim; no absolute path on this Mac appears.
+struct ExecutionReport: Codable, Equatable, Sendable {
+    var stage = ExecutionStage.idle
+    var attempt: AttemptIdentity?
+    var manifestDigest: String?
+    var candidateTree: String?
+    var plan: String?
+    var configuration: String?
+    var verdict: ExecutionVerdict?
+    var exitCode: Int?
+    var parseState: ResultParseState?
+    var bundlePaths: [String] = []
+    /// The tests the adapter's extraction named, each with its own outcome.
+    var tests: [ResultTest] = []
+    /// The raw result bundle and log, relative to the evidence root.
+    var rawResult: String?
+    var log: String?
+    var cleanupConfirmed: Bool?
+    var doubts: [ExecutionDoubt] = []
+    var refusal: String?
+    var refusalLabel: String?
+    func count(_ outcome: ResultTestOutcome) -> Int { tests.filter { $0.outcome == outcome }.count }
+}
+
+/// One finished attempt: the adapter's own Core receipt, where the raw evidence lies, and this Worker's reading.
+struct PartitionResult: Equatable, Sendable {
+    let receipt: ResultReceipt
+    let directory: URL
+    let rawResult: URL
+    let report: ExecutionReport
+}
+
+/// One serial owner of execution for this machine and user: one attempt at a time, each run once.
+final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
+    private struct Active {
+        let order: PartitionOrder
+        let binding: AdmissionBinding
+        let object: ArtifactCacheObject
+        let manifest: ArtifactManifest
+        var finished = false
+    }
+    private let cache: ArtifactCache
+    private let admission: AdmissionCoordinator
+    private let runner: any UnitRunning
+    private let simulator: any OwnedSimulatorStopping
+    private let capabilities: @Sendable () -> WorkerCapabilities?
+    private let clock: any MonotonicClock
+    private let localOwner: QualifiedProcessIdentity
+    private let roots: ExecutionRoots
+    private let lock = NSLock()
+    private var authority: AttemptAuthority
+    private var active: Active?
+    private var current = ExecutionReport()
+
+    /// `controller` is the pinned paired controller; `localOwner` is this service process's own identity.
+    /// `capabilities` is this Worker's observed toolchain, nil while unknown.
+    init(cache: ArtifactCache, admission: AdmissionCoordinator, runner: any UnitRunning, simulator: any OwnedSimulatorStopping,
+         capabilities: @escaping @Sendable () -> WorkerCapabilities?, clock: any MonotonicClock, controller: ControllerIdentity,
+         localOwner: QualifiedProcessIdentity, roots: ExecutionRoots, policy: AttemptPolicy = AttemptPolicy()) throws {
+        self.cache = cache; self.admission = admission; self.runner = runner; self.simulator = simulator
+        self.capabilities = capabilities; self.clock = clock; self.localOwner = localOwner; self.roots = roots
+        authority = try AttemptAuthority(controller: controller, policy: policy)
+    }
+
+    var status: ExecutionReport { lock.lock(); defer { lock.unlock() }; return current }
+    /// Core's own record of every attempt this owner has taken.
+    var attempts: AttemptSnapshot { lock.lock(); defer { lock.unlock() }; return authority.snapshot }
+    private func publish(_ report: ExecutionReport) { lock.lock(); current = report; lock.unlock() }
+
+    /// The paired controller is still there for this attempt. Without it Core lets the attempt expire.
+    @discardableResult func renew(_ attempt: AttemptIdentity) -> AttemptRejection? {
+        lock.lock(); defer { lock.unlock() }
+        return authority.apply(.renew(attempt), clock: clock).rejection
+    }
+
+    // MARK: One attempt
+
+    /// Checks the order, runs it through the adapter once and reads the result. Blocks for the whole run.
+    func execute(_ order: PartitionOrder) throws -> PartitionResult {
+        var report = ExecutionReport(stage: .checking, attempt: order.attempt, manifestDigest: order.offer.manifestDigest.sha256,
+                                     candidateTree: order.offer.candidateTree, plan: order.offer.plan, configuration: order.offer.configuration)
+        let started: Active
+        do { started = try begin(order) }
+        catch {
+            let refusal = error as? ExecutionRefusal ?? .adapter
+            // A second order never overwrites what is shown for the attempt that is running.
+            if refusal != .busy {
+                report.stage = .refused; report.refusal = refusal.code; report.refusalLabel = refusal.label
+                publish(report)
+            }
+            throw refusal
+        }
+        report.stage = .running
+        publish(report)
+        let identity = order.attempt, digest = order.offer.manifestDigest
+        let returned: UnitRunRecord?
+        do { returned = try runner.run(started.binding, owner: self, localOwner: localOwner, roots: roots) } catch { returned = nil }
+        lock.lock()
+        let finished = active?.finished ?? false
+        lock.unlock()
+        var doubts: [ExecutionDoubt] = []
+        var verdict = ExecutionVerdict.unableToVerify
+        var raw: URL?
+        if let record = returned {
+            let read = doubt(record, started)
+            doubts = read.0; raw = read.1
+            if !(record.cleanupConfirmed && finished) { doubts.append(.cleanup) }
+            let code = [0, 1, 2].contains(record.exitCode) ? record.exitCode : 2
+            if code != record.exitCode { doubts.append(.exitCode) }
+            // The verifier's three outcomes, never improved on: a failure stays a failure beside missing
+            // collection or cleanup, and a pass needs every check; a result that is not this attempt's is neither.
+            verdict = doubts.contains(where: \.foreign) ? .unableToVerify : code == 1 ? .testsFailed
+                : code == 0 && doubts.isEmpty ? .testsPassed : .unableToVerify
+        }
+        lock.lock()
+        let outcome: AttemptOutcome = verdict == .testsPassed ? .succeeded : verdict == .testsFailed ? .testFailed : .infrastructureInconclusive
+        if authority.apply(.complete(identity, outcome), clock: clock).rejection != nil, returned != nil {
+            // Core no longer held this attempt as current when it finished, so it cannot pass.
+            doubts.append(.authority)
+            if verdict == .testsPassed { verdict = .unableToVerify }
+        }
+        let cleaned = returned?.cleanupConfirmed == true && finished
+        _ = authority.apply(cleaned ? .cleanupConfirmed(identity, localOwner) : .cleanupUnconfirmed(identity), clock: clock)
+        active = nil
+        lock.unlock()
+        // A run that may still be alive may still be reading the package, so its reference stays with it.
+        if cleaned { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
+        guard let record = returned, let raw else {
+            report.stage = .refused; report.refusal = ExecutionRefusal.adapter.code; report.refusalLabel = ExecutionRefusal.adapter.label
+            report.cleanupConfirmed = false
+            publish(report)
+            throw ExecutionRefusal.adapter
+        }
+        let name = started.binding.backendAttemptID.uuidString.lowercased()
+        report.stage = .finished; report.verdict = verdict; report.exitCode = record.exitCode
+        report.parseState = record.receipt.parseState; report.bundlePaths = record.receipt.bundlePaths; report.tests = record.receipt.tests
+        report.rawResult = name + "/test.xcresult"; report.log = name + "/test.log"
+        report.cleanupConfirmed = cleaned; report.doubts = doubts
+        publish(report)
+        return PartitionResult(receipt: record.receipt, directory: record.resultDirectory, rawResult: raw, report: report)
+    }
+
+    /// Every check that can refuse, then the three things that mark an attempt as begun: the cache
+    /// reference, Core's assignment and start, and the one active slot.
+    private func begin(_ order: PartitionOrder) throws -> Active {
+        let identity = order.attempt, digest = order.offer.manifestDigest
+        guard order.command.artifactID == digest.sha256, let object = cache.lookup(digest) else { throw ExecutionRefusal.artifactNotAdmitted }
+        guard let bytes = try? ArtifactTree.bytes(object.package.path + "/manifest.json", limit: ArtifactLimits().maximumMetadataBytes),
+              let manifest = try? JSONDecoder().decode(ArtifactManifest.self, from: bytes), (try? manifest.digest()) == digest
+        else { throw ExecutionRefusal.artifactChanged }
+        switch manifest.partition.kind {
+        case .simulatorUnit: break
+        case .simulatorUI: throw ExecutionRefusal.simulatorUI
+        case .localPointerUI: throw ExecutionRefusal.pointerUI
+        case .attachedPhysicalDevice: throw ExecutionRefusal.physicalDevice
+        }
+        // The landed adapter runs the whole residual unit selection only; it carves nothing.
+        guard manifest.partition.isResidual, manifest.partition.testIdentifiers.isEmpty,
+              manifest.partition.excludedTestIdentifiers.isEmpty else { throw ExecutionRefusal.selectionUnsupported }
+        let offer = order.offer, record = object.record, envelope = order.envelope
+        guard record.provenanceDigest == offer.provenanceDigest, offer.candidateTree == manifest.candidateTree, offer.plan == manifest.plan,
+              offer.configuration == manifest.configuration, offer.partition == manifest.partition, offer.environment == manifest.environment,
+              manifest.partition.identifier == identity.partitionID, envelope.version == 1, envelope.identity == identity.run,
+              envelope.partitionID == identity.partitionID, envelope.attemptGeneration == identity.generation,
+              envelope.candidateTree == manifest.candidateTree, envelope.plan == manifest.plan,
+              envelope.configuration == manifest.configuration else { throw ExecutionRefusal.workMismatch }
+        guard let observed = capabilities() else { throw ExecutionRefusal.capabilitiesUnknown }
+        // The toolchain can have changed since admission, so Core judges it again, always as a remote location.
+        guard let eligibility = try? ArtifactEligibilityPolicy.evaluate(manifest: manifest, inventory: manifest.entries,
+                                                                        request: offer.request, capabilities: observed)
+        else { throw ExecutionRefusal.eligibility(.invalidManifest) }
+        guard eligibility.eligible else { throw ExecutionRefusal.eligibility(eligibility.rejection ?? .invalidManifest) }
+        guard let reserved = admission.snapshot().records.first(where: { $0.binding.attempt == identity && $0.state == .admitted }),
+              reserved.binding.resource.machine == localOwner.machine else { throw ExecutionRefusal.notReserved }
+        for root in [roots.arena.path, roots.evidence.path] {
+            guard ArtifactTree.canonical(root) == root, ArtifactTree.isOwnedDirectory(root) else { throw ExecutionRefusal.storage }
+        }
+        lock.lock(); defer { lock.unlock() }
+        guard active == nil else { throw ExecutionRefusal.busy }
+        let reference = reserved.binding.backendAttemptID.uuidString
+        guard cache.pin(digest, owner: reference) else { throw ExecutionRefusal.artifactNotAdmitted }
+        // This Worker is here now; Core then decides whether the attempt is new, current and allowed.
+        _ = authority.apply(.heartbeat(localOwner.machine), clock: clock)
+        for action in [AttemptAction.assign(.init(identity: identity, owner: localOwner)), .start(identity)] {
+            if let rejection = authority.apply(action, clock: clock).rejection {
+                cache.unpin(digest, owner: reference)
+                throw ExecutionRefusal.authority(rejection)
+            }
+        }
+        let begun = Active(order: order, binding: reserved.binding, object: object, manifest: manifest)
+        active = begun
+        return begun
+    }
+
+    /// Reads a returned result against what was admitted. Nothing here trusts a count or a pass flag.
+    private func doubt(_ record: UnitRunRecord, _ active: Active) -> ([ExecutionDoubt], URL) {
+        var doubts: [ExecutionDoubt] = []
+        let manifest = active.manifest, receipt = record.receipt, offer = active.order.offer
+        let name = active.binding.backendAttemptID.uuidString.lowercased()
+        let directory = roots.evidence.appendingPathComponent(name), raw = directory.appendingPathComponent("test.xcresult")
+        if receipt.attempt != active.order.attempt { doubts.append(.attempt) }
+        if receipt.owner != localOwner { doubts.append(.owner) }
+        if receipt.manifestDigest != offer.manifestDigest || record.manifestDigest != offer.manifestDigest
+            || record.provenanceDigest != offer.provenanceDigest { doubts.append(.manifest) }
+        if receipt.candidateTree != manifest.candidateTree || receipt.plan != manifest.plan
+            || receipt.configuration != manifest.configuration || receipt.environment != manifest.environment { doubts.append(.work) }
+        let expected = Set(manifest.partition.bundlePaths)
+        if Set(record.isolation) != expected || record.isolation.count != expected.count { doubts.append(.selection) }
+        if record.resultDirectory.path != directory.path || !ArtifactTree.isOwnedDirectory(directory.path) { doubts.append(.location) }
+        if !invocationIsClosed(directory, raw, active) { doubts.append(.invocation) }
+        let identities = receipt.tests.map(\.identity)
+        if receipt.parseState != .parsed || Set(identities).count != identities.count { doubts.append(.collection) }
+        if receipt.tests.isEmpty { doubts.append(.noTests) }
+        let observed = Set(receipt.bundlePaths)
+        if observed != expected || !Set(identities.map(\.bundlePath)).isSubset(of: observed) { doubts.append(.bundles) }
+        if observed.contains(where: { bundle in
+            let outcomes = receipt.tests.filter { $0.identity.bundlePath == bundle }.map(\.outcome)
+            return !outcomes.isEmpty && outcomes.allSatisfy { $0 == .skipped }
+        }) { doubts.append(.allSkipped) }
+        if record.exitCode == 0, receipt.tests.contains(where: { $0.outcome == .failed }) { doubts.append(.contradiction) }
+        if !ArtifactTree.isOwnedDirectory(raw.path) { doubts.append(.rawResult) }
+        if (try? ArtifactTree.bytes(directory.appendingPathComponent("test.log").path, limit: 16 * 1024 * 1024)) == nil { doubts.append(.log) }
+        return (doubts, raw)
+    }
+
+    /// The adapter's invocation record is the whole of what it was asked to run: five fixed fields, each
+    /// naming this attempt's own package, simulator, arena and result. Anything else is not its record.
+    private func invocationIsClosed(_ directory: URL, _ raw: URL, _ active: Active) -> Bool {
+        guard let bytes = try? ArtifactTree.bytes(directory.appendingPathComponent("invocation.json").path, limit: 65_536),
+              let fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: String] else { return false }
+        let name = active.binding.backendAttemptID.uuidString.lowercased()
+        return fields == ["xctestrun": active.object.package.appendingPathComponent("payload/" + active.manifest.xctestrunPath).path,
+                          "simulator": active.binding.resource.localResourceID,
+                          "arena": roots.arena.appendingPathComponent(name).path, "result": raw.path,
+                          "configuration": active.manifest.configuration]
+    }
+
+    // MARK: The adapter's owner questions
+
+    private func running(_ binding: AdmissionBinding) throws -> Active {
+        guard let active, active.binding == binding else { throw ExecutionRefusal.notReserved }
+        return active
+    }
+
+    func currentExecution(for binding: AdmissionBinding) throws -> UnitRunAuthorization {
+        lock.lock(); defer { lock.unlock() }
+        let active = try running(binding), identity = active.order.attempt
+        // Core expires an attempt nobody renewed; an expired one is never current again.
+        _ = authority.apply(.tick, clock: clock)
+        guard let record = authority.snapshot.attempts.first(where: { $0.assignment.identity == identity }), record.isActive,
+              record.phase == .running, record.assignment.owner == localOwner else { throw ExecutionRefusal.authority(.notActive) }
+        guard let observed = capabilities() else { throw ExecutionRefusal.capabilitiesUnknown }
+        guard cache.lookup(active.order.offer.manifestDigest) == active.object else { throw ExecutionRefusal.artifactChanged }
+        return UnitRunAuthorization(authority: authority, envelope: active.order.envelope, manifestDigest: active.order.offer.manifestDigest,
+                                    provenanceDigest: active.order.offer.provenanceDigest, manifest: active.manifest,
+                                    package: active.object.package, location: .remote, capabilities: observed)
+    }
+
+    func currentAdmission(for binding: AdmissionBinding) throws -> Data {
+        lock.lock()
+        let known = try? running(binding)
+        lock.unlock()
+        guard known != nil, let claim = try? admission.claim(for: binding) else { throw ExecutionRefusal.notReserved }
+        return claim
+    }
+
+    func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool {
+        lock.lock()
+        let known = try? running(binding)
+        lock.unlock()
+        guard known != nil, let udid = UUID(uuidString: binding.resource.localResourceID) else { throw ExecutionRefusal.notReserved }
+        // A test process that may still be alive may still be using the simulator: stop nothing, release nothing.
+        guard processExited else { return false }
+        let log = roots.evidence.appendingPathComponent(binding.backendAttemptID.uuidString.lowercased() + "/simulator-shutdown.log")
+        // Only the simulator this attempt reserved. The backend, not the command's exit, confirms it is down.
+        _ = simulator.shutdown(udid, log: log)
+        let released = admission.finish(binding) == .released
+        lock.lock()
+        if active?.binding == binding { active?.finished = released }
+        lock.unlock()
+        return released
+    }
+}

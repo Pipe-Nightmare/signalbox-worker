@@ -78,9 +78,55 @@ Pending:
 - [ ] Transfer, refusal and count labels read correctly in the menu in English, Spanish,
       German, French and Japanese.
 
-Matching real Studio and Worker content hashes is owed to S-07 and S-13.
+Matching real Studio and Worker content hashes is owed to the real-unit checklist below
+and to S-13.
+
+## Real-unit checklist (F-04, constructed by S-07)
+
+Run against the installed signed Worker on the enrolled MacBook, paired with the real
+Studio controller, on a package the Studio built. Record the date, host, Worker commit,
+the declared Target/Class and the evidence path beside each item when it is observed.
+Construction used recorded invocations only: the Worker has started no Xcode test, and
+none of these has been observed. Landing S-07 grants none of them.
+
+Dependency identities for this checklist:
+
+| Dependency | Identity |
+|---|---|
+| Core attempt, result and artifact contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
+| Execution adapter | `claude-config` `139fd6bc45b5f636f18ee4742d6ce024a5e32b89`, `scripts/PreparedArtifacts` (`UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker. |
+| Adapter binding | Not created. The Worker's execution seam mirrors the adapter's API, but nothing binds them; how a public project may depend on the private library is D-05. |
+| Order contract | Not created. Core has no control operation that delivers an order's trusted artifact declaration and run envelope, so the paired route refuses `executePartition`. |
+| Relocation evidence | Not created. The prepared-product producer declares execution relocation unverified, and the adapter refuses a remote location. |
+| Adapter descriptors and enrolment | Not created. The adapter's private execution and admission descriptors and a one-simulator enrolment on the MacBook. |
+| Production execution roots | Not created. Needs Worker-owned arena and evidence roots beneath configured BuildDrive storage on the MacBook. |
+
+Pending:
+
+- [ ] One Studio-built unit partition runs on the MacBook without compiling, resolving
+      packages or signing there; the manifest and provenance hashes on the Worker equal
+      the Studio's own.
+- [ ] The tests the Worker reports are exactly the tests in the raw result bundle, with
+      the same counts; the raw bundle and log are where the report says.
+- [ ] One deliberately failing unit test is reported as failed, with its identifier, and
+      its raw result is kept.
+- [ ] A partition in which no test runs, or whose bundle is missing, is reported as unable
+      to verify, never as passed.
+- [ ] The invocation the adapter recorded names only the admitted package, the reserved
+      simulator and this attempt's own arena and result directory.
+- [ ] After the run only the reserved simulator was shut down, the reservation is
+      released, and no other simulator, DerivedData or cache on the MacBook was touched.
+- [ ] A run whose test process does not exit leaves the reservation held, the evidence in
+      place and the Worker refusing its next order.
+- [ ] A simulator UI, pointer UI or physical-device order is refused on the real Worker
+      and starts nothing.
+- [ ] Running, result and refusal labels read correctly in the menu in English, Spanish,
+      German, French and Japanese.
+
+A real unit run proves one partition on one Worker. The complete local and remote gate,
+with the Studio's own proof, is a separate record owed to S-08 and S-13.
 
 ## Other sections
 
-Lifecycle, pairing, readiness, execution, recovery, simulator UI and visual first-look
+Lifecycle, pairing, readiness, receipts, recovery, simulator UI and visual first-look
 acceptance remain pending in their owning slices and are not yet listed here.

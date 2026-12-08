@@ -61,6 +61,13 @@
 		29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */; };
 		30E6EB638492AE05341E0757 /* ArtifactView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */; };
 		E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */; };
+		123F9593B690C40A5438592C /* PartitionExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */; };
+		EECE18E788E878336CAD50F4 /* PartitionExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */; };
+		D99D889A827DE668C5E72222 /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
+		C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
+		644E4F56AE1FF8213D45BC1D /* ExecutionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */; };
+		1BB6E203D4ECA83D628629C6 /* AttemptDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */; };
+		6A39FDE3CC228C3A31DBED05 /* UnitExecutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BE76724C9B5E05F93C110CD /* UnitExecutionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -149,6 +156,11 @@
 		EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ArtifactFixture.swift; sourceTree = "<group>"; };
 		AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/ArtifactView.swift; sourceTree = "<group>"; };
 		5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/ArtifactAdmissionTests.swift; sourceTree = "<group>"; };
+		551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/PartitionExecutor.swift; sourceTree = "<group>"; };
+		64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/OwnedProcessRunner.swift; sourceTree = "<group>"; };
+		62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ExecutionFixture.swift; sourceTree = "<group>"; };
+		BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/AttemptDetailView.swift; sourceTree = "<group>"; };
+		8BE76724C9B5E05F93C110CD /* UnitExecutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/UnitExecutionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -193,6 +205,11 @@
 			isa = PBXGroup;
 			children = (
 				73E469DD2EA2BD6965D47241 /* Assets.xcassets */,
+				551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */,
+				64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */,
+				62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */,
+				BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */,
+				8BE76724C9B5E05F93C110CD /* UnitExecutionTests.swift */,
 				3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */,
 				E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */,
 				EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */,
@@ -388,6 +405,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				123F9593B690C40A5438592C /* PartitionExecutor.swift in Sources */,
+				D99D889A827DE668C5E72222 /* OwnedProcessRunner.swift in Sources */,
+				644E4F56AE1FF8213D45BC1D /* ExecutionFixture.swift in Sources */,
+				1BB6E203D4ECA83D628629C6 /* AttemptDetailView.swift in Sources */,
 				FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */,
 				3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */,
 				29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */,
@@ -416,6 +437,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6A39FDE3CC228C3A31DBED05 /* UnitExecutionTests.swift in Sources */,
 				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
 				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,
@@ -429,6 +451,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				EECE18E788E878336CAD50F4 /* PartitionExecutor.swift in Sources */,
+				C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */,
 				FD37E00E388CB7F25398AFE8 /* ArtifactCache.swift in Sources */,
 				CC75A0E5B2C5F668CCEE7CE6 /* ArtifactReceiver.swift in Sources */,
 				811DB777B94935B2B19FA56E /* LeaseAdapter.swift in Sources */,

@@ -86,8 +86,9 @@ Transfer, admission and (later) collection are separate stages with separate sta
 Nothing in the service calls the receiver yet. Core has no control operation that
 carries a trusted artifact offer and no frame contract for artifact chunks (its
 architecture leaves chunks to a "service-owned stream"), so there is nothing committed
-to wire the receiver to. That contract, and the production cache root beneath
-configured BuildDrive storage, arrive with the slice that runs a partition.
+to wire the receiver to. [Unit execution](EXECUTION.md) was built against the same gap
+and reads objects from this cache through the same seams; the contract and the production
+cache root beneath configured BuildDrive storage are still owed.
 
 Other limits, all intended for now:
 
