@@ -576,7 +576,7 @@ struct AdmissionTests {
         #expect(readiness.admissionBlockers() == ["Connect external power"])
         #expect(NativeHostReadinessObserver().observe().capabilities.map { $0.protocolVersion == .init(major: 1, minor: 2) } != false)
     }
-    @Test @MainActor func waitAndCountLabelsCoverEveryLocaleAndFixturesRenderAndExport() throws {
+    @Test(.mainThreadTurn) @MainActor func waitAndCountLabelsCoverEveryLocaleAndFixturesRenderAndExport() throws {
         let labels = ["Simulator admission", "Simulators reserved", "Requests waiting", "Current reservations unknown", "Controller request", "Local request",
                       "Queue order", "Queue position", "Reservation ticket", "No reservations", "Fixture — recorded backend replay"] + AdmissionState.allCases.map(\.label)
         #expect(Set(labels).count == 19)

@@ -58,7 +58,7 @@ struct FixtureSessionTests {
         #expect(state.transcript.issue == .clockBeforeObservation)
         #expect(state.statusKey == "Unknown")
     }
-    @Test @MainActor func nativeLongTitleAndAllLocalesRender() throws {
+    @Test(.mainThreadTurn) @MainActor func nativeLongTitleAndAllLocalesRender() throws {
         let state = fixture("long-title")
         #expect(try #require(state.jobs.first?.title).count > 170)
         #expect(state.record(language: "en").accessibleTitles == state.jobs.map { $0.title! })
@@ -84,7 +84,7 @@ struct FixtureSessionTests {
         }
         #expect(try WorkerOptions.parse([]).fixture == "unknown")
     }
-    @Test @MainActor func exportWritesRealPNGAndRecordToDiscardSink() throws {
+    @Test(.mainThreadTurn) @MainActor func exportWritesRealPNGAndRecordToDiscardSink() throws {
         let options = try WorkerOptions.parse(["--fixture", "active", "--capture", "/dev/null", "--state", "/dev/null"])
         try options.export()
         try WorkerOptions().export()

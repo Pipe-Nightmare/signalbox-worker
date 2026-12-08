@@ -47,16 +47,25 @@ struct WorkerOptions: Equatable {
         let url = Bundle.main.url(forResource: fixture, withExtension: "json") ?? URL(fileURLWithPath: "/fixture-not-found")
         return FixtureSession.preview().load(url)
     }
-    @MainActor func export() throws {
+    /// What this Mac reports about itself now, from the real read-only observers. They run child
+    /// processes that take a second on a quiet host and many on a busy one, so this is deliberately
+    /// not on the main actor: a caller that shares the main thread observes elsewhere and hands the
+    /// result to `export(local:)`.
+    func localContact(host: any HostReadinessObserving = NativeHostReadinessObserver(), leases: (any LeaseReadinessObserving)? = nil) -> NativeReadinessContact {
+        var lease: LeaseReadiness?
+        let root = readinessToolRoot.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
+        let report = ReadinessCollector(host: host, leases: leases ?? AuthoritativeLeaseObserver(root: root)).collect(policy: nil, batteryAllowed: UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"), leaseObserved: { lease = $0 })
+        let source = SourceIdentity(machine: .init(installationID: UUID()), localSourceID: "local-read-only-observation")
+        var receiver = NativeReadinessReceiver(source: source)
+        receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(), sequence: 1, receivedAtNanoseconds: 0, kind: .full), leaseObservation: lease), at: 0)
+        return receiver.contact(clock: FixedMonotonicClock(nanoseconds: 0))
+    }
+    /// Only the render needs the main actor. The export process has nothing else on its main
+    /// thread, so it observes in place; anything else passes an observation it made off it.
+    @MainActor func export(local observed: NativeReadinessContact? = nil) throws {
         guard let capture else { return }
         if readinessLocal {
-            var lease: LeaseReadiness?
-            let root = readinessToolRoot.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
-            let report = ReadinessCollector(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver(root: root)).collect(policy: nil, batteryAllowed: UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"), leaseObserved: { lease = $0 })
-            let source = SourceIdentity(machine: .init(installationID: UUID()), localSourceID: "local-read-only-observation")
-            var receiver = NativeReadinessReceiver(source: source)
-            receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(), sequence: 1, receivedAtNanoseconds: 0, kind: .full), leaseObservation: lease), at: 0)
-            let contact = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 0))
+            let contact = observed ?? localContact()
             try NativeReadinessCapture.png(contact: contact, language: language, dark: dark, fixture: false).write(to: URL(fileURLWithPath: capture))
             if let stateOutput { try JSONEncoder().encode(contact).write(to: URL(fileURLWithPath: stateOutput)) }
             return

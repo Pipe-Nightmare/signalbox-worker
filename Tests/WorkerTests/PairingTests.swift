@@ -95,6 +95,40 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     func last() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.last! }
 }
 private final class PairingResourceBundle: NSObject {}
+/// One test at a time may hold the main thread for a long stretch, or need it against a deadline.
+/// Suites run in parallel and main-actor work is served first come, first served, so a reply that
+/// needs the main actor waits behind every render test queued before it (B-03). A test that renders
+/// in one uninterrupted stretch takes this turn, and so does the timed XPC check; a test that
+/// yields between renders does not need to.
+actor MainThreadTurn {
+    static let shared = MainThreadTurn()
+    private var taken = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func take() async {
+        if taken { await withCheckedContinuation { waiting.append($0) } } else { taken = true }
+    }
+    /// Hands the turn straight to the longest waiter, so it never looks free in between.
+    func giveBack() {
+        if waiting.isEmpty { taken = false } else { waiting.removeFirst().resume() }
+    }
+}
+private final class TurnCount: @unchecked Sendable {
+    private let lock = NSLock(); private var holders = 0; private var most = 0
+    func enter() { lock.lock(); holders += 1; most = max(most, holders); lock.unlock() }
+    func leave() { lock.lock(); holders -= 1; lock.unlock() }
+    var mostAtOnce: Int { lock.lock(); defer { lock.unlock() }; return most }
+}
+struct MainThreadTurnTrait: TestTrait, TestScoping {
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        await MainThreadTurn.shared.take()
+        do { try await function() } catch { await MainThreadTurn.shared.giveBack(); throw error }
+        await MainThreadTurn.shared.giveBack()
+    }
+}
+extension Trait where Self == MainThreadTurnTrait {
+    /// Waits, off the main actor, until no other test with this trait is running.
+    static var mainThreadTurn: Self { Self() }
+}
 struct PairingTests {
     private let address = ControllerAddress(host: "fixture.invalid", port: 4433)
     private func approved() throws -> (PairingStore, MemoryPairingPersistence) {
@@ -256,7 +290,7 @@ struct PairingTests {
         }
         await #expect(throws: PairingFailure.setupRequired) { try await NativeControllerDialer(identityLabel: "com.signalbox.worker.test.missing.\(UUID())").open(address, pin: nil) }
     }
-    @Test @MainActor func allPairingLocalesRenderAndExport() throws {
+    @Test(.mainThreadTurn) @MainActor func allPairingLocalesRenderAndExport() throws {
         let store = try PairingStore(persistence: MemoryPairingPersistence(), now: { 100 })
         _ = try store.propose(peer: PairingFixture.peer, binding: Data(repeating: 7, count: 64))
         for language in WorkerStrings.languages {
@@ -414,7 +448,23 @@ extension PairingTests {
 }
 
 extension PairingTests {
-    @Test @MainActor func actualAuthenticatedXPCForwardsFixturePairingAndExplicitApproval() async throws {
+    @Test func theMainThreadTurnAdmitsOneHolderAtATime() async {
+        let turn = MainThreadTurn()
+        let count = TurnCount()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    await turn.take(); count.enter()
+                    for _ in 0..<20 { await Task.yield() }
+                    count.leave(); await turn.giveBack()
+                }
+            }
+        }
+        #expect(count.mostAtOnce == 1)
+    }
+    /// The service replies only after a main-actor hop and the client allows two seconds, so this
+    /// holds the main-thread turn: no render test is queued ahead of its replies.
+    @Test(.mainThreadTurn) @MainActor func actualAuthenticatedXPCForwardsFixturePairingAndExplicitApproval() async throws {
         let store = try PairingStore(persistence: MemoryPairingPersistence())
         let owner = PairingService(store: store, dialer: ControllerFixtureDialer())
         defer { owner.shutdown() }

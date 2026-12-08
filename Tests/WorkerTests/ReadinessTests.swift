@@ -25,6 +25,21 @@ private final class ReadinessTransport: ServiceTransport {
     func stopIfIdle() async throws -> Bool { false }
     func close() {}
 }
+/// Counts how many real probes ran, and how many of them ran on the main thread.
+private final class ProbeThreads: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values = (total: 0, onMain: 0)
+    func note() { lock.lock(); values.total += 1; if Thread.isMainThread { values.onMain += 1 }; lock.unlock() }
+    var total: Int { lock.lock(); defer { lock.unlock() }; return values.total }
+    var onMain: Int { lock.lock(); defer { lock.unlock() }; return values.onMain }
+}
+/// Runs blocking work on a plain dispatch thread: off the main actor, which the timed XPC check
+/// in PairingTests needs inside two seconds, and off the cooperative pool every other test shares.
+private func offMainActor<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(with: Result { try work() }) }
+    }
+}
 @MainActor private struct ReadinessRegistration: ServiceRegistering {
     var status: ServiceRegistration { .enabled }
     func register() throws {}
@@ -124,15 +139,24 @@ struct ReadinessTests {
         #expect(ReadinessFixture.contact("unavailable").controllerAgeNanoseconds == 65_000_000_000)
         #expect(ReadinessFixture.contact("capabilities").controllerAgeNanoseconds == 2_000_000_000)
     }
-    @Test @MainActor func actualLocalReadOnlyObservationExportsExplicitUnknownLeaseAndContact() throws {
-        let host = NativeHostReadinessObserver().observe()
+    /// The real probes are child processes: about a second on a quiet host, twenty on a busy one.
+    /// They run off the main actor and only the render hops onto it, so a slow observation cannot
+    /// hold up a test that needs the main thread against a deadline (B-03).
+    @Test func actualLocalReadOnlyObservationExportsExplicitUnknownLeaseAndContact() async throws {
+        let threads = ProbeThreads()
+        let options = try WorkerOptions.parse(["--readiness-observation", "local", "--capture", "/dev/null", "--state", "/dev/null"])
+        #expect(options.readinessLocal)
+        let observer = NativeHostReadinessObserver(runtimeProbe: { threads.note(); return try ReadOnlyProbe.run(.runtimes) })
+        let leases = AuthoritativeLeaseObserver(probe: { threads.note(); return try ReadOnlyProbe.run($0) })
+        let (host, contact) = try await offMainActor { (observer.observe(), options.localContact(host: observer, leases: leases)) }
+        #expect(threads.onMain == 0)
+        #expect(threads.total > 0 || host.capabilities == nil)
         let report = collector(host, lease: nil).collect(policy: nil, batteryAllowed: false)
         #expect(!report.eligible && report.blockers.contains(.leaseUnavailable))
         #expect(report.blockers.contains(.requirementsUnknown))
         #expect(host.capabilities != nil || !host.issues.isEmpty)
-        let options = try WorkerOptions.parse(["--readiness-observation", "local", "--capture", "/dev/null", "--state", "/dev/null"])
-        #expect(options.readinessLocal)
-        try options.export()
+        #expect(contact.report?.blockers.contains(.requirementsUnknown) == true)
+        try await MainActor.run { try options.export(local: contact) }
         #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--readiness-observation", "remote"]) }
     }
     @Test func sequenceGapsReorderingRestartAndPartialRequestReconciliation() {
@@ -258,7 +282,7 @@ struct ReadinessTests {
         let isolated = collector(host).collect(policy: ReadinessFixture.policy, batteryAllowed: false)
         #expect(!isolated.eligible && isolated.lease != .unknown)
     }
-    @Test @MainActor func nativeFixturesAndAllLocaleSetupContactAndCountLabelsRender() throws {
+    @Test(.mainThreadTurn) @MainActor func nativeFixturesAndAllLocaleSetupContactAndCountLabelsRender() throws {
         let labels = ["Environment mismatch", "Simulator capacity observed available", "Allow work on battery", "Architecture mismatch", "Available storage", "Battery work allowed", "Capabilities unavailable", "Connect external power", "Contact stale", "Contact unavailable", "Controller contact current", "Controller contact unknown", "Current observation", "Environment eligible — execution disabled", "Execution user unavailable", "External power required", "Full reconciliation required", "Last contact", "Last controller contact", "Last-known work", "Lease observation unavailable", "Local read-only observation", "Memory observation unavailable", "Memory pressure blocks new work", "New work blocked", "Observation age", "Occupied simulator slots", "Power state unavailable", "Readiness", "Required environment not configured", "Required simulator runtime missing", "Required tools missing", "Required tools or storage unavailable", "Runtime inventory incomplete", "Simulator capacity occupied", "Simulator runtimes", "Storage too low", "Worker sleeping", "Xcode mismatch", "seconds ago"]
         for language in WorkerStrings.languages {
             for label in labels {
