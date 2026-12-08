@@ -56,13 +56,25 @@ extension ReadinessBlocker {
         }
     }
 }
+/// What the observers saw, before any policy is applied to it.
+struct ReadinessObservation: Sendable {
+    let host: HostReadiness
+    let lease: LeaseReadiness?
+}
 struct ReadinessCollector: Sendable {
     let host: any HostReadinessObserving
     let leases: any LeaseReadinessObserving
+    /// The slow half. The real observers start child processes and wait for them, so a caller
+    /// with anything else to do on its thread runs this somewhere else.
+    func observe() -> ReadinessObservation { .init(host: host.observe(), lease: try? leases.observe()) }
     func collect(policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true, leaseObserved: ((LeaseReadiness?) -> Void)? = nil) -> ReadinessReport {
-        let observation = host.observe()
-        let lease = try? leases.observe()
-        leaseObserved?(lease)
+        let observed = observe()
+        leaseObserved?(observed.lease)
+        return report(observed, policy: policy, batteryAllowed: batteryAllowed, awake: awake, loggedIn: loggedIn)
+    }
+    /// The quick half: no probe and no I/O, only what an observation means under this policy.
+    func report(_ observed: ReadinessObservation, policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true) -> ReadinessReport {
+        let observation = observed.host, lease = observed.lease
         var blockers: [ReadinessBlocker] = observation.issues.map {
             $0 == "Runtime inventory incomplete" ? .runtimeInventoryIncomplete : $0 == "Memory observation unavailable" ? .pressureUnknown : .toolsUnavailable
         }

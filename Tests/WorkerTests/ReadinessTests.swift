@@ -40,6 +40,77 @@ private func offMainActor<Value: Sendable>(_ work: @escaping @Sendable () throws
         DispatchQueue.global().async { continuation.resume(with: Result { try work() }) }
     }
 }
+/// A host observer that stays inside its probe until the test lets it go, as a slow child process
+/// does. It gives up by itself after `limit`, so a build that runs it on the main thread fails
+/// the test instead of hanging the run.
+private final class HeldProbe: HostReadinessObserving, @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = DispatchSemaphore(value: 0)
+    private let limit: TimeInterval
+    private var holding: Bool
+    private var waitingInside = false
+    private var counts = (entered: 0, onMain: 0)
+    private var waiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    init(holding: Bool = true, limit: TimeInterval = 10) { self.holding = holding; self.limit = limit }
+    func observe() -> HostReadiness {
+        lock.lock()
+        counts.entered += 1; if Thread.isMainThread { counts.onMain += 1 }
+        let entered = counts.entered, wait = holding
+        waitingInside = wait
+        let ready = waiters.filter { $0.count <= entered }; waiters.removeAll { $0.count <= entered }
+        lock.unlock()
+        for waiter in ready { waiter.continuation.resume() }
+        if wait {
+            _ = gate.wait(timeout: .now() + limit)
+            lock.lock(); waitingInside = false; holding = false; lock.unlock()
+        }
+        return ReadinessFixture.host(power: false)
+    }
+    /// The next probe waits again.
+    func hold() { lock.lock(); holding = true; lock.unlock() }
+    func release() {
+        lock.lock(); let waiting = waitingInside; holding = false; lock.unlock()
+        if waiting { gate.signal() }
+    }
+    /// Returns once this many probes have started.
+    func reached(_ count: Int) async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if counts.entered >= count { lock.unlock(); continuation.resume() }
+            else { waiters.append((count, continuation)); lock.unlock() }
+        }
+    }
+    /// A probe has started and has not been let go.
+    var inside: Bool { lock.lock(); defer { lock.unlock() }; return waitingInside }
+    var entered: Int { lock.lock(); defer { lock.unlock() }; return counts.entered }
+    var onMain: Int { lock.lock(); defer { lock.unlock() }; return counts.onMain }
+}
+/// Replies from the service, kept in the order they arrived.
+private final class Answers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [(name: String, data: Data, probeRunning: Bool)] = []
+    private var waiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    func add(_ name: String, _ data: Data, probeRunning: Bool) {
+        lock.lock(); values.append((name, data, probeRunning))
+        let count = values.count
+        let ready = waiters.filter { $0.count <= count }; waiters.removeAll { $0.count <= count }
+        lock.unlock()
+        for waiter in ready { waiter.continuation.resume() }
+    }
+    func reached(_ count: Int) async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if values.count >= count { lock.unlock(); continuation.resume() }
+            else { waiters.append((count, continuation)); lock.unlock() }
+        }
+    }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return values.count }
+    func publication(_ name: String) throws -> ReadinessPublication {
+        lock.lock(); let data = values.last { $0.name == name }?.data; lock.unlock()
+        return try JSONDecoder().decode(ReadinessPublication.self, from: try #require(data))
+    }
+    func probeWasRunning(_ name: String) -> Bool? { lock.lock(); defer { lock.unlock() }; return values.last { $0.name == name }?.probeRunning }
+}
 @MainActor private struct ReadinessRegistration: ServiceRegistering {
     var status: ServiceRegistration { .enabled }
     func register() throws {}
@@ -218,6 +289,83 @@ struct ReadinessTests {
         let idle = try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("snapshot", payload: Data()))
         #expect(idle.event.values.resources.isEmpty)
         service.start(); service.start(); service.shutdown(); restored.shutdown()
+    }
+    @MainActor private func service(_ probe: HeldProbe, saveBattery: @escaping (Bool) -> Void = { _ in }) -> ReadinessService {
+        .init(collector: .init(host: probe, leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "fixture"))),
+              clock: FixedMonotonicClock(nanoseconds: 1), source: ReadinessFixture.source, batteryAllowed: false, saveBattery: saveBattery)
+    }
+    /// B-04. The service's replies to the menu need the main actor, and the real probes are child
+    /// processes that take seconds, sometimes twenty. A probe that is still running must not hold
+    /// the reply to "Request pairing", which also tells readiness that the old controller is gone.
+    @Test @MainActor func aPairingReplyArrivesWhileAReadinessProbeIsStillRunning() async throws {
+        let probe = HeldProbe(holding: false)
+        let readiness = service(probe)
+        let owner = PairingService(store: try PairingStore(persistence: MemoryPairingPersistence()), dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
+        defer { owner.shutdown(); readiness.shutdown() }
+        // The helper's own wiring (`WorkerServiceMain`).
+        owner.onDisconnect = { _ = readiness.clearControllerContext() }
+        let supervisor = ServiceSupervisor(pairingAction: { action, payload in await owner.perform(action, payload: payload) },
+                                           readinessAction: { action, payload in await readiness.perform(action, payload: payload) }) {}
+        readiness.policy = ReadinessFixture.policy
+        await readiness.sample()
+        #expect(readiness.admissionBlockers() == ["Connect external power"])
+        probe.hold()
+        let sampling = Task { await readiness.sample() }
+        await probe.reached(2)
+        let address = try JSONEncoder().encode(ControllerAddress(host: "fixture.invalid", port: 4433))
+        let (reply, probeRunning, policy, blockers): (Data, Bool, ReadinessRequirements?, [String]) = await withCheckedContinuation { continuation in
+            supervisor.pairing(action: "begin", payload: address) { reply in
+                continuation.resume(returning: (reply, probe.inside, readiness.policy, readiness.admissionBlockers()))
+            }
+        }
+        #expect(probeRunning)
+        #expect(try JSONDecoder().decode(PairingSnapshot.self, from: reply).status == "Compare both Macs")
+        // The old controller's requirements are gone at once, for admission too, not when the probe returns.
+        #expect(policy == nil && blockers.contains("Required environment not configured"))
+        probe.release(); await sampling.value
+        await readiness.sample()
+        #expect(probe.onMain == 0)
+        let after = try JSONDecoder().decode(ReadinessPublication.self, from: await readiness.perform("snapshot", payload: Data()))
+        #expect(after.report.blockers.contains(.requirementsUnknown) && after.report.requirements == nil)
+    }
+    /// One observation is out at a time. A request that arrives while it runs waits for that one
+    /// instead of starting its own, and is answered from the service's state as it is when the
+    /// observation lands. Once something has been published, the menu's poll is answered with it
+    /// at once.
+    @Test @MainActor func requestsThatOverlapAnObservationShareItAndThePollDoesNotWait() async throws {
+        let probe = HeldProbe(); var saved: Bool?
+        let readiness = service(probe, saveBattery: { saved = $0 })
+        defer { readiness.shutdown() }
+        readiness.policy = ReadinessFixture.policy
+        let supervisor = ServiceSupervisor(pairingAction: { _, _ in Data() }, readinessAction: { action, payload in await readiness.perform(action, payload: payload) }) {}
+        let answers = Answers()
+        func ask(_ action: String, _ payload: Data = Data()) {
+            supervisor.readiness(action: action, payload: payload) { answers.add(action, $0, probeRunning: probe.inside) }
+        }
+        let first = Task { await readiness.sample() }
+        await probe.reached(1)
+        ask("snapshot"); ask("battery", Data("true".utf8)); ask("reconcile")
+        // Replies are served in order, so by the time this one is back the three above have been taken up.
+        await withCheckedContinuation { continuation in supervisor.pairing(action: "snapshot", payload: Data()) { _ in continuation.resume() } }
+        #expect(probe.inside && probe.entered == 1 && answers.count == 0)
+        #expect(saved == true && readiness.admissionBlockers() == ["Observation unknown"])
+        probe.release(); await first.value; await answers.reached(3)
+        #expect(probe.entered == 1 && probe.onMain == 0)
+        let battery = try answers.publication("battery")
+        #expect(battery.report.batteryAllowed && battery.report.eligible)
+        #expect(try answers.publication("snapshot").event.source == ReadinessFixture.source)
+        #expect(try answers.publication("reconcile").event.kind == .full)
+        // With something published, the poll is answered while the next probe is still running.
+        probe.hold()
+        let second = Task { await readiness.sample() }
+        await probe.reached(2)
+        ask("snapshot"); await answers.reached(4)
+        #expect(answers.probeWasRunning("snapshot") == true && probe.entered == 2)
+        #expect(try answers.publication("snapshot").report.batteryAllowed)
+        probe.release(); await second.value
+        // Nothing is left out: the next request starts a new observation.
+        await readiness.sample()
+        #expect(probe.entered == 3 && probe.onMain == 0)
     }
     @Test @MainActor func nativeClientPollingAndTransportFailureDoNotInventContactOrReady() async throws {
         let generation = UUID()

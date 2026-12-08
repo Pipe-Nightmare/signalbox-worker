@@ -75,6 +75,11 @@ struct NativeReadinessReceiver: Sendable {
     private let clock: any MonotonicClock
     private var publisher: HeartbeatPublisher
     private var latest: ReadinessPublication?
+    /// What the observers last saw. Admission is judged from it against this owner's state now.
+    private var observed: ReadinessObservation?
+    /// The observation that is out, if one is. There is never more than one.
+    private var observing: Task<ReadinessObservation, Never>?
+    private let probes = DispatchQueue(label: "com.signalbox.worker.readiness")
     private var loop: Task<Void, Never>?
     private var batteryAllowed: Bool
     private let saveBattery: (Bool) -> Void
@@ -108,15 +113,36 @@ struct NativeReadinessReceiver: Sendable {
     func setPresence(awake: Bool? = nil, loggedIn: Bool? = nil) async {
         presence = (awake ?? presence.awake, loggedIn ?? presence.loggedIn); await sample(significant: true)
     }
+    /// The real observers start child processes: about a second on a quiet Mac, twenty on a busy
+    /// one. They run on this owner's serial queue, never on the main actor, which every reply to
+    /// the menu needs, and never on a cooperative thread. One observation is out at a time: a
+    /// caller that arrives while it runs waits for that one, which finishes after the caller asked.
+    private func observe() async -> ReadinessObservation {
+        if let observing { return await observing.value }
+        let collector = collector, probes = probes
+        let task = Task { @MainActor [weak self] in
+            let value = await withCheckedContinuation { continuation in
+                probes.async { continuation.resume(returning: collector.observe()) }
+            }
+            self?.observing = nil; self?.observed = value
+            return value
+        }
+        observing = task
+        return await task.value
+    }
+    private func report(_ observation: ReadinessObservation) -> ReadinessReport {
+        collector.report(observation, policy: policy, batteryAllowed: batteryAllowed, awake: presence.awake, loggedIn: presence.loggedIn)
+    }
     func sample(significant: Bool = false, publish: Bool = true) async {
+        let observation = await observe()
+        // Everything below is read after the wait, so a preference, policy or presence set while
+        // the observation was out is in this report.
         if let activeWork {
             if let identity = activeWork() {
                 values = .init(resources: ["active": .init(identity: .init(machine: publisher.source.machine, poolKind: "worker-observation", localResourceID: "active-work"), jobKey: identity)])
             } else { values = .init() }
         }
-        var lease: LeaseReadiness?
-        let report = collector.collect(policy: policy, batteryAllowed: batteryAllowed, awake: presence.awake, loggedIn: presence.loggedIn, leaseObserved: { lease = $0 })
-        if let publication = publisher.publication(report: report, values: values, significant: significant, controllerContactAgeNanoseconds: controllerContactAge(), leaseObservation: lease) {
+        if let publication = publisher.publication(report: report(observation), values: values, significant: significant, controllerContactAgeNanoseconds: controllerContactAge(), leaseObservation: observation.lease) {
             latest = publication
             // Sending failure cannot erase local state or turn another observation into idle.
             if publish { try? await onPublication(publication) }
@@ -125,7 +151,11 @@ struct NativeReadinessReceiver: Sendable {
     func perform(_ action: String, payload: Data) async -> Data {
         if action == "battery", payload.count <= 8, let value = try? JSONDecoder().decode(Bool.self, from: payload) {
             batteryAllowed = value; saveBattery(value); await sample(significant: true)
-        } else if action == "snapshot" { await sample() }
+        } else if action == "snapshot" {
+            // The menu asks every five seconds and is answered with what was last published, which
+            // the loop keeps current. Only the first answer has to wait for an observation.
+            if latest == nil { await sample() }
+        }
         else if action == "reconcile" { await sample(significant: true) }
         else { return Data() }
         return (try? JSONEncoder().encode(latest)) ?? Data()
@@ -149,11 +179,19 @@ struct NativeReadinessReceiver: Sendable {
     var onSnapshotResponse: (ReadinessSnapshot) async throws -> Void = { _ in }
     /// Why new simulator work may not be admitted now. Occupancy is left out: a busy
     /// simulator is for the lease backend to queue behind, never a reason to refuse a ticket.
+    /// Judged now from the last observation, so a context, preference or presence that has just
+    /// changed counts at once and does not wait for the next observation to come back.
     func admissionBlockers() -> [String] {
-        guard let report = latest?.report else { return ["Observation unknown"] }
-        return report.blockers.filter { $0 != .capacityOccupied }.map(\.label)
+        guard let observed else { return ["Observation unknown"] }
+        return report(observed).blockers.filter { $0 != .capacityOccupied }.map(\.label)
     }
-    func clearControllerContext() async { policy = nil; await sample(significant: true) }
+    /// The context is gone when this returns. Pairing calls it while it is answering the menu, so
+    /// it does not wait for an observation: the report that follows is published by the returned
+    /// task (B-04).
+    @discardableResult func clearControllerContext() -> Task<Void, Never> {
+        policy = nil
+        return Task { [weak self] in await self?.sample(significant: true) }
+    }
     func start() {
         guard loop == nil else { return }
         let center = NSWorkspace.shared.notificationCenter

@@ -276,7 +276,7 @@ struct PairingTests {
         }
         try await service.handleControl(.init(version: .init(major: 1, minor: 1), requestID: UUID(), operation: .readinessContext(.init(source: ReadinessFixture.source, requirements: nil))))
         #expect(service.policy == nil)
-        service.policy = ReadinessFixture.policy; await service.clearControllerContext(); #expect(service.policy == nil)
+        service.policy = ReadinessFixture.policy; await service.clearControllerContext().value; #expect(service.policy == nil)
         await #expect(throws: PairingFailure.wrongOperation) { try await service.handleControl(.init(requestID: UUID(), operation: .drain)) }
         connection.close(); service.shutdown()
     }

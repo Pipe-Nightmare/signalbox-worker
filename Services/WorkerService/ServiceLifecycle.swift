@@ -103,7 +103,9 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             PairingService.shared.onControl = { frame in
                 try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
             }
-            PairingService.shared.onDisconnect = { await ReadinessService.shared.clearControllerContext() }
+            // Clears the context at once and does not wait for the observation that follows: this runs
+            // in the middle of the reply to "Request pairing".
+            PairingService.shared.onDisconnect = { _ = ReadinessService.shared.clearControllerContext() }
             ReadinessService.shared.start()
         }
         let delegate = WorkerServiceListener(supervisor: supervisor)
