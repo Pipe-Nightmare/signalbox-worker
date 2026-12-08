@@ -340,8 +340,13 @@ final class AuthoritativeLeaseObserver: LeaseReadinessObserving, @unchecked Send
         let sourceStates = ["lease": pool.source.status, "inventory": pool.inventory_source.status,
                             "capacity": pool.capacity_source.status, "process": value.process_source.status]
         let state: SourceStatus = complete ? .current : statuses.contains("partial") ? .partial : statuses.contains("stale") || !fresh ? .stale : statuses.contains(where: { ["missing", "unavailable"].contains($0) }) ? .unavailable : .unknown
+        // The producer names a missing identity itself when it is given none. The Worker adds the
+        // same words only when the producer's list lacks them: an identity that was supplied and
+        // is not this Worker's is something only the Worker can see (B-01).
+        let identityBlocker = "machine/session identity unavailable"
+        let ownBlockers = identityMatches || pool.blockers.contains(identityBlocker) ? [] : [identityBlocker]
         return .init(available: available, occupied: pool.occupied_observed_minimum, source: "simulator-lease.observe_resources/v1",
                      sourceObservedAt: value.observed_at, sourceStatus: complete ? "available" : state.rawValue, status: state, sourceStates: sourceStates,
-                     blockers: pool.blockers + (identityMatches ? [] : ["machine/session identity unavailable"]))
+                     blockers: pool.blockers + ownBlockers)
     }
 }

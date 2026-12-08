@@ -450,7 +450,8 @@ struct ReadinessTests {
         try options.export()
     }
     private func producer(machine: UUID?, session: UUID?, sequence: UInt64, complete: Bool = true,
-                          occupied: Int = 0, status: String = "available", observedAt: Double = 100) throws -> Data {
+                          occupied: Int = 0, status: String = "available", observedAt: Double = 100,
+                          blockers: [String]? = nil) throws -> Data {
         let source: [String: Any] = ["status": status]
         return try JSONSerialization.data(withJSONObject: [
             "schema_version": 1, "kind": "worker_resource_observation", "observed_at": observedAt, "sequence": String(sequence),
@@ -458,7 +459,7 @@ struct ReadinessTests {
             "machine": ["installation_id": machine?.uuidString as Any? ?? NSNull(), "boot_session_id": session?.uuidString as Any? ?? NSNull(), "identity_provenance": machine == nil ? "unknown" : "supplied"],
             "process_source": source,
             "simulator_pool": ["source": source, "inventory_source": source, "capacity_source": source,
-                "complete": complete, "state": occupied > 0 ? "occupied" : "idle", "blockers": complete ? [] : ["incomplete source"],
+                "complete": complete, "state": occupied > 0 ? "occupied" : "idle", "blockers": blockers ?? (complete ? [] : ["incomplete source"]),
                 "occupied_observed_minimum": occupied, "unoccupied_observed": complete ? max(0, 1 - occupied) as Any : NSNull()]
         ])
     }
@@ -488,6 +489,40 @@ struct ReadinessTests {
         }
         #expect(throws: (any Error).self) { try map(Data("partial".utf8)) }
         #expect(throws: (any Error).self) { try map(Data(repeating: 1, count: 1_048_577)) }
+    }
+    /// B-01. The pinned producer names a missing identity itself whenever it is given none, which is
+    /// what production does today; the Worker adds the same words only for what the producer cannot
+    /// see, an identity that was supplied and is not this Worker's.
+    @Test func aMissingIdentityIsNamedOnceWhetherTheProducerOrTheWorkerNoticedIt() throws {
+        let phrase = "machine/session identity unavailable", other = "process observation unavailable"
+        let machine = UUID(), session = UUID()
+        func named(_ lease: LeaseReadiness) -> Int { lease.blockers.filter { $0 == phrase }.count }
+        // Nothing supplied on either side, as in the default export: the producer has already said so.
+        let unsupplied = try AuthoritativeLeaseObserver.map(
+            producer(machine: nil, session: nil, sequence: 1, complete: false, blockers: [other, phrase]),
+            expectedMachine: nil, expectedSession: nil, expectedSequence: 1, now: 100)
+        #expect(unsupplied.blockers == [other, phrase])
+        #expect(!unsupplied.available && unsupplied.status != .current)
+        // The Worker expected an identity and the producer was given none: still once.
+        let expected = try AuthoritativeLeaseObserver.map(
+            producer(machine: nil, session: nil, sequence: 1, complete: false, blockers: [phrase]),
+            expectedMachine: machine, expectedSession: session, expectedSequence: 1, now: 100)
+        #expect(expected.blockers == [phrase] && !expected.available)
+        // Supplied, but another machine's: only the Worker can notice, so only the Worker says it.
+        let foreign = try AuthoritativeLeaseObserver.map(
+            producer(machine: UUID(), session: session, sequence: 1),
+            expectedMachine: machine, expectedSession: session, expectedSequence: 1, now: 100)
+        #expect(foreign.blockers == [phrase] && !foreign.available)
+        // A producer that omitted the reason does not get to hide it.
+        let silent = try AuthoritativeLeaseObserver.map(
+            producer(machine: nil, session: nil, sequence: 1, complete: false, blockers: [other]),
+            expectedMachine: nil, expectedSession: nil, expectedSequence: 1, now: 100)
+        #expect(silent.blockers == [other, phrase])
+        // A matching identity is never called missing.
+        let matched = try AuthoritativeLeaseObserver.map(
+            producer(machine: machine, session: session, sequence: 1),
+            expectedMachine: machine, expectedSession: session, expectedSequence: 1, now: 100)
+        #expect(named(matched) == 0 && matched.blockers.isEmpty && matched.available)
     }
     @Test func authoritativeFailureRetainsOriginalSourceAgeAndOccupancyWithoutAvailability() throws {
         final class Inputs: @unchecked Sendable {
