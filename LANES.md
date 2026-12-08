@@ -1,6 +1,6 @@
 # Signalbox Worker — Construction lanes
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01, S-02 and S-03 establish the native fixture, signed per-user lifecycle and fixture-backed pairing boundary; the other 10 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
+Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 to S-04 establish the native fixture, signed per-user lifecycle, fixture-backed pairing boundary and read-only readiness; the other 9 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
 
 ## Assignment and order
 

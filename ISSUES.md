@@ -28,6 +28,7 @@ and no per-repo list can notice that.
 
 | ID | Sev | Evidence and next action |
 |---|---|---|
+| B-01 | P3 | The readiness export names the missing-identity blocker twice. The lease producer already reports "machine/session identity unavailable" and `AuthoritativeLeaseObserver.map` appends its own copy, so `leaseObservation.blockers` in the 2026-12-08 default export lists it twice; the menu is unaffected. Append the Worker's copy only when the producer's list lacks it, with a test for the unsupplied-identity case. |
 
 ## Housekeeping
 

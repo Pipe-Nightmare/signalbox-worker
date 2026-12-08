@@ -255,8 +255,8 @@ enum ReadOnlyProbe {
 
 /// Consumes the mature owner's versioned observation; never parses its private state or derives policy.
 final class AuthoritativeLeaseObserver: LeaseReadinessObserving, @unchecked Sendable {
-    static let sourceRevision = "a323e52848aec3f4508a153e53b627b710742e53"
-    static let sourceHash = "ac595f33a03c4a8f8f7afb394d309184433ac0adda7441b4a2ef37d521fd36a3"
+    static let sourceRevision = "9ce89dc892f865b2c068b54a815b33e01c944a1f"
+    static let sourceHash = "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2"
     let root: URL
     let machine: UUID?
     let session: UUID?

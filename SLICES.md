@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 and S-02 establish the tested native fixture menu and signed per-user lifecycle; the other eleven slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-04 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary and read-only readiness; the other nine slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -67,7 +67,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-01~~ | ~~A fixture job reaches the native menu~~ | A labelled fixture job appears with its supplied title and explicit unpaired state in a native Worker snapshot | signalbox-core:S-01, signalbox-core:S-02, signalbox-core:S-07 | 2026-12-06 | W0 |
 | ~~S-02~~ | ~~The service outlives its menu app~~ | Closing and reopening the client reconnects to the same per-user service session | S-01 | 2026-12-06 | W0 |
 | ~~S-03~~ | ~~Only the paired Studio can assign work~~ | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | 2026-12-06 | W1 |
-| S-04 | Readiness says why work cannot start | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | | W1 |
+| ~~S-04~~ | ~~Readiness says why work cannot start~~ | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | 2026-12-08 | W1 |
 | S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | | W1 |
 | S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | | W1 |
 | S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | | W1 |
@@ -77,28 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-04 — Readiness says why work cannot start
-
-**Feature** F-02 — Secure pairing and truthful readiness, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/ReadinessCollector.swift`, `Services/WorkerService/HeartbeatPublisher.swift`, `Apps/Worker/ReadinessView.swift`, `Tests/WorkerTests/ReadinessTests.swift`.
-
-**Candidate status 2026-12-06:** Native Core 1.1 context/report/full-response and the source-landed authoritative observation adapter are integrated on the owned S-04 branch; approved default backend activation and its fresh actual native export remain required. The slice remains open and unlanded. See [readiness candidate handoff](docs/READINESS.md).
-
-**Context** Follow [readiness](SPEC.md#readiness-and-live-state). Read host tools/runtime/power/storage and authoritative lease observation through narrow adapters; never acquire/reap/prune state while observing it. Core provides ordered snapshots and capability models. Use the S-01 injected clock and fake roots. Contact freshness and execution authorization are independent; S-09 owns expiry.
-Dependencies: S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- exact Xcode/runtime/architecture mismatch, missing tools, unreadable lease source, pressure/low disk and external-power loss prevent new readiness;
-- explicit battery preference is retained; process-alive alone cannot become Ready;
-- 10-second heartbeat and significant event emission retain sequence; stale/unavailable transitions preserve last-known work;
-- out-of-order/restarted sequence requests full reconciliation instead of showing idle; observer failures are isolated;
-- all setup/contact/count labels have en/es/de/fr/ja entries; filesystem fingerprints prove observation did not mutate inputs.
-
-**Demonstrate** Replay capabilities, power loss, missing runtime and contact gaps; export the native blocker and last-contact age with corresponding structured snapshots. Later measure actual healthy-host freshness against the system bound during S-13 acceptance.
-
-**Out of scope** Simulator ownership S-05 and authority expiry S-09; no per-slice timing or benchmark.
 
 ### S-05 — Competing jobs wait for the same simulator
 

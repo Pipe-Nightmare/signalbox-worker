@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-06
+  updated: 2026-12-08
   milestone: "v1.0.0 — One trusted simulator worker"
   state: in-progress
   target: null
@@ -9,14 +9,14 @@ roadmap:
 
 # Signalbox Worker — Roadmap
 
-The native fixture menu and signed per-user service are constructed and tested; local client reconnect and idle stop are demonstrated. The native pairing boundary is constructed with fixture, loopback mutual TLS and signed local XPC checks; real paired-host acceptance, execution and broader host/visual acceptance remain pending. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
+The native fixture menu and signed per-user service are constructed and tested; local client reconnect and idle stop are demonstrated. The native pairing boundary is constructed with fixture, loopback mutual TLS and signed local XPC checks. Read-only readiness is constructed and reads the default lease producer; real paired-host acceptance, execution and broader host/visual acceptance remain pending. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
 
 ## v1.0.0 — One trusted simulator worker
 
 | Feature | Notes | Progress |
 |---|---|---|
 | Native menu app and persistent per-user service | F-01; fixture menu and signed per-user lifecycle constructed; local reconnect/idle stop demonstrated; separate host/visual acceptance remains pending. | F-01: 2/2 slices; acceptance: pending; Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence. |
-| Secure pairing and truthful readiness | F-02; native pairing constructed and tested; S-04 native readiness candidate preserved on its branch, with Core 1.1 and the source-landed authoritative adapter integrated, awaiting approved default backend activation and its actual native export; readiness completion and real paired-host acceptance remain pending. | F-02: 1/2 slices; open: S-04; acceptance: pending; Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed. |
+| Secure pairing and truthful readiness | F-02; native pairing and read-only readiness constructed and tested; the default lease producer is read under the D-04 pin; real paired-host acceptance remains pending. | F-02: 2/2 slices; acceptance: pending; Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed. |
 | One globally admitted simulator | F-03; construction and separate acceptance remain pending. | F-03: 0/1 slices; open: S-05; acceptance: pending; Two competing real jobs plus local unmanaged simulator use never exceed one laptop simulator; waiting ticket and unavailable-state refusal observed. |
 | Exact artifact and remote unit evidence | F-04; construction and separate acceptance remain pending. | F-04: 0/3 slices; open: S-06, S-07, S-08; acceptance: pending; Real Studio-built unit partition with matching manifest/environment and raw evidence; deliberate failure retained; complete local+remote gate has Studio-only proof. |
 | Fenced recovery and safe pause/drain | F-05; construction and separate acceptance remain pending. | F-05: 0/2 slices; open: S-09, S-10; acceptance: pending; Disconnect, sleep, restart, late/duplicate results and uncertain cleanup observed on real hosts; pause/drain/stop preserve claims and evidence correctly. |
