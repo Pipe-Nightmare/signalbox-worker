@@ -34,7 +34,7 @@ struct AttemptDetailView: View {
             Text(text(key)).font(.caption).foregroundStyle(.secondary)
             Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        }.accessibilityElement(children: .combine)
+        }.spoken(text(key) + ": " + value)
     }
     /// A count in the words of one language, with that language's own plural forms.
     static func count(_ key: String, _ value: Int, _ language: String) -> String {
@@ -101,7 +101,7 @@ struct AttemptDetailView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(text("Unit partition attempt")).font(.headline)
+            Text(text("Unit partition attempt")).font(.headline).accessibilityAddTraits(.isHeader)
             Label(text(report.stage.label), systemImage: symbol).font(.body.weight(.medium))
             if let verdict = report.verdict {
                 Label(text(verdict.label), systemImage: Self.symbol(verdict)).font(.body.weight(.semibold))
@@ -143,7 +143,7 @@ struct AttemptDetailView: View {
             }
             if let receipt {
                 Divider()
-                Text(text("Evidence receipt")).font(.subheadline.weight(.semibold))
+                Text(text("Evidence receipt")).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(Array(Self.evidence(receipt, upload, language: language).enumerated()), id: \.offset) { _, line in
                     Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
                         .fixedSize(horizontal: false, vertical: true)
@@ -155,9 +155,9 @@ struct AttemptDetailView: View {
 @MainActor enum NativeExecutionCapture {
     static func png(replay: UnitExecutionFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — recorded invocation, no Xcode run", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — recorded invocation, no Xcode run", language)).font(.headline).accessibilityAddTraits(.isHeader)
             AttemptDetailView(report: replay.report, language: language)
-            if let state = replay.reservation { Label(WorkerStrings.text(state.label, language), systemImage: "lock") }
+            if let state = replay.reservation { Label(WorkerStrings.text(state.label, language), systemImage: AdmissionView.symbol(state)) }
             Label(WorkerStrings.text("Pinned artifacts", language) + ": " + String(replay.cachePinned), systemImage: "pin")
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
@@ -170,7 +170,7 @@ struct AttemptDetailView: View {
 @MainActor enum NativeReceiptCapture {
     static func png(replay: ReceiptFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — recorded invocation and stand-in Studio, no Xcode run or upload", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — recorded invocation and stand-in Studio, no Xcode run or upload", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.upload)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
@@ -225,7 +225,7 @@ struct RecoveryView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(WorkerStrings.text("Recovery", language)).font(.headline)
+            Text(WorkerStrings.text("Recovery", language)).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(Array(Self.lines(report, language: language).enumerated()), id: \.offset) { _, line in
                 Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -236,7 +236,7 @@ struct RecoveryView: View {
 @MainActor enum NativeRecoveryCapture {
     static func png(replay: RecoveryFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — recorded recovery, no process stopped and no Studio contacted", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — recorded recovery, no process stopped and no Studio contacted", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.uploads.last)
             Divider()

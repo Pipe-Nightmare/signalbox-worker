@@ -8,9 +8,22 @@ struct AdmissionView: View {
     let snapshot: AdmissionSnapshot
     var language = "en"
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    /// One symbol for each standing, so none is told from another by its words alone.
+    static func symbol(_ state: AdmissionState) -> String {
+        switch state {
+        case .waiting: "hourglass"
+        case .admitted: "lock.fill"
+        case .blocked: "hand.raised"
+        case .refused: "xmark.octagon"
+        case .cancelled: "xmark.circle"
+        case .released: "lock.open"
+        case .quarantined: "lock.trianglebadge.exclamationmark"
+        case .unknown: "questionmark.circle"
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(text("Simulator admission")).font(.headline)
+            Text(text("Simulator admission")).font(.headline).accessibilityAddTraits(.isHeader)
             if !snapshot.current {
                 Label(text("Current reservations unknown"), systemImage: "exclamationmark.triangle")
             }
@@ -20,9 +33,9 @@ struct AdmissionView: View {
             ForEach(Array(snapshot.records.enumerated()), id: \.offset) { _, record in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.label).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(record.label).textSelection(.enabled)
+                        .textSelection(.enabled).spoken(record.label)
                     Text(text(record.origin == .controller ? "Controller request" : "Local request")).font(.caption)
-                    Label(text(record.state.label), systemImage: record.holdsCapacity ? "lock.fill" : "hourglass").font(.callout)
+                    Label(text(record.state.label), systemImage: Self.symbol(record.state)).font(.callout)
                     if let order = record.order { Text(text("Queue order") + ": " + String(order)).font(.caption) }
                     if let position = record.position { Text(text("Queue position") + ": " + String(position)).font(.caption) }
                     if let ticket = record.ticket {
@@ -40,7 +53,7 @@ struct AdmissionView: View {
 @MainActor enum NativeAdmissionCapture {
     static func png(replay: AdmissionFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — recorded backend replay", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — recorded backend replay", language)).font(.headline).accessibilityAddTraits(.isHeader)
             AdmissionView(snapshot: replay.snapshot, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)

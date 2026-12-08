@@ -33,11 +33,13 @@ enum ReadinessFixture {
     static func values() -> SnapshotValues {
         .init(resources: ["simulator": .init(identity: .init(machine: source.machine, poolKind: "simulator", localResourceID: "fixture-last-known-slot"), jobKey: "Supplied work — retain during contact gaps")])
     }
+    static func publication(_ name: String) -> ReadinessPublication {
+        .init(report: report(name), event: .init(source: source, generation: UUID(uuidString: "00000000-0000-0000-0000-000000000014")!, sequence: 4,
+            observedAtNanoseconds: 900_000_000_000, receivedAtNanoseconds: 10_000_000_000, kind: .full, values: values()), controllerContactAgeNanoseconds: 0)
+    }
     static func contact(_ name: String) -> NativeReadinessContact {
         var receiver = NativeReadinessReceiver(source: source)
-        let report = report(name)
-        receiver.receive(.init(report: report, event: .init(source: source, generation: UUID(uuidString: "00000000-0000-0000-0000-000000000014")!, sequence: 4,
-            observedAtNanoseconds: 900_000_000_000, receivedAtNanoseconds: 10_000_000_000, kind: .full, values: values()), controllerContactAgeNanoseconds: 0), at: 10_000_000_000)
+        receiver.receive(publication(name), at: 10_000_000_000)
         return receiver.contact(clock: FixedMonotonicClock(nanoseconds: name == "stale" ? 45_000_000_000 : name == "unavailable" ? 75_000_000_000 : 12_000_000_000))
     }
 }

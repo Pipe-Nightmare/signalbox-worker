@@ -189,7 +189,7 @@ struct WorkerServiceMenu: View {
                 Image("SignalboxLogo").resizable().scaledToFit()
                     .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
                     .accessibilityHidden(true)
-                Text(text("Signalbox Worker")).font(.headline)
+                Text(text("Signalbox Worker")).font(.headline).accessibilityAddTraits(.isHeader)
             }
             Text(text(connection.label)).accessibilityLabel(text(connection.label))
             if connection.session != nil {
@@ -203,8 +203,9 @@ struct WorkerServiceMenu: View {
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
             Label(text("Execution disabled"), systemImage: "hand.raised")
             if let session = connection.session {
+                Text(text("Service session")).font(.caption).accessibilityHidden(true)
                 Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)
-                    .accessibilityLabel(text("Service session") + ": " + session.sessionID.uuidString)
+                    .spoken(text("Service session") + ": " + session.sessionID.uuidString)
             }
             if connection.registration == .missing || connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }

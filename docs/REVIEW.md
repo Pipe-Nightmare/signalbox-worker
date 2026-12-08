@@ -1,0 +1,145 @@
+# First-look review of the native interface
+
+Nobody has approved how the Worker looks. This page says what there is to look at, how it is made, what was
+changed after an agent looked, and where Greg's answer goes.
+
+## Status
+
+**Visual acceptance: pending.** Greg has not seen the set and no response is recorded.
+
+An agent has inspected a sample of the pictures and the tests read every one of them. Neither is approval, and
+no code can record one: `InterfaceReview.acceptance` is the word `pending` and a test holds it there. Only an
+explicit yes from Greg, written below, changes F-07's acceptance in [the feature map](../ROADMAP-LINKS.md).
+
+## Greg's response
+
+None yet.
+
+When he answers, record here his own words, the date, the folder he looked at and every revision he asks for.
+A revision is open work until a later set shows it done and he says so.
+
+## How the set is made
+
+```sh
+SIGNALBOX_WORKER_ARENA=<an arena holding a built app> ./tools/export-worker-snapshots.sh --built <new absolute folder>
+```
+
+Without `--built` it builds first, through `test/run.sh`. The script asks the built app for its review plan
+(`tools/run-worker.sh --built --review-plan tsv`) and draws every state the plan names: light and dark in
+English, each with its state record as JSON, then light again in Spanish, German, French and Japanese under
+`locales/`. It writes `plan.tsv`, `INDEX.md` and `index.html`. **Open `index.html`**: it puts each state's six
+pictures side by side under one sentence saying what the picture shows, and says at the top that acceptance is
+pending. It refuses a folder that already exists.
+
+Every picture is drawn headlessly by the app from the same SwiftUI views it shows, 440 points wide as the menu
+is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
+contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
+
+The set made when S-12 landed is in `/Users/greg/.claude/runs/signalbox-worker/S-12/first-look/`.
+
+## The states
+
+The plan is `InterfaceReview.states` in `Apps/Worker/InterfaceReview.swift`. It names every fixture of every
+registry exactly once, grouped by the states [the specification](../SPEC.md#review-and-acceptance) asks for; a
+test fails if a fixture is added and left out.
+
+| Group | States | What they are drawn from |
+|---|---|---|
+| Idle | 4 | the real menu connected to a stand-in service; the fixture menu; readiness; admission |
+| Busy | 5 | the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
+| Paused | 1 | the controls, part-way through a recorded pause |
+| Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
+| Stale | 1 | readiness with no fresh observation for 35 seconds |
+| Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
+| Setup failure | 7 | the real menu with no service and with its configuration missing; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
+| Long titles | 1 | the fixture menu with a very long supplied title |
+| Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
+| Pairing | 4 | identity made, unpaired, a request to compare, paired |
+| Finished work | 5 | an admitted artifact; a passing attempt; held receipts; the end of a pause |
+
+### What is real in a picture, and what stands in
+
+- **`service-…` (4 pictures) are the menu a person opens today**: the product's own `WorkerServiceMenu` over its
+  own `ServiceConnection`, after the connection has asked once. Only macOS's answer about the background
+  service and the service's replies are stand-ins (`PreviewServiceRegistration`, `PreviewServiceTransport`).
+  The session number, the pairing and the readiness shown are fixtures.
+- **Pairing and readiness panels** are the two sections that menu shows, each drawn alone from its fixture.
+- **Admission, artifact, attempt, receipt, recovery and controls panels are built and tested but the installed
+  menu does not show them yet.** Nothing in the service constructs their owners (the `remaining` items of F-04
+  and F-05), so no real Worker can reach these states. They are drawn from recorded replays and labelled so.
+- **`controls-working`, `controls-paused` and `controls-draining`** are the controls at one moment inside the
+  same replay the drain fixtures run (`ControlsFixture`). The finished drain replays only show how each ended,
+  which is never paused and never draining with work in hand.
+- **`idle`, `active`, `unknown` and `long-title`** are the S-01 fixture menu, which shows supplied work and
+  claims nothing about contact or occupancy.
+
+## What does not exist to look at
+
+- **The menu bar icon has one fixed form.** The specification asks for ready, busy, paused and unavailable
+  forms. They are not built and no slice holds them, so the set has no icon pictures.
+- **There is no Settings window.** The specification describes one (pairing, eligibility, owned storage and
+  evidence locations, service status, diagnostics). It is not built and no slice holds it.
+- So the only documented size is the menu's: 440 points wide, with each picture's height in the index. There
+  is no settings size to document. Both gaps are recorded as unsliced construction under F-01.
+
+## What was changed after looking (S-12)
+
+1. **Paused and draining had no picture at all.** Every drain replay was drawn only as it ended. Three moments
+   were added from inside the replay.
+2. **The real menu had no fixture picture.** It could only be captured from this Mac's actual service state.
+   Four states were added with stand-ins.
+3. **VoiceOver was given selectable text twice and its label not at all, and a captioned row without its
+   value.** A hash, a code or a path a person can select is drawn by AppKit; it was reported once switched off
+   and once on, any label on it was dropped, and a row such as "Refused path" or "Failed tests" was read as its
+   caption alone. Each is now said once with its caption (`View.spoken`). This was found by reading the drawn
+   view's accessibility tree, not by looking at pictures.
+4. **Section titles are headings** for VoiceOver, including the line that says a picture is a fixture.
+5. **A released simulator place was drawn as one still waited for** (an hourglass, or a closed lock in the
+   attempt panels). Each admission standing now has its own symbol.
+6. **A reason new work is blocked had no symbol**, unlike every other readiness status line.
+7. **Three bare identifiers gained a caption**: the controller's key fingerprint in a pairing request, the
+   paired controller's identifier, and the service session number.
+
+No string was added to the catalogue and no translation changed.
+
+## What an agent noticed and left for Greg
+
+These are observations, not decisions. None was changed.
+
+- Readiness reads "Observation age: 2 seconds ago". The age is joined from two phrases rather than counted, so
+  one second would read "1 seconds ago".
+- Readiness shows "Last-known work" while the observation is current, not only when it is stale.
+- "External power required" appears as a small note in every readiness picture, including the ones where
+  power is connected. It states the setting, and reads like a fault.
+- In the stale picture "Contact stale" appears twice, once for the observation and once for the controller,
+  told apart only by their symbols and the line under each.
+- Raw codes sit beside their plain labels and are not translated: `escapingLink`, `simulatorUI`,
+  `Order refused: workerQuarantined`.
+- The pairing panel has no title of its own.
+- The panels that stack controls, an attempt and its receipt are about 1,080 to 1,340 points tall. Nothing in
+  the product puts them in one menu yet; when something does, that will not fit on a laptop screen as it stands.
+- No picture in the set is drawn at a larger text size. The test asks for the largest size on one panel and
+  holds only that no words are lost, the panel gets no shorter and nothing runs past its 440-point width; it
+  does not show how the panel looks at that size, or whether the text grew.
+
+## What the tests hold
+
+`Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
+export, and reads the drawn view the way an assistive client does: headings, lines of text, buttons with their
+help, fields and switches, each with its frame. For every state, in both appearances and all five languages:
+the fixture line and "Execution disabled" are on the picture, the section headings are headings, every control
+has a name, nothing reaches past the panel's edge, and nothing is said twice. Named states keep their work
+title, stage, occupancy, contact and failure evidence; stale, unavailable and unknown never read as healthy or
+idle; a typed Studio address survives the menu's refresh; counts follow each language's own plural rule and
+Japanese has none.
+
+Not tested, and why: Reduce Motion (nothing in the views animates, and SwiftUI offers no way to set it on a
+hosted view); keyboard focus order (it needs a key window on screen); contrast ratios (the increased-contrast
+check only requires the same words in the same order).
+
+## Limits
+
+A picture of a fixture shows what the views draw for a given state. It does not show that a real Worker
+reaches that state, that the installed menu shows it, or that a person finds it clear. Real-host checks are in
+[acceptance](ACCEPTANCE.md).

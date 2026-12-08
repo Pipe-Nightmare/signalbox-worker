@@ -9,7 +9,7 @@ struct ReadinessView: View {
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(text("Readiness")).font(.headline)
+            Text(text("Readiness")).font(.headline).accessibilityAddTraits(.isHeader)
             if let contact {
                 let current = contact.source.status == .current || contact.source.status == .empty
                 Label(text(contact.source.snapshotRequired ? "Full reconciliation required" : current ? "Current observation" : contact.source.status == .stale ? "Contact stale" : "Contact unavailable"), systemImage: current ? "checkmark.circle" : "exclamationmark.triangle")
@@ -23,7 +23,7 @@ struct ReadinessView: View {
                 if let report = contact.report {
                     Label(text(report.eligible && current ? "Environment eligible — execution disabled" : "New work blocked"), systemImage: "hand.raised")
                     ForEach(report.blockers, id: \.self) { blocker in
-                        Text(text(blocker.label)).fixedSize(horizontal: false, vertical: true)
+                        Label(text(blocker.label), systemImage: "exclamationmark.octagon").fixedSize(horizontal: false, vertical: true)
                     }
                     if let capabilities = report.capabilities {
                         Text(capabilities.architecture + " · " + capabilities.operatingSystemVersion).font(.caption)
@@ -52,7 +52,7 @@ struct ReadinessView: View {
 @MainActor enum NativeReadinessCapture {
     static func png(contact: NativeReadinessContact, language: String, dark: Bool, fixture: Bool = true) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text(fixture ? "Fixture preview" : "Local read-only observation", language)).font(.headline)
+            Text(WorkerStrings.text(fixture ? "Fixture preview" : "Local read-only observation", language)).font(.headline).accessibilityAddTraits(.isHeader)
             ReadinessView(contact: contact, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)

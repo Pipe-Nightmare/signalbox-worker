@@ -1,0 +1,289 @@
+import SwiftUI
+import AppKit
+import SignalboxCore
+
+// The first-look review set: every state the Worker's native views can show, each drawn from a labelled
+// fixture or recorded replay. App-only: not in the helper. Nothing here is evidence of a real host, and
+// nothing here records anyone's approval; that is a person's answer, kept in docs/REVIEW.md.
+
+/// What a reviewer is looking for, in the order the set is read.
+enum ReviewFamily: String, CaseIterable, Sendable {
+    case idle, busy, paused, draining, stale, offline
+    case setupFailure = "setup-failure"
+    case failedAttempt = "failed-attempt"
+    case longTitles = "long-titles"
+    case storagePermission = "storage-permission"
+    case pairing, finished
+    var title: String {
+        switch self {
+        case .idle: "Idle"
+        case .busy: "Busy"
+        case .paused: "Paused"
+        case .draining: "Draining and stopped"
+        case .stale: "Stale"
+        case .offline: "Offline or out of contact"
+        case .setupFailure: "Setup failure"
+        case .failedAttempt: "Failed or inconclusive attempt"
+        case .longTitles: "Long titles"
+        case .storagePermission: "Storage and permission"
+        case .pairing: "Pairing"
+        case .finished: "Finished work"
+        }
+    }
+}
+
+/// One registry of fixtures and the launcher argument that draws from it.
+enum ReviewKind: String, CaseIterable, Sendable {
+    case menu, service, pairing, readiness, admission, artifact, execution, receipt, recovery, controls, drain
+    var option: String { self == .menu ? "--fixture" : "--" + rawValue + "-fixture" }
+    /// The argument naming an owned scratch directory, for the replays that write and remove files.
+    var scratchOption: String? {
+        switch self {
+        case .artifact, .execution, .receipt, .recovery, .controls, .drain: "--" + rawValue + "-scratch"
+        case .menu, .service, .pairing, .readiness, .admission: nil
+        }
+    }
+    var prefix: String { self == .menu ? "" : rawValue + "-" }
+    /// Every fixture the registry holds. The review set has to show each of them once.
+    var names: [String] {
+        switch self {
+        case .menu: ["active", "idle", "unknown", "long-title"]
+        case .service: ServiceMenuFixture.names
+        case .pairing: PairingFixture.modes
+        case .readiness: ReadinessFixture.names
+        case .admission: AdmissionFixture.names
+        case .artifact: ArtifactPackageFixture.names
+        case .execution: UnitExecutionFixture.names
+        case .receipt: ReceiptFixture.names
+        case .recovery: RecoveryFixture.names
+        case .controls: ControlsFixture.names
+        case .drain: DrainFixture.names
+        }
+    }
+    /// The words drawn on the picture that say it is not a real Worker.
+    var labelKey: String {
+        switch self {
+        case .menu, .service, .readiness: "Fixture preview"
+        case .pairing: "Fixture — no real peer approval"
+        case .admission: "Fixture — recorded backend replay"
+        case .artifact: "Fixture — synthetic package"
+        case .execution: "Fixture — recorded invocation, no Xcode run"
+        case .receipt: "Fixture — recorded invocation and stand-in Studio, no Xcode run or upload"
+        case .recovery: "Fixture — recorded recovery, no process stopped and no Studio contacted"
+        case .controls, .drain: "Fixture — recorded pause and drain, no service or process stopped"
+        }
+    }
+}
+
+/// One picture in the set: where it is drawn from and what a reviewer should find in it.
+struct ReviewState: Equatable, Sendable {
+    let family: ReviewFamily
+    let kind: ReviewKind
+    let fixture: String
+    /// One plain sentence for the review index. It describes the picture; it does not judge it.
+    let shows: String
+    /// The file name the launcher's exports use, without appearance or extension.
+    var stem: String { kind.prefix + fixture }
+    func arguments(scratch: String) -> [String] {
+        [kind.option, fixture] + (kind.scratchOption.map { [$0, scratch] } ?? [])
+    }
+}
+
+enum InterfaceReview {
+    /// Nobody has looked yet. Only a person's own answer, written into docs/REVIEW.md, changes that; no code does.
+    static let acceptance = "pending"
+
+    static let states: [ReviewState] = [
+        .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle."),
+        .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
+        .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
+        .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
+        .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
+        .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
+        .init(family: .busy, kind: .admission, fixture: "competing", shows: "Two requests for the one simulator: the local job holds it and the controller's earlier reservation is released."),
+        .init(family: .busy, kind: .admission, fixture: "cancelled", shows: "A local job holds the simulator and the controller's request was cancelled."),
+        .init(family: .busy, kind: .artifact, fixture: "receiving", shows: "An artifact part-way through its transfer, with files and bytes received so far."),
+        .init(family: .paused, kind: .controls, fixture: "paused", shows: "New work paused while the running partition carries on: Resume, Stop service after current work and Stop current work are offered."),
+        .init(family: .draining, kind: .controls, fixture: "draining", shows: "Stopping after current work, with what it is still waiting for: Resume and Stop current work are offered."),
+        .init(family: .draining, kind: .drain, fixture: "stop-held", shows: "A stop that cannot finish: the simulator place is not yet released, so the service stays up and says why."),
+        .init(family: .draining, kind: .drain, fixture: "drain", shows: "The end of a drain: the failing attempt was collected and reported, then the service stopped."),
+        .init(family: .draining, kind: .drain, fixture: "restart", shows: "A service started again after it was told to stop: it kept refusing work and stopped again."),
+        .init(family: .stale, kind: .readiness, fixture: "stale", shows: "No fresh observation for 35 seconds: Contact stale, with the last-known work kept on screen."),
+        .init(family: .offline, kind: .readiness, fixture: "unavailable", shows: "No observation for over a minute: Contact unavailable, with the last-known work still kept."),
+        .init(family: .offline, kind: .menu, fixture: "unknown", shows: "The fixture menu when its observation cannot be trusted: Unknown, never Idle."),
+        .init(family: .offline, kind: .recovery, fixture: "disconnect", shows: "The Studio's authorisation ran out mid-run: the attempt is fenced, its receipt withheld and cleanup confirmed."),
+        .init(family: .offline, kind: .receipt, fixture: "interrupted", shows: "The receipt could not be sent: the upload was interrupted and the evidence is kept on this Mac."),
+        .init(family: .setupFailure, kind: .service, fixture: "not-installed", shows: "The real menu on a Mac with no service: Service not installed, Unpaired, readiness unknown and an Install service button."),
+        .init(family: .setupFailure, kind: .service, fixture: "unavailable", shows: "The real menu when the app cannot find its own service configuration."),
+        .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: new work blocked, Environment mismatch."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: new work blocked, with the reason."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "lease-unknown", shows: "The simulator lease cannot be read: new work blocked and occupancy unknown."),
+        .init(family: .setupFailure, kind: .execution, fixture: "refused", shows: "An order for simulator UI tests is refused, because they are not enabled."),
+        .init(family: .failedAttempt, kind: .execution, fixture: "failed", shows: "A unit partition finished with one failing test, named in full."),
+        .init(family: .failedAttempt, kind: .receipt, fixture: "failed", shows: "The same failure with its evidence receipt: the failed test, the raw result and the logs."),
+        .init(family: .failedAttempt, kind: .execution, fixture: "inconclusive", shows: "A run that produced no tests: Unable to verify, with the checks not met."),
+        .init(family: .failedAttempt, kind: .receipt, fixture: "zero-tests", shows: "A run with no tests and its receipt: Unable to verify."),
+        .init(family: .failedAttempt, kind: .execution, fixture: "held", shows: "Tests ran but the simulator's shutdown was not confirmed: Unable to verify, the reservation still held."),
+        .init(family: .failedAttempt, kind: .drain, fixture: "stop-current", shows: "Stop current work: the attempt is fenced as stopped on this Mac and inconclusive, its receipt withheld, and the Worker goes on taking work."),
+        .init(family: .failedAttempt, kind: .recovery, fixture: "late-success", shows: "The Studio replaced the attempt before it finished: the late result is fenced and cannot count."),
+        .init(family: .failedAttempt, kind: .recovery, fixture: "restart", shows: "The service restarted after a failing run: the kept receipt is sent again and a repeat order is refused."),
+        .init(family: .failedAttempt, kind: .recovery, fixture: "restart-running", shows: "The service restarted while tests were running: capacity is quarantined and a new order refused."),
+        .init(family: .failedAttempt, kind: .recovery, fixture: "quarantined", shows: "A test process would not stop: capacity quarantined, the reservation held and a new order refused."),
+        .init(family: .longTitles, kind: .menu, fixture: "long-title", shows: "A very long supplied title, shown in full on several lines."),
+        .init(family: .storagePermission, kind: .service, fixture: "approval-required", shows: "The real menu while macOS still needs the person to allow the background service."),
+        .init(family: .storagePermission, kind: .artifact, fixture: "corrupt", shows: "An artifact refused because its content does not match what was declared; nothing is cached."),
+        .init(family: .storagePermission, kind: .artifact, fixture: "escape", shows: "An artifact refused because a link points outside the package; the refused path is named."),
+        .init(family: .storagePermission, kind: .artifact, fixture: "toolchain", shows: "An artifact refused because it was built with a different Xcode."),
+        .init(family: .pairing, kind: .pairing, fixture: "identity", shows: "This Mac's identity has just been made: its key fingerprint, and the Studio address fields."),
+        .init(family: .pairing, kind: .pairing, fixture: "unpaired", shows: "Unpaired with an identity: Request pairing stays off until a Studio address is typed."),
+        .init(family: .pairing, kind: .pairing, fixture: "pending", shows: "A controller has asked to pair: the code to compare on both Macs, the controller's key fingerprint, and approve or cancel."),
+        .init(family: .pairing, kind: .pairing, fixture: "approved", shows: "Paired with a controller, with the Unpair button."),
+        .init(family: .finished, kind: .artifact, fixture: "admitted", shows: "An artifact received, checked and admitted into the owned cache."),
+        .init(family: .finished, kind: .execution, fixture: "passed", shows: "A unit partition finished and its tests passed; cleanup confirmed and the simulator released."),
+        .init(family: .finished, kind: .receipt, fixture: "delivered", shows: "A passing attempt whose receipt the stand-in Studio holds; gate, landing and acceptance are still the Studio's to say."),
+        .init(family: .finished, kind: .receipt, fixture: "repeated", shows: "The same receipt sent twice is held once."),
+        .init(family: .finished, kind: .drain, fixture: "pause", shows: "The end of a pause: paused, resumed, then stopped after current work, with the passing attempt and its receipt kept."),
+    ]
+
+    /// One line for each picture, tab-separated, for the shell exporter: file stem, family, family title, kind,
+    /// launcher argument, fixture, scratch argument or "-", the label drawn on it, and what it shows.
+    static func plan() -> String {
+        states.map { state in
+            [state.stem, state.family.rawValue, state.family.title, state.kind.rawValue, state.kind.option, state.fixture,
+             state.kind.scratchOption ?? "-", state.kind.labelKey, state.shows].joined(separator: "\t") + "\n"
+        }.joined()
+    }
+}
+
+/// The system's answer about the background service, fixed for one preview. It registers and removes nothing.
+@MainActor struct PreviewServiceRegistration: ServiceRegistering {
+    let status: ServiceRegistration
+    func register() throws { throw XPCServiceTransport.Failure.unavailable }
+    func unregister() async throws { throw XPCServiceTransport.Failure.unavailable }
+}
+/// A stand-in for the service's answers over the local connection: one idle session, the fixture's approved
+/// pairing and the fixture's eligible readiness. It never stops anything and has no connection to close.
+final class PreviewServiceTransport: ServiceTransport {
+    static let session = ServiceSessionSnapshot(sessionID: UUID(uuidString: "00000000-0000-0000-0000-0000005E5510")!, processID: 0, activeWorkID: nil, stopping: false)
+    let pairing: PairingSnapshot
+    init(pairing: PairingSnapshot) { self.pairing = pairing }
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication { ReadinessFixture.publication("capabilities") }
+    func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
+        guard action == "snapshot" else { throw XPCServiceTransport.Failure.unavailable }
+        return pairing
+    }
+    func snapshot() async throws -> ServiceSessionSnapshot { Self.session }
+    func stopIfIdle() async throws -> Bool { false }
+    func close() {}
+}
+
+/// The menu a person really opens, in the states its service can be in. The menu and its connection are the
+/// product's own; only the system's registration and the service's answers are stand-ins.
+enum ServiceMenuFixture {
+    static let names = ["not-installed", "approval-required", "unavailable", "connected"]
+    struct Record: Codable {
+        let fixture: String
+        var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
+        var executionEnabled = false
+        var serviceRegistered = false
+        let registration: ServiceRegistration
+        let status: String
+        let session: ServiceSessionSnapshot?
+        let pairing: PairingSnapshot
+        let readiness: NativeReadinessContact?
+    }
+    static func registration(_ name: String) -> ServiceRegistration? {
+        switch name {
+        case "not-installed": .missing
+        case "approval-required": .approvalRequired
+        case "unavailable": .unavailable
+        case "connected": .enabled
+        default: nil
+        }
+    }
+    /// The menu's own connection after it has asked once, exactly as the menu asks when it is opened.
+    @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
+        guard let registration = registration(name) else { throw WorkerOptions.Invalid.arguments }
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration),
+                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot))
+        await connection.refresh()
+        return connection
+    }
+    @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
+        Record(fixture: name, registration: connection.registration, status: connection.label, session: connection.session,
+               pairing: connection.pairing, readiness: connection.readiness)
+    }
+}
+@MainActor enum NativeServiceMenuCapture {
+    static func png(connection: ServiceConnection, language: String, dark: Bool) throws -> Data {
+        let view = VStack(alignment: .leading, spacing: 0) {
+            Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 20).padding(.top, 20)
+            WorkerServiceMenu(connection: connection, language: language)
+        }.frame(width: 440, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.locale, Locale(identifier: language))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        return try NativePairingCapture.render(view)
+    }
+}
+
+/// The Worker's own controls at one moment of a recorded pause or drain, taken from inside the same replay the
+/// drain fixtures run. The finished replays only show how each one ended, which is never paused and rarely
+/// draining, so these are the pictures of those two states.
+enum ControlsFixture {
+    static let names = ["working", "paused", "draining"]
+    struct Moment: Codable, Equatable, Sendable {
+        let fixture: String
+        var label = "one moment of a recorded pause or drain with a stand-in lease, processes, service and Studio: nothing was stopped, run or sent"
+        var executionEnabled = false
+        var xcodeInvoked = false
+        var processSignalled = false
+        var serviceStopped = false
+        /// The drain replay this moment is taken from, and the step it follows.
+        let replay: String
+        let step: String
+        let status: DrainStatus
+        /// The answer to a simulator request made in that step, and the reasons given with it.
+        let answer: AdmissionState?
+        let diagnostics: [String]
+    }
+    static func source(_ name: String) -> (replay: String, step: String)? {
+        switch name {
+        case "working": ("pause", "tests running")
+        case "paused": ("pause", "another request arrives")
+        case "draining": ("drain", "another request arrives")
+        default: nil
+        }
+    }
+    static func run(_ name: String, scratch: URL) throws -> Moment {
+        guard let source = source(name) else { throw UnitExecutionFixture.Invalid.name }
+        let seen = Seen()
+        let replay = try DrainFixture.run(source.replay, scratch: scratch) { step, status in seen.note(step, status) }
+        guard let status = seen.first(source.step), let step = replay.steps.first(where: { $0.name == source.step })
+        else { throw UnitExecutionFixture.Invalid.setup }
+        return Moment(fixture: name, replay: source.replay, step: source.step, status: status, answer: step.answer, diagnostics: step.diagnostics)
+    }
+    /// How pause and drain stood after each step, noted from inside the recorded run.
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [(step: String, status: DrainStatus)] = []
+        func note(_ step: String, _ status: DrainStatus) { lock.lock(); kept.append((step, status)); lock.unlock() }
+        func first(_ step: String) -> DrainStatus? { lock.lock(); defer { lock.unlock() }; return kept.first { $0.step == step }?.status }
+    }
+}
+@MainActor enum NativeControlsCapture {
+    static func png(moment: ControlsFixture.Moment, language: String, dark: Bool) throws -> Data {
+        let view = VStack(alignment: .leading, spacing: 14) {
+            Text(WorkerStrings.text("Fixture — recorded pause and drain, no service or process stopped", language)).font(.headline)
+                .accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
+            WorkerControlsView(status: moment.status, language: language)
+            Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
+        }.padding(20).frame(width: 440, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.locale, Locale(identifier: language))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        return try NativePairingCapture.render(view)
+    }
+}

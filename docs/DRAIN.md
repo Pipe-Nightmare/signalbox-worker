@@ -155,4 +155,4 @@ and no process, runs no test and contacts no Studio, and says so in what it expo
 | `stop-held` | The test process will not leave: nothing released, and a stop asked afterwards does not happen. |
 | `restart` | The service is started again after its stop: still stopping, still refusing, and it stops again. |
 
-`tools/export-worker-snapshots.sh` exports all five in both appearances.
+`tools/export-worker-snapshots.sh` exports all five in both appearances. Each shows how its replay ended, so the pictures of a Worker that is paused, or draining with work still running, come from `--controls-fixture working|paused|draining`, which takes the controls at one step inside the same replays.

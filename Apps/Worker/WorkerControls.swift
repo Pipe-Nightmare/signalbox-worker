@@ -72,7 +72,7 @@ struct WorkerControlsView: View {
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(text("Worker controls")).font(.headline)
+            Text(text("Worker controls")).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(Array(Self.lines(status, language: language).enumerated()), id: \.offset) { _, line in
                 Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -86,7 +86,7 @@ struct WorkerControlsView: View {
                 }
             }
             if !status.events.isEmpty {
-                Text(text("Requests from this Mac")).font(.subheadline.weight(.semibold))
+                Text(text("Requests from this Mac")).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(Array(Self.history(status, language: language).enumerated()), id: \.offset) { _, line in
                     Label(line.text, systemImage: line.symbol).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
@@ -98,13 +98,13 @@ struct WorkerControlsView: View {
 @MainActor enum NativeDrainCapture {
     static func png(replay: DrainFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — recorded pause and drain, no service or process stopped", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — recorded pause and drain, no service or process stopped", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             WorkerControlsView(status: replay.status, language: language)
             Divider()
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.uploads.last)
             ForEach(Array(replay.reservations.enumerated()), id: \.offset) { _, state in
-                Label(WorkerStrings.text(state.label, language), systemImage: "lock").font(.callout)
+                Label(WorkerStrings.text(state.label, language), systemImage: AdmissionView.symbol(state)).font(.callout)
             }
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)

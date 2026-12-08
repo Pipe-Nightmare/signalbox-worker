@@ -57,7 +57,7 @@ enum DrainFixture {
     }
 
     /// Runs one named scenario beneath the caller's existing scratch directory and removes what it made.
-    static func run(_ name: String, scratch: URL) throws -> Replay {
+    static func run(_ name: String, scratch: URL, observe: (@Sendable (String, DrainStatus) -> Void)? = nil) throws -> Replay {
         typealias Fixture = UnitExecutionFixture
         guard names.contains(name) else { throw Fixture.Invalid.name }
         guard scratch.path.hasPrefix("/"), let resolved = ArtifactTree.canonical(scratch.path), ArtifactTree.isOwnedDirectory(resolved)
@@ -69,7 +69,7 @@ enum DrainFixture {
         let package = try ArtifactPackageFixture.makePackage()
         let first = Fixture.binding(), second = Fixture.binding(2, run: 2), third = Fixture.binding(3, run: 3)
         let order = Fixture.order(package, first)
-        let steps = StepLog()
+        let steps = StepLog(observe: observe)
         var result: PartitionResult?, receipt: EvidenceReceipt?, uploads: [UploadReport] = []
         var stopRequests = 0, serviceStops = 0, simulators: [String] = []
         // The first service lifetime. It is gone, with everything it held in memory, before a second begins.
@@ -176,12 +176,16 @@ enum DrainFixture {
     private final class StepLog: @unchecked Sendable {
         private let lock = NSLock()
         private var kept: [Replay.Step] = []
+        /// Told the name of each step and how pause and drain stood straight after it.
+        private let observe: (@Sendable (String, DrainStatus) -> Void)?
+        init(observe: (@Sendable (String, DrainStatus) -> Void)?) { self.observe = observe }
         var steps: [Replay.Step] { lock.lock(); defer { lock.unlock() }; return kept }
         func add(_ name: String, _ bench: UnitExecutionFixture.Bench, _ answer: AdmissionResponse? = nil) {
             let status = bench.drain.status
             let step = Replay.Step(name: name, answer: answer?.state, diagnostics: answer?.diagnostics ?? [], phase: status.phase, holds: status.holds,
                                    working: status.activeAttempt != nil)
             lock.lock(); kept.append(step); lock.unlock()
+            observe?(name, status)
         }
     }
 

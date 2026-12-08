@@ -27,23 +27,27 @@ struct PairingView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
             if let line = Self.nameLine(snapshot, language: language) {
-                Text(line).font(.callout.monospaced()).textSelection(.enabled).accessibilityLabel(line)
+                Text(line).font(.callout.monospaced()).textSelection(.enabled).spoken(line)
             }
             if let print = Self.fingerprintLines(snapshot, language: language) {
-                Text(print.label).font(.caption)
+                Text(print.label).font(.caption).accessibilityHidden(true)
                 Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
-                    .accessibilityLabel(print.label + ": " + print.value)
+                    .spoken(print.label + ": " + print.value)
             }
             if let candidate = snapshot.candidate {
                 Text(text("Compare this code on both Macs before approving")).font(.callout)
                 Text(candidate.code).font(.title2.monospaced()).textSelection(.enabled)
-                    .accessibilityLabel(text("Verification code") + ": " + candidate.code)
+                    .spoken(text("Verification code") + ": " + candidate.code)
+                Text(text("Controller")).font(.caption).accessibilityHidden(true)
                 Text(candidate.peer.fingerprint.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                    .spoken(text("Controller") + ": " + candidate.peer.fingerprint.sha256)
                 Text(text("Approval expires after two minutes")).font(.caption)
                 Button(text("Codes match — approve controller")) { approve(candidate.token) }
                 Button(text("Cancel pairing")) { revoke() }
             } else if let controller = snapshot.controller {
+                Text(text("Controller")).font(.caption).accessibilityHidden(true)
                 Text(snapshot.address ?? controller.machine.installationID.uuidString).font(.caption).textSelection(.enabled)
+                    .spoken(text("Controller") + ": " + (snapshot.address ?? controller.machine.installationID.uuidString))
                 Button(text("Unpair controller")) { revoke() }
             } else if Self.offersIdentityAction(snapshot) {
                 Text(text("A local TLS identity is required before pairing")).font(.callout)
@@ -63,7 +67,7 @@ struct PairingView: View {
 @MainActor enum NativePairingCapture {
     static func png(snapshot: PairingSnapshot, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — no real peer approval", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — no real peer approval", language)).font(.headline).accessibilityAddTraits(.isHeader)
             PairingView(snapshot: snapshot, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
@@ -72,6 +76,9 @@ struct PairingView: View {
             .environment(\.colorScheme, dark ? .dark : .light)
         return try render(view)
     }
+    /// A review seam. When set, it is handed the very view about to be drawn, laid out, so a check can read
+    /// what a person and VoiceOver are given instead of a model of it. Nothing in the app sets it.
+    static var inspector: ((NSView) -> Void)?
     static func render<V: View>(_ view: V) throws -> Data {
         // TextField is backed by AppKit and cannot be flattened by ImageRenderer.
         // Host offscreen without ordering a window or driving the user's pointer.
@@ -82,6 +89,7 @@ struct PairingView: View {
         window.isReleasedWhenClosed = false; window.contentView = hosting
         defer { window.contentView = nil; window.close() }
         hosting.frame = frame; hosting.layoutSubtreeIfNeeded()
+        inspector?(hosting)
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 880, pixelsHigh: Int(height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw PairingFailure.unavailable }
         bitmap.size = frame.size

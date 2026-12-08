@@ -23,11 +23,11 @@ struct ArtifactView: View {
             Text(text(key)).font(.caption).foregroundStyle(.secondary)
             Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        }.accessibilityElement(children: .combine)
+        }.spoken(text(key) + ": " + value)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(text("Artifact transfer")).font(.headline)
+            Text(text("Artifact transfer")).font(.headline).accessibilityAddTraits(.isHeader)
             Label(text(status.stage.label), systemImage: symbol).font(.body.weight(.medium))
             if status.stage != .idle {
                 Label(text("Files received") + ": " + String(status.receivedMembers) + " / " + String(status.members), systemImage: "doc.on.doc")
@@ -53,7 +53,7 @@ struct ArtifactView: View {
 @MainActor enum NativeArtifactCapture {
     static func png(replay: ArtifactPackageFixture.Replay, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
-            Text(WorkerStrings.text("Fixture — synthetic package", language)).font(.headline)
+            Text(WorkerStrings.text("Fixture — synthetic package", language)).font(.headline).accessibilityAddTraits(.isHeader)
             ArtifactView(status: replay.status, cache: replay.cache, language: language)
             Label(WorkerStrings.text("Symbolic links", language) + ": " + String(replay.symbolicLinks), systemImage: "link")
             Label(WorkerStrings.text("Executable files", language) + ": " + String(replay.executableFiles), systemImage: "terminal")

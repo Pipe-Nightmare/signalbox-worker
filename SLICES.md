@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-10 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission, unit partition execution against recorded invocations, receipts, fencing with a recovery journal, and pause, drain and stop against stand-in service lifetimes; S-11, S-12 and S-13 of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-10 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission, unit partition execution against recorded invocations, receipts, fencing with a recovery journal, and pause, drain and stop against stand-in service lifetimes; S-12 adds one labelled capture set of every native state for Greg's first look, which he has not yet taken; S-11 and S-13 of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices. Both landed on 2026-12-08. S-15: the hello names this Mac, and `signalbox-control:S-20` builds against the endpoint contract in docs/INSTALLATION.md. S-14: the menu action **Create this Mac's identity** makes this Mac's own key and certificate and the menu then shows the key's fingerprint; no real Mac has made one yet. ISSUES.md B-04 should also be fixed before a person sits at a real Mac to pair.
 
@@ -77,7 +77,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-09~~ | ~~Lost authorization fences the owned attempt~~ | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | 2026-12-08 | W1 |
 | ~~S-10~~ | ~~Pause drains without losing active work~~ | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | 2026-12-08 | W1 |
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
-| S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
+| ~~S-12~~ | ~~Native states earn a consolidated first look~~ | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | 2026-12-08 | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
 | ~~S-14~~ | ~~This Mac makes its own link identity~~ | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | 2026-12-08 | W1 |
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
@@ -101,26 +101,6 @@ Dependencies: S-10, signalbox-core:S-04; accepted real unit from S-07 and paired
 **Demonstrate** After the named real acceptance records exist, run one declared Target/Class simulator UI partition behind the Worker gate and retain raw results/claim order. Native pointer-driving tests cannot be run unattended by this slice.
 
 **Out of scope** No physical-device remote execution, custom-verifier blanket opt-in or replacement of Studio landing gates.
-
-### S-12 — Native states earn a consolidated first look
-
-**Feature** F-07 — Reviewed native interface and real-host rollout, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Apps/Worker/` native layout/accessibility refinements, `Resources/Localizable.xcstrings`, `Tests/WorkerAppTests/InterfaceStateTests.swift`, snapshot fixtures, `docs/REVIEW.md`.
-
-**Context** Follow [review](SPEC.md#review-and-acceptance). Use S-01 headless native exporter with actual SwiftUI renders, not model assertions or browser mockups. Export idle/busy/paused/draining/stale/offline/setup failure/failed attempt/long titles, both appearances and documented menu/settings sizes. Fixtures stay labelled. Agent inspection and test results do not grant Greg’s first-look approval.
-Dependencies: S-10, signalbox-core:S-07. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- all state fixtures retain work title, stage, occupancy, contact/setup state and failure evidence;
-- keyboard/focus/accessibility labels, text sizing, contrast and reduced-motion settings retain useful hierarchy;
-- en/es/de/fr/ja long strings and plural counts fit exported layouts; Japanese uses no invented plural rule;
-- state updates preserve selection and never replace unknown/stale data with healthy idle;
-- actual composition is exported, inspected and refined; visual approval remains pending until Greg’s explicit response.
-
-**Demonstrate** Run the native exporter, inspect/refine one consolidated evidence set and present its review index. Record Greg’s response separately; keep required revisions and approval status honest without requiring a physical Studio display.
-
-**Out of scope** No fabricated human approval, UI test pointer capture, performance timing or release/upload.
 
 ### S-13 — Signed hosts drain and recover safely
 

@@ -17,6 +17,7 @@ A quiet menu bar app for Signalbox’s remote test workers.
 | [Receipts and evidence](EVIDENCE.md) | What a finished attempt sends the Studio, and what is kept when sending fails. |
 | [Fencing and recovery](RECOVERY.md) | What ends an attempt's authority, and what is settled before new work. |
 | [Pause, drain and stop](DRAIN.md) | What someone at this Mac can ask of the Worker's own work. |
+| [First-look review](REVIEW.md) | The labelled pictures of every native state, and where Greg's answer goes. |
 | [Acceptance](ACCEPTANCE.md) | Real-host checks still owed. |
 | [Integration map](INTEGRATION.md) | Component ownership and dependencies. |
 | [Contributing](CONTRIBUTING.md) | Reports, focused changes and verification evidence. |

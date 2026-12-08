@@ -22,6 +22,10 @@ struct WorkerOptions: Equatable {
     var recoveryScratch: String?
     var drainFixture: String?
     var drainScratch: String?
+    var controlsFixture: String?
+    var controlsScratch: String?
+    var serviceFixture: String?
+    var reviewPlan = false
     var capture: String?
     var stateOutput: String?
     static func parse(_ arguments: [String]) throws -> Self {
@@ -44,8 +48,12 @@ struct WorkerOptions: Equatable {
             case "--recovery-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.recoveryScratch = value
             case "--drain-fixture": guard DrainFixture.names.contains(value) else { throw Invalid.arguments }; result.drainFixture = value
             case "--drain-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.drainScratch = value
+            case "--controls-fixture": guard ControlsFixture.names.contains(value) else { throw Invalid.arguments }; result.controlsFixture = value
+            case "--controls-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.controlsScratch = value
+            case "--service-fixture": guard ServiceMenuFixture.names.contains(value) else { throw Invalid.arguments }; result.serviceFixture = value
+            case "--review-plan": guard value == "tsv" else { throw Invalid.arguments }; result.reviewPlan = true
             case "--pairing-fixture": guard PairingFixture.modes.contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
-            case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
+            case "--fixture": guard ReviewKind.menu.names.contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
             case "--appearance": guard ["light", "dark"].contains(value) else { throw Invalid.arguments }; result.dark = value == "dark"
             case "--capture": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.capture = value
@@ -61,6 +69,8 @@ struct WorkerOptions: Equatable {
         guard (result.receiptFixture == nil) == (result.receiptScratch == nil) else { throw Invalid.arguments }
         guard (result.recoveryFixture == nil) == (result.recoveryScratch == nil) else { throw Invalid.arguments }
         guard (result.drainFixture == nil) == (result.drainScratch == nil) else { throw Invalid.arguments }
+        guard (result.controlsFixture == nil) == (result.controlsScratch == nil) else { throw Invalid.arguments }
+        guard !result.reviewPlan || result.capture == nil else { throw Invalid.arguments }
         return result
     }
     func state() -> WorkerState {
@@ -84,6 +94,17 @@ struct WorkerOptions: Equatable {
     /// thread, so it observes in place; anything else passes an observation it made off it.
     @MainActor func export(local observed: NativeReadinessContact? = nil) throws {
         guard let capture else { return }
+        // The menu's own connection has to settle first; only `exportAll` can wait for it.
+        guard serviceFixture == nil else { throw Invalid.arguments }
+        if let name = controlsFixture, let controlsScratch {
+            let moment = try ControlsFixture.run(name, scratch: URL(fileURLWithPath: controlsScratch))
+            try NativeControlsCapture.png(moment: moment, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(moment).write(to: URL(fileURLWithPath: stateOutput))
+            }
+            return
+        }
         if readinessLocal {
             let contact = observed ?? localContact()
             try NativeReadinessCapture.png(contact: contact, language: language, dark: dark, fixture: false).write(to: URL(fileURLWithPath: capture))
@@ -165,6 +186,16 @@ struct WorkerOptions: Equatable {
             try encoder.encode(state().record(language: language)).write(to: URL(fileURLWithPath: stateOutput))
         }
     }
+    /// Every export, including the one that waits for the real menu's connection to read its stand-ins.
+    @MainActor func exportAll() async throws {
+        guard let capture, let name = serviceFixture else { try export(); return }
+        let connection = try await ServiceMenuFixture.connection(name)
+        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+        if let stateOutput {
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(ServiceMenuFixture.record(name, connection)).write(to: URL(fileURLWithPath: stateOutput))
+        }
+    }
 }
 @main struct SignalboxWorkerApp: App {
     private let options: WorkerOptions
@@ -172,7 +203,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--controls-fixture") || args.contains("--service-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()
@@ -200,7 +231,16 @@ struct WorkerOptions: Equatable {
         }
         do { options = try WorkerOptions.parse(args) }
         catch { fputs("Invalid fixture arguments\n", stderr); exit(2) }
+        if options.reviewPlan { print(InterfaceReview.plan(), terminator: ""); exit(0) }
         if options.capture != nil {
+            if options.serviceFixture != nil {
+                let chosen = options
+                Task { @MainActor in
+                    do { try await chosen.exportAll(); exit(0) }
+                    catch { fputs("Native export failed: \(error)\n", stderr); exit(1) }
+                }
+                return
+            }
             do { try options.export(); exit(0) }
             catch { fputs("Native export failed: \(error)\n", stderr); exit(1) }
         }

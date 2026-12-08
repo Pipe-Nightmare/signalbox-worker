@@ -14,7 +14,9 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
         "S-01",
         "S-02"
       ],
-      "remaining": [],
+      "remaining": [
+        "Give the menu bar icon its ready, busy, paused and unavailable forms and build the Settings window the specification describes (pairing, eligibility, owned storage and evidence locations, service status, diagnostics). Neither exists and no slice holds them, so the first-look set has no icon or settings pictures."
+      ],
       "acceptance": {
         "state": "pending",
         "evidence": "Signed install on the MacBook; close/quit/reopen, duplicate UI, revoked permission and logout/restart behaviour observed; Greg approves native visual evidence."

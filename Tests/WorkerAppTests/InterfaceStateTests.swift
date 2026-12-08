@@ -1,0 +1,437 @@
+import Foundation
+import AppKit
+import SwiftUI
+import SignalboxCore
+import Testing
+@testable import SignalboxWorker
+
+/// An owned scratch area for the replays and for the files the launcher's export writes.
+private final class Scratch {
+    let root: String
+    init() throws {
+        // Storage roots must be canonical and BuildDrive is a link, so resolve it first.
+        let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath().path
+        root = base + "/signalbox-interface-tests-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    deinit { ArtifactTree.remove(root) }
+}
+
+/// One thing VoiceOver is given in a drawn view: a heading, a line of text, a button, a field or a switch.
+private struct Element: Equatable, CustomStringConvertible {
+    let role: String
+    let label: String
+    let value: String
+    let help: String
+    let enabled: Bool
+    let frame: NSRect
+    /// What it says: a heading or a control by its label, a line of text by its value.
+    var text: String { label.isEmpty ? value : label }
+    var description: String { role + " “" + text + "”" + (enabled ? "" : " (off)") }
+}
+
+/// Reads the drawn view itself, through the same accessibility calls an assistive client makes. This is the
+/// real composition after layout, with hidden decoration left out, and not a model of it.
+@MainActor private enum Reader {
+    /// SwiftUI builds what it tells assistive clients only once one has asked for it.
+    static func switchOn() {
+        // The attribute an assistive client sets has no typed setter, so it is set by name.
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    }
+    private static func string(_ object: NSObject, _ key: String) -> String {
+        guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return "" }
+        return (value as? String) ?? "\(value)"
+    }
+    static func elements(_ root: Any) -> [Element] {
+        guard let object = root as? NSObject else { return [] }
+        var found: [Element] = []
+        let role = string(object, "accessibilityRole")
+        if !role.isEmpty, role != "AXGroup" {
+            let enabled = object.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? (object.value(forKey: "isAccessibilityEnabled") as? Bool) ?? true : true
+            let frame = object.responds(to: NSSelectorFromString("accessibilityFrame")) ? (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero : .zero
+            found.append(Element(role: role, label: string(object, "accessibilityLabel"), value: string(object, "accessibilityValue"),
+                                 help: string(object, "accessibilityHelp"), enabled: enabled, frame: frame))
+        }
+        let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
+        for child in children { found += elements(child) }
+        return found
+    }
+}
+
+/// One export as the launcher made it: the picture, the state record, and what the drawn view said.
+private struct Drawn {
+    let elements: [Element]
+    let size: NSSize
+    let image: NSBitmapImageRep
+    let png: Data
+    let record: Data
+    var texts: [String] { elements.map(\.text) }
+    func has(_ text: String) -> Bool { texts.contains(text) }
+    func mentions(_ part: String) -> Bool { texts.contains { $0.contains(part) } }
+    func all(_ role: String) -> [Element] { elements.filter { $0.role == role } }
+    var headings: [String] { all("AXHeading").map(\.text) }
+    var buttons: Set<String> { Set(all("AXButton").map(\.label)) }
+    func button(_ label: String) -> Element? { all("AXButton").first { $0.label == label } }
+    /// Nothing drawn reaches past the panel's edge.
+    var fits: Bool {
+        elements.allSatisfy { $0.frame.minX >= -0.5 && $0.frame.maxX <= size.width + 0.5 && $0.frame.minY >= -0.5 && $0.frame.maxY <= size.height + 0.5 }
+    }
+}
+
+@MainActor private func state(_ stem: String) throws -> ReviewState { try #require(InterfaceReview.states.first { $0.stem == stem }, "no state named \(stem)") }
+
+/// Draws one state through the launcher's own arguments and export, and reads the view it drew.
+@MainActor private func draw(_ state: ReviewState, language: String = "en", dark: Bool = false, in scratch: Scratch, also: ((NSView) -> Void)? = nil) async throws -> Drawn {
+    Reader.switchOn()
+    let stem = scratch.root + "/drawn-" + UUID().uuidString
+    var elements: [Element] = [], size = NSSize.zero
+    NativePairingCapture.inspector = { view in elements = Reader.elements(view); size = view.frame.size; also?(view) }
+    defer { NativePairingCapture.inspector = nil; for kind in [".png", ".json"] { try? FileManager.default.removeItem(atPath: stem + kind) } }
+    try await WorkerOptions.parse(state.arguments(scratch: scratch.root) + ["--language", language, "--appearance", dark ? "dark" : "light",
+                                                                           "--capture", stem + ".png", "--state", stem + ".json"]).exportAll()
+    let png = try Data(contentsOf: URL(fileURLWithPath: stem + ".png"))
+    return Drawn(elements: elements, size: size, image: try #require(NSBitmapImageRep(data: png)), png: png,
+                 record: try Data(contentsOf: URL(fileURLWithPath: stem + ".json")))
+}
+
+/// The section headings each kind of panel always carries, under the words that say it is a fixture.
+private func sections(_ kind: ReviewKind) -> [String] {
+    switch kind {
+    case .menu: ["Signalbox Worker"]
+    case .service: ["Signalbox Worker", "Readiness"]
+    case .pairing: []
+    case .readiness: ["Readiness"]
+    case .admission: ["Simulator admission"]
+    case .artifact: ["Artifact transfer"]
+    case .execution: ["Unit partition attempt"]
+    case .receipt: ["Unit partition attempt", "Evidence receipt"]
+    case .recovery: ["Unit partition attempt", "Recovery"]
+    case .controls: ["Worker controls"]
+    case .drain: ["Worker controls", "Unit partition attempt"]
+    }
+}
+
+private final class SnapshotBox: ObservableObject {
+    @Published var snapshot: PairingSnapshot
+    init(_ snapshot: PairingSnapshot) { self.snapshot = snapshot }
+}
+private struct PairingHost: View {
+    @ObservedObject var box: SnapshotBox
+    var body: some View { PairingView(snapshot: box.snapshot, language: "en").padding(20).frame(width: 440, alignment: .leading) }
+}
+@MainActor private func textFields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(textFields) }
+
+@Suite(.serialized) @MainActor struct InterfaceStateTests {
+    private let scratch: Scratch
+    init() throws { scratch = try Scratch() }
+
+    @Test func theReviewSetNamesEveryFixtureOnceAndClaimsNoApproval() throws {
+        for kind in ReviewKind.allCases {
+            let shown = InterfaceReview.states.filter { $0.kind == kind }.map(\.fixture)
+            #expect(shown.sorted() == kind.names.sorted(), "\(kind) shows \(shown), holds \(kind.names)")
+        }
+        #expect(Set(InterfaceReview.states.map(\.stem)).count == InterfaceReview.states.count)
+        // Each family is read together, in the order the families are declared, and none is empty.
+        let order = InterfaceReview.states.map { ReviewFamily.allCases.firstIndex(of: $0.family) ?? -1 }
+        #expect(order == order.sorted() && Set(order) == Set(ReviewFamily.allCases.indices))
+        // The states the specification asks for by name.
+        for named in ["idle", "busy", "paused", "draining", "stale", "offline", "setup-failure", "failed-attempt", "long-titles", "storage-permission"] {
+            #expect(ReviewFamily(rawValue: named) != nil, "\(named)")
+        }
+        #expect(InterfaceReview.acceptance == "pending")
+        let lines = InterfaceReview.plan().split(separator: "\n", omittingEmptySubsequences: false).dropLast()
+        #expect(lines.count == InterfaceReview.states.count && InterfaceReview.plan().hasSuffix("\n"))
+        for (line, state) in zip(lines, InterfaceReview.states) {
+            #expect(line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                    == [state.stem, state.family.rawValue, state.family.title, state.kind.rawValue, state.kind.option, state.fixture,
+                        state.kind.scratchOption ?? "-", state.kind.labelKey, state.shows])
+            // The index is written as a table and as a page, so a sentence must be plain in both.
+            #expect(!state.shows.isEmpty && state.shows.allSatisfy { !"\t\n<>&|\"".contains($0) }, "\(state.stem)")
+            #expect(try WorkerOptions.parse(state.arguments(scratch: scratch.root) + ["--capture", "/dev/null"]).capture == "/dev/null")
+            #expect((state.kind.scratchOption == nil) == (state.arguments(scratch: scratch.root).count == 2))
+        }
+    }
+
+    @Test func theLauncherRefusesWhatItCannotDraw() async throws {
+        let refused = [["--controls-fixture", "stopped", "--controls-scratch", scratch.root], ["--controls-fixture", "paused"], ["--controls-scratch", scratch.root],
+                       ["--controls-fixture", "paused", "--controls-scratch", "relative"], ["--service-fixture", "installed"], ["--review-plan", "json"],
+                       ["--review-plan", "tsv", "--capture", "/dev/null"], ["--fixture", "busy"]]
+        for arguments in refused { #expect(throws: WorkerOptions.Invalid.self, "\(arguments)") { try WorkerOptions.parse(arguments) } }
+        #expect(try WorkerOptions.parse(["--review-plan", "tsv"]).reviewPlan)
+        #expect(try !WorkerOptions.parse(["--fixture", "idle"]).reviewPlan)
+        // The real menu has to ask its connection first, so only the waiting export draws it.
+        #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--service-fixture", "connected", "--capture", "/dev/null"]).export() }
+        try await WorkerOptions.parse(["--service-fixture", "connected"]).exportAll()
+        try await WorkerOptions.parse(["--service-fixture", "connected", "--capture", "/dev/null"]).exportAll()
+        try await WorkerOptions.parse(["--controls-fixture", "paused", "--controls-scratch", scratch.root, "--language", "de", "--appearance", "dark", "--capture", "/dev/null"]).exportAll()
+        #expect(throws: (any Error).self) { try ControlsFixture.run("stopped", scratch: URL(fileURLWithPath: scratch.root)) }
+        #expect(throws: (any Error).self) { try ControlsFixture.run("paused", scratch: URL(fileURLWithPath: scratch.root + "/missing")) }
+        await #expect(throws: WorkerOptions.Invalid.self) { _ = try await ServiceMenuFixture.connection("installed") }
+        #expect(ControlsFixture.source("stopped") == nil && ServiceMenuFixture.registration("installed") == nil)
+    }
+
+    @Test func pausedAndDrainingAreTakenFromInsideTheRecordedRun() throws {
+        let url = URL(fileURLWithPath: scratch.root)
+        let working = try ControlsFixture.run("working", scratch: url), paused = try ControlsFixture.run("paused", scratch: url)
+        let draining = try ControlsFixture.run("draining", scratch: url)
+        #expect(working.status.phase == .accepting && working.status.activeAttempt != nil && working.answer == nil)
+        #expect(Set(WorkerControlsView.offered(working.status)) == [.pause, .stopAfterCurrentWork, .stopCurrentWork])
+        #expect(paused.status.phase == .paused && paused.status.activeAttempt != nil && paused.status.recorded && paused.answer == .blocked)
+        #expect(Set(WorkerControlsView.offered(paused.status)) == [.resume, .stopAfterCurrentWork, .stopCurrentWork])
+        #expect(draining.status.phase == .draining && draining.status.activeAttempt != nil && draining.answer == .blocked)
+        #expect(draining.status.holds.contains(.attemptRunning))
+        #expect(Set(WorkerControlsView.offered(draining.status)) == [.resume, .stopCurrentWork])
+        for moment in [working, paused, draining] {
+            #expect(!moment.executionEnabled && !moment.xcodeInvoked && !moment.processSignalled && !moment.serviceStopped)
+            #expect(try JSONDecoder().decode(ControlsFixture.Moment.self, from: JSONEncoder().encode(moment)) == moment)
+            #expect(ControlsFixture.source(moment.fixture)?.step == moment.step)
+        }
+        // Each replay cleans up after itself, as the drain fixtures do.
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: scratch.root)) ?? []).isEmpty)
+        // The finished replays never end paused or draining with work in hand; that is why the moments exist.
+        let ended = try DrainFixture.run("pause", scratch: url)
+        #expect(ended.status.phase == .stopped && ended.status.activeAttempt == nil)
+        // Watching a replay changes nothing it reports.
+        #expect(try DrainFixture.run("drain", scratch: url) { _, _ in }.steps == DrainFixture.run("drain", scratch: url).steps)
+    }
+
+    @Test func theRealMenuIsShownInEachStateItsServiceCanBeIn() async throws {
+        let expected: [(String, ServiceRegistration, String)] = [("not-installed", .missing, "Service not installed"), ("approval-required", .approvalRequired, "Service approval required"),
+                                                                 ("unavailable", .unavailable, "Service configuration unavailable"), ("connected", .enabled, "Service connected")]
+        #expect(expected.map(\.0) == ServiceMenuFixture.names)
+        for (name, registration, status) in expected {
+            let connection = try await ServiceMenuFixture.connection(name)
+            let record = ServiceMenuFixture.record(name, connection)
+            #expect(record.fixture == name && record.registration == registration && record.status == status, "\(name)")
+            #expect(!record.executionEnabled && !record.serviceRegistered && record.readiness?.executionEnabled != true)
+            #expect((record.session != nil) == (name == "connected") && (record.readiness != nil) == (name == "connected"))
+            #expect(record.pairing.status == (name == "connected" ? "Paired controller" : "Unpaired"))
+            #expect(try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: JSONEncoder().encode(record)).status == status)
+        }
+        // The stand-ins refuse everything a real system or service could be asked to change.
+        let transport = PreviewServiceTransport(pairing: .init(status: "Unpaired"))
+        #expect(try await transport.stopIfIdle() == false)
+        await #expect(throws: (any Error).self) { _ = try await transport.pairing(action: "approve", payload: Data()) }
+        transport.close()
+        let registrar = PreviewServiceRegistration(status: .missing)
+        #expect(throws: (any Error).self) { try registrar.register() }
+        await #expect(throws: (any Error).self) { try await registrar.unregister() }
+        let missing = try await ServiceMenuFixture.connection("not-installed")
+        await missing.install()
+        #expect(missing.label == "Service registration failed" && missing.session == nil)
+        let connected = try await ServiceMenuFixture.connection("connected")
+        await connected.stop()
+        #expect(connected.label == "Active work prevents stopping" && connected.session != nil)
+    }
+
+    @Test func everyStateIsDrawnLabelledInBothAppearances() async throws {
+        for state in InterfaceReview.states {
+            let name = state.stem
+            let light = try await draw(state, in: scratch), dark = try await draw(state, dark: true, in: scratch)
+            #expect(light.image.pixelsWide == 880 && dark.image.pixelsWide == 880 && light.image.pixelsHigh > 300, "\(name)")
+            #expect(light.png != dark.png && light.size == NSSize(width: 440, height: CGFloat(light.image.pixelsHigh) / 2), "\(name)")
+            // The same things in the same order, whichever appearance. A replay makes fresh keys and hashes each
+            // time it runs, so the two are compared by what each line is and by every heading and control.
+            #expect(light.elements.map(\.role) == dark.elements.map(\.role) && light.headings == dark.headings && light.buttons == dark.buttons,
+                    "\(name): \(Set(light.texts).symmetricDifference(dark.texts))")
+            // Each line is said once. Selectable text used to be reported twice, the first copy switched off.
+            let twice = light.all("AXStaticText").filter { !$0.enabled }
+            #expect(twice.isEmpty, "\(name): \(twice)")
+            // It says it is a fixture, and that it runs nothing, in words a person can see.
+            #expect(light.has(state.kind.labelKey) && light.has("Execution disabled"), "\(name): \(light.texts)")
+            for section in sections(state.kind) { #expect(light.headings.contains(section), "\(name) has no heading \(section): \(light.headings)") }
+            #expect(!light.headings.isEmpty && light.fits, "\(name)")
+            for control in light.elements where ["AXButton", "AXTextField", "AXCheckBox"].contains(control.role) {
+                #expect(!control.label.isEmpty, "\(name): \(control)")
+            }
+            let record = try #require(try JSONSerialization.jsonObject(with: light.record) as? [String: Any], "\(name)")
+            #expect(record["executionEnabled"] as? Bool != true, "\(name)")
+        }
+    }
+
+    @Test func eachStateKeepsItsTitleStageOccupancyContactAndFailure() async throws {
+        func shown(_ stem: String) async throws -> Drawn { try await draw(state(stem), in: scratch) }
+        // Work title, stage, occupancy and contact.
+        let active = try await shown("active")
+        for text in ["Fixture work", "signalbox-worker", "A fixture job reaches the native menu", "Testing", "Contact unknown", "Occupancy unknown", "Unpaired"] {
+            #expect(active.has(text), "\(text): \(active.texts)")
+        }
+        let long = try await shown("long-title")
+        let title = try #require(((try JSONSerialization.jsonObject(with: long.record) as? [String: Any])?["accessibleTitles"] as? [String])?.first)
+        #expect(title.count > 150 && long.has(title) && long.size.height > active.size.height)
+        let idle = try await shown("idle"), unknown = try await shown("unknown")
+        #expect(idle.has("Idle") && idle.has("No fixture jobs"))
+        #expect(unknown.has("Unknown") && unknown.has("Observation unknown") && !unknown.has("Idle") && !unknown.has("No fixture jobs"), "\(unknown.texts)")
+        let competing = try await shown("admission-competing")
+        for text in ["Simulators reserved: 1", "Unit partition 1 of 2 — supplied title", "Reservation released", "Local simulator job", "Simulator reserved"] {
+            #expect(competing.has(text), "\(text): \(competing.texts)")
+        }
+
+        // Paused and draining, with the work still in hand and only the controls that can do something.
+        let working = try await shown("controls-working"), paused = try await shown("controls-paused"), draining = try await shown("controls-draining")
+        #expect(working.has("Taking new work") && working.buttons == ["Pause new work", "Stop service after current work", "Stop current work"], "\(working.elements)")
+        #expect(paused.has("New work paused") && paused.has("Recorded — a restart keeps it") && paused.has("Paused from this Mac"), "\(paused.texts)")
+        #expect(paused.buttons == ["Resume", "Stop service after current work", "Stop current work"], "\(paused.buttons)")
+        #expect(draining.has("Stopping after current work") && draining.has("Not stopped yet") && draining.has(DrainHold.attemptRunning.label), "\(draining.texts)")
+        #expect(draining.buttons == ["Resume", "Stop current work"], "\(draining.buttons)")
+        for drawn in [working, paused, draining] {
+            #expect(drawn.mentions("Current work: unit-residual") && drawn.headings.contains("Requests from this Mac") == (drawn.buttons != working.buttons))
+            // Each control says what it will do, to someone who cannot see the line under it.
+            for button in drawn.all("AXButton") { #expect(button.enabled && button.help.count > 20, "\(button) \(button.help)") }
+        }
+        let held = try await shown("drain-stop-held")
+        #expect(held.has("Stopping after current work") && held.has(DrainHold.placeHeld.label) && held.mentions("Attempt fenced"), "\(held.texts)")
+
+        // Stale and out of contact: what was known stays, marked old, and is never redrawn as healthy.
+        let stale = try await shown("readiness-stale"), gone = try await shown("readiness-unavailable"), ready = try await shown("readiness-capabilities")
+        #expect(ready.has("Current observation") && ready.has("Environment eligible — execution disabled") && ready.mentions("Xcode 26.1"), "\(ready.texts)")
+        #expect(stale.has("Contact stale") && !stale.has("Contact unavailable") && gone.has("Contact unavailable"), "\(stale.texts)")
+        for drawn in [stale, gone] {
+            #expect(drawn.has("Last-known work: Supplied work — retain during contact gaps") && drawn.has("New work blocked"), "\(drawn.texts)")
+            #expect(!drawn.has("Current observation") && !drawn.has("Controller contact current") && !drawn.has("Environment eligible — execution disabled"))
+        }
+
+        // Setup failures name what is missing.
+        let runtime = try await shown("readiness-missing-runtime"), power = try await shown("readiness-power-loss"), lease = try await shown("readiness-lease-unknown")
+        #expect(runtime.has("New work blocked") && runtime.has(ReadinessBlocker.environmentMismatch.label) && runtime.has("Simulator runtimes: 0"), "\(runtime.texts)")
+        #expect(power.has("New work blocked") && power.has(ReadinessBlocker.externalPowerRequired.label), "\(power.texts)")
+        #expect(lease.has("New work blocked") && lease.has(ReadinessBlocker.leaseUnavailable.label) && lease.has("Occupancy unknown"), "\(lease.texts)")
+        let absent = try await shown("service-not-installed"), approval = try await shown("service-approval-required")
+        let lost = try await shown("service-unavailable"), connected = try await shown("service-connected")
+        #expect(absent.has("Service not installed") && absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
+        #expect(absent.buttons == ["Install service", "Refresh service"] && lost.buttons == absent.buttons && lost.has("Service configuration unavailable"))
+        #expect(approval.has("Service approval required") && approval.buttons == ["Refresh service"], "\(approval.elements)")
+        #expect(connected.has("Service connected") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
+        #expect(connected.buttons == ["Unpair controller", "Refresh service", "Stop idle service"] && connected.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(connected.elements)")
+        #expect(connected.has("Service session: " + PreviewServiceTransport.session.sessionID.uuidString))
+        let identity = try await shown("pairing-error"), unpaired = try await shown("pairing-unpaired"), pending = try await shown("pairing-pending"), approved = try await shown("pairing-approved")
+        #expect(identity.has("Worker identity required") && identity.buttons == ["Create this Mac's identity"], "\(identity.elements)")
+        #expect(unpaired.all("AXTextField").map(\.label) == ["Studio address", "Port"] && unpaired.button("Request pairing")?.enabled == false, "\(unpaired.elements)")
+        #expect(pending.has("Compare both Macs") && pending.has("Verification code: 42274C48") && pending.buttons == ["Codes match — approve controller", "Cancel pairing"], "\(pending.elements)")
+        // The other Mac's key says whose it is.
+        #expect(pending.has("Controller: " + String(repeating: "a", count: 64)), "\(pending.texts)")
+        #expect(approved.has("Paired controller") && approved.buttons == ["Unpair controller"])
+        let refused = try await shown("execution-refused"), escape = try await shown("artifact-escape")
+        #expect(refused.has("Order refused") && refused.has("Simulator UI tests are not enabled"), "\(refused.texts)")
+        #expect(escape.has("Artifact refused") && escape.has("Path not allowed") && escape.has("Refused path: Fixture.app/DepLink"), "\(escape.texts)")
+
+        // A failed attempt keeps the evidence of the failure.
+        let failed = try await shown("execution-failed"), receipt = try await shown("receipt-failed"), none = try await shown("execution-inconclusive")
+        #expect(failed.has("Tests failed") && failed.has("Failed: 1") && failed.has("Failed tests: Fixture.app · FixtureTests/testKeepsItsTicket()") && failed.has("Exit code: 1") && failed.mentions("/test.xcresult"), "\(failed.texts)")
+        #expect(receipt.has("Tests failed") && receipt.has("1 failed test") && receipt.has("Fixture.app · FixtureTests/testKeepsItsTicket()") && receipt.has("Evidence complete"), "\(receipt.texts)")
+        #expect(none.has("Unable to verify") && none.mentions("Checks not met") && !none.has("Tests passed"), "\(none.texts)")
+        let disconnect = try await shown("recovery-disconnect"), quarantined = try await shown("recovery-quarantined"), interrupted = try await shown("receipt-interrupted")
+        #expect(disconnect.mentions("Attempt fenced: ") && disconnect.has("Its result cannot count toward a gate") && disconnect.has("Receipt withheld — attempt no longer current"), "\(disconnect.texts)")
+        #expect(quarantined.has("Capacity quarantined — cleanup not confirmed") && quarantined.has("Order refused: workerQuarantined") && quarantined.has("Cleanup not confirmed"), "\(quarantined.texts)")
+        #expect(interrupted.has("Upload interrupted — evidence kept on this Mac") && interrupted.has("Evidence complete"), "\(interrupted.texts)")
+    }
+
+    @Test func everyStateFitsInAllFiveLanguages() async throws {
+        #expect(WorkerStrings.languages == ["en", "es", "de", "fr", "ja"])
+        for language in WorkerStrings.languages.dropFirst() {
+            for state in InterfaceReview.states {
+                let drawn = try await draw(state, language: language, in: scratch)
+                let label = WorkerStrings.text(state.kind.labelKey, language), disabled = WorkerStrings.text("Execution disabled", language)
+                #expect(label != state.kind.labelKey && drawn.has(label) && drawn.has(disabled), "\(state.stem) \(language): \(drawn.texts)")
+                #expect(drawn.image.pixelsWide == 880 && drawn.fits && !drawn.has(state.kind.labelKey), "\(state.stem) \(language)")
+                for section in sections(state.kind) {
+                    #expect(drawn.headings.contains(WorkerStrings.text(section, language)), "\(state.stem) \(language): \(drawn.headings)")
+                }
+            }
+        }
+        // A supplied title is never translated.
+        let long = try await draw(state("long-title"), language: "ja", in: scratch)
+        #expect(long.mentions("Keep this supplied repository and work title readable"), "\(long.texts)")
+    }
+
+    @Test func countsFollowEachLanguagesOwnRule() throws {
+        let keys = ["%lld bytes", "%lld failed tests", "%lld raw result files", "%lld receipts kept for the Studio", "%lld receipts withheld", "%lld skipped tests"]
+        func words(_ key: String, _ value: Int, _ language: String) -> String {
+            AttemptDetailView.count(key, value, language).replacingOccurrences(of: String(value), with: "#")
+        }
+        for key in keys {
+            // English has one form for one and another for several.
+            #expect(words(key, 1, "en") != words(key, 2, "en") && words(key, 2, "en") == words(key, 5, "en"), "\(key)")
+            for language in WorkerStrings.languages {
+                for value in [0, 1, 2, 5, 21] { #expect(AttemptDetailView.count(key, value, language).contains(String(value)), "\(key) \(language)") }
+            }
+            // Japanese has no plural, and none is made up for it.
+            #expect(Set([0, 1, 2, 5, 21].map { words(key, $0, "ja") }).count == 1, "\(key)")
+        }
+        #expect(AttemptDetailView.count("%lld failed tests", 1, "en") == "1 failed test" && AttemptDetailView.count("%lld failed tests", 2, "en") == "2 failed tests")
+        // The compiled Japanese table holds no category but the general one.
+        if let path = Bundle.main.path(forResource: "Localizable", ofType: "stringsdict", inDirectory: nil, forLocalization: "ja"),
+           let table = NSDictionary(contentsOfFile: path) {
+            func categories(_ value: Any) -> [String] {
+                guard let entries = value as? [String: Any] else { return [] }
+                return entries.keys.filter { ["zero", "one", "two", "few", "many"].contains($0) } + entries.values.flatMap(categories)
+            }
+            #expect(categories(table).isEmpty, "\(categories(table))")
+        }
+    }
+
+    @Test func anUpdateKeepsWhatWasTyped() async throws {
+        Reader.switchOn()
+        let box = SnapshotBox(try PairingFixture.record(mode: "unpaired").snapshot)
+        let hosting = NSHostingView(rootView: PairingHost(box: box))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: hosting.fittingSize.height), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = hosting
+        defer { window.contentView = nil; window.close() }
+        func settle() async throws { await Task.yield(); try await Task.sleep(for: .milliseconds(60)); hosting.layoutSubtreeIfNeeded() }
+        func seen() -> [Element] { Reader.elements(hosting) }
+        try await settle()
+        #expect(seen().first { $0.label == "Request pairing" }?.enabled == false)
+        let field = try #require(textFields(hosting).first { $0.isEditable && $0.stringValue.isEmpty })
+        if window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
+            editor.insertText("studio.local", replacementRange: NSRange(location: 0, length: 0))
+        } else {
+            field.stringValue = "studio.local"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field, userInfo: ["NSFieldEditor": NSTextView()])
+        }
+        try await settle()
+        #expect(seen().first { $0.label == "Request pairing" }?.enabled == true, "\(seen())")
+        // The menu asks its service again every few seconds; what comes back must not clear the field.
+        box.snapshot.workerName = "0ther-mac"
+        try await settle()
+        box.snapshot.identityFingerprint = String(repeating: "b", count: 64)
+        try await settle()
+        let after = seen()
+        #expect(after.contains { $0.text == "This Mac's name: 0ther-mac" } && after.contains { $0.text == "This Mac's key fingerprint: " + String(repeating: "b", count: 64) }, "\(after)")
+        #expect(after.first { $0.role == "AXTextField" && $0.label == "Studio address" }?.value == "studio.local", "\(after)")
+        #expect(after.first { $0.label == "Request pairing" }?.enabled == true && field.stringValue == "studio.local")
+    }
+
+    @Test func increasedContrastAndLargerTextKeepTheSameWordsInTheSameOrder() async throws {
+        for stem in ["controls-paused", "readiness-stale", "pairing-pending", "receipt-failed"] {
+            var contrast: [Element] = []
+            let plain = try await draw(state(stem), in: scratch) { view in
+                view.appearance = NSAppearance(named: .accessibilityHighContrastAqua); view.layoutSubtreeIfNeeded()
+                contrast = Reader.elements(view)
+            }
+            #expect(!contrast.isEmpty && contrast.map(\.description) == plain.elements.map(\.description), "\(stem)")
+            #expect(plain.image.pixelsWide == 880)
+        }
+        let status = try ControlsFixture.run("paused", scratch: URL(fileURLWithPath: scratch.root)).status
+        func measured(_ size: DynamicTypeSize) throws -> (said: [String], height: CGFloat, width: CGFloat) {
+            var said: [String] = [], reach = CGFloat.zero, height = CGFloat.zero
+            NativePairingCapture.inspector = { view in
+                let elements = Reader.elements(view)
+                said = elements.map(\.description); reach = elements.map(\.frame.maxX).max() ?? 0; height = view.frame.height
+            }
+            defer { NativePairingCapture.inspector = nil }
+            _ = try NativePairingCapture.render(WorkerControlsView(status: status).dynamicTypeSize(size).padding(20).frame(width: 440, alignment: .leading))
+            return (said, height, reach)
+        }
+        let usual = try measured(.large), largest = try measured(.accessibility5)
+        #expect(!usual.said.isEmpty && usual.said == largest.said && largest.height >= usual.height && largest.width <= 440.5)
+    }
+
+    @Test func everyAdmissionStandingHasItsOwnSymbol() {
+        let standings: [AdmissionState] = [.waiting, .admitted, .blocked, .refused, .cancelled, .released, .quarantined, .unknown]
+        let symbols = standings.map { AdmissionView.symbol($0) }
+        #expect(Set(symbols).count == standings.count)
+        // A place that was given back is not drawn as one still waited for, nor as one still held.
+        #expect(AdmissionView.symbol(.released) == "lock.open" && AdmissionView.symbol(.waiting) == "hourglass" && AdmissionView.symbol(.admitted) == "lock.fill")
+        for symbol in symbols { #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)") }
+    }
+}
