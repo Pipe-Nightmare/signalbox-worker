@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SignalboxCore
 
 final class MemoryPairingPersistence: PairingPersistence, @unchecked Sendable {
@@ -25,6 +26,43 @@ final class MemoryIdentityDefaults: IdentityDefaults, @unchecked Sendable {
         count += 1; values[defaultName] = value as? String
     }
 }
+/// A keychain held in process memory, for tests and the fixture export. Its key is made here and
+/// is gone when this object is; it counts what it was asked to write.
+final class MemoryLinkIdentityKeychain: LinkIdentityKeychain, @unchecked Sendable {
+    private let lock = NSLock()
+    private let makeKey: @Sendable () -> P256.Signing.PrivateKey
+    private var key: P256.Signing.PrivateKey?
+    private var certificate: Data?
+    private var made = 0
+    private var added = 0
+    private var refusal: (key: LinkIdentityFailure?, certificate: LinkIdentityFailure?) = (nil, nil)
+    private var lost = false
+    init(makeKey: @escaping @Sendable () -> P256.Signing.PrivateKey = { P256.Signing.PrivateKey() }) { self.makeKey = makeKey }
+    var keysMade: Int { lock.lock(); defer { lock.unlock() }; return made }
+    var certificatesStored: Int { lock.lock(); defer { lock.unlock() }; return added }
+    var storedCertificate: Data? { lock.lock(); defer { lock.unlock() }; return certificate }
+    /// Refuse to make or return a key, to store a certificate, or both.
+    func refuse(key: LinkIdentityFailure? = nil, certificate: LinkIdentityFailure? = nil) { lock.lock(); refusal = (key, certificate); lock.unlock() }
+    /// Leaves the certificate in place with no key behind it.
+    func loseKey() { lock.lock(); lost = true; lock.unlock() }
+    func stored(label: String) throws -> StoredLinkIdentity? {
+        lock.lock(); defer { lock.unlock() }
+        return certificate.map { .init(certificate: $0, usable: key != nil && !lost) }
+    }
+    func key(label: String) throws -> LinkIdentityKey {
+        lock.lock(); defer { lock.unlock() }
+        if let failure = refusal.key { throw failure }
+        let value: P256.Signing.PrivateKey
+        if let key { value = key } else { value = makeKey(); key = value; made += 1 }
+        return LinkIdentityKey(publicKey: value.publicKey.x963Representation) { try value.signature(for: $0).derRepresentation }
+    }
+    func add(certificate value: Data, label: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        if let failure = refusal.certificate { throw failure }
+        guard certificate == nil else { throw LinkIdentityFailure.incomplete }
+        certificate = value; added += 1
+    }
+}
 /// One introduction as this Mac would send it, without its 4-byte count.
 struct PairingFixtureHello: Codable, Equatable {
     let lane: String
@@ -41,6 +79,20 @@ struct PairingFixtureRecord: Codable {
     let worker: WorkerIdentity
     let hello: [PairingFixtureHello]
     let readinessSource: SourceIdentity
+    /// What the create action did, in the mode that runs it. Public material only.
+    var identity: PairingFixtureIdentity?
+}
+/// The create action run once against a keychain in memory: the menu's status before and after,
+/// the fingerprint it made, what a second action returned and how much was written.
+struct PairingFixtureIdentity: Codable, Equatable {
+    let label: String
+    let before: String
+    let after: String
+    let fingerprint: String
+    let repeated: String
+    let keysMade: Int
+    let certificatesStored: Int
+    let certificate: Data
 }
 /// Fixture approval writes memory only and can never enroll a real peer.
 enum PairingFixture {
@@ -49,14 +101,18 @@ enum PairingFixture {
         instanceID: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!, epoch: 1),
         fingerprint: try! PublicKeyFingerprint(sha256: String(repeating: "a", count: 64)))
     static let lanes = ["enrollment", "control", "bulk"]
-    static let modes = ["approved", "pending", "unpaired", "error"]
+    static let modes = ["approved", "pending", "unpaired", "error", "identity"]
+    /// A link identity already made, in memory, for an owner whose test is about something else.
+    static func identity() -> LinkIdentity {
+        let value = LinkIdentity(keychain: MemoryLinkIdentityKeychain()); _ = try? value.create(); return value
+    }
     /// A fixed identity in memory, read through the same functions the service uses on a real Mac.
     static func defaults() -> MemoryIdentityDefaults {
         .init([IdentityKey.installation: "15C0FFEE-1515-4515-8515-151515151515", IdentityKey.instance: "51515151-5151-4151-8151-515151515151"])
     }
     static var worker: WorkerIdentity { ReadinessService.workerIdentity(defaults: defaults()) }
     /// The fixture's approved record, or the same record with the menu in another state.
-    static func record(mode: String) throws -> PairingFixtureRecord {
+    static func record(mode: String, keychain: MemoryLinkIdentityKeychain = .init()) throws -> PairingFixtureRecord {
         guard modes.contains(mode) else { throw PairingFailure.wrongOperation }
         let stored = defaults()
         let worker = ReadinessService.workerIdentity(defaults: stored)
@@ -69,10 +125,21 @@ enum PairingFixture {
             let store = try PairingStore(persistence: MemoryPairingPersistence(), now: { 100 })
             _ = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64)); snapshot = store.snapshot()
         } else if mode == "unpaired" { snapshot = .init(status: "Unpaired") }
-        else if mode == "error" { snapshot = .init(status: "Worker identity required") }
+        else if mode == "error" || mode == "identity" { snapshot = .init(status: "Unpaired") }
         snapshot.workerName = worker.name
+        // "error" is a Mac before the create action; every other mode is a Mac after it.
+        let link = LinkIdentity(keychain: keychain)
+        var before = snapshot; before.describe(identity: try link.fingerprint(), failure: nil)
+        var identity: PairingFixtureIdentity?
+        if mode == "error" { snapshot = before } else {
+            let made = try link.create(); snapshot.describe(identity: made, failure: nil)
+            if mode == "identity" {
+                identity = .init(label: link.label, before: before.status, after: snapshot.status, fingerprint: made.sha256, repeated: try link.create().sha256,
+                                 keysMade: keychain.keysMade, certificatesStored: keychain.certificatesStored, certificate: keychain.storedCertificate ?? Data())
+            }
+        }
         return .init(outcomes: outcomes, snapshot: snapshot, worker: worker, hello: hello,
-                     readinessSource: ReadinessService.installationSource(defaults: stored))
+                     readinessSource: ReadinessService.installationSource(defaults: stored), identity: identity)
     }
     static func run() throws -> PairingFixtureRecord { try record(mode: "approved") }
     private static func checkedOutcomes() throws -> ([String: String], PairingSnapshot) {

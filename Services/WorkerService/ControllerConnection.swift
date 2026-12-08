@@ -60,17 +60,19 @@ struct NativeControllerDialer: ControllerDialing {
         let identity = try Self.identity(label: identityLabel)
         return try await NativeTLSStream.connect(address: address, identity: identity, pin: pin)
     }
-    static func identity(label: String) throws -> SecIdentity {
+    /// `keychain` is nil for the user's own keychains. A check that must stay out of them names one file.
+    static func identity(label: String, in keychain: SecKeychain? = nil) throws -> SecIdentity {
         let context = LAContext(); context.interactionNotAllowed = true
-        let query: [String: Any] = [kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: label,
+        var query: [String: Any] = [kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: label,
             kSecReturnRef as String: true, kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne, kSecUseAuthenticationContext as String: context]
+        if let keychain { query[kSecMatchSearchList as String] = [keychain] }
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let item = result as? [String: Any], item[kSecAttrLabel as String] as? String == label,
               let value = item[kSecValueRef as String], CFGetTypeID(value as CFTypeRef) == SecCertificateGetTypeID() else { throw PairingFailure.setupRequired }
         var identity: SecIdentity?
-        guard SecIdentityCreateWithCertificate(nil, value as! SecCertificate, &identity) == errSecSuccess,
+        guard SecIdentityCreateWithCertificate(keychain, value as! SecCertificate, &identity) == errSecSuccess,
               let identity else { throw PairingFailure.setupRequired }
         return identity
     }
@@ -282,15 +284,21 @@ final class ControllerConnection: @unchecked Sendable {
     var onDisconnect: () async -> Void = {}
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
     private let worker: WorkerIdentity
-    init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity, address: ControllerAddress? = nil,
+    private let identity: LinkIdentity
+    private var linkFingerprint: PublicKeyFingerprint?
+    private var linkFailure: LinkIdentityFailure?
+    init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity, identity: LinkIdentity, address: ControllerAddress? = nil,
          saveAddress: @escaping (ControllerAddress?) -> Void = { _ in }) {
-        self.worker = worker
+        self.worker = worker; self.identity = identity
         self.store = store; self.connection = ControllerConnection(store: store, dialer: dialer, worker: worker)
         self.address = address; self.saveAddress = saveAddress
+        readIdentity()
     }
     init() {
         // The same stored machine the readiness reports use, so the Studio can match the two.
         let worker = ReadinessService.workerIdentity(); self.worker = worker
+        // This process makes the key, so the key's access list names the process that dials with it.
+        identity = LinkIdentity(keychain: SystemLinkIdentityKeychain())
         saveAddress = { address in
             if let address, let bytes = try? JSONEncoder().encode(address) { UserDefaults.standard.set(bytes, forKey: "com.signalbox.worker.controller-address") }
             else { UserDefaults.standard.removeObject(forKey: "com.signalbox.worker.controller-address") }
@@ -302,6 +310,12 @@ final class ControllerConnection: @unchecked Sendable {
                let address = try? JSONDecoder().decode(ControllerAddress.self, from: bytes),
                (try? store.pin()) != nil { self.address = address; start() }
         } catch { issue = "Secure storage unavailable" }
+        readIdentity()
+    }
+    /// Looks once; the menu's five-second poll reads what was found, not the Keychain.
+    private func readIdentity() {
+        do { linkFingerprint = try identity.fingerprint(); linkFailure = nil }
+        catch { linkFingerprint = nil; linkFailure = error as? LinkIdentityFailure ?? .unavailable }
     }
     func perform(_ action: String, payload: Data) async -> Data {
         do {
@@ -325,15 +339,25 @@ final class ControllerConnection: @unchecked Sendable {
                 saveAddress(nil)
                 await onDisconnect()
                 try connection.revoke(); issue = nil
+            case "createIdentity":
+                guard payload.isEmpty else { throw PairingFailure.wrongOperation }
+                // Off the main actor: it is Keychain work and a certificate check.
+                let identity = identity
+                let made = try await Task.detached { try identity.create() }.value
+                linkFingerprint = made; linkFailure = nil; issue = nil
             default: throw PairingFailure.wrongOperation
             }
+        } catch let failure as LinkIdentityFailure {
+            linkFingerprint = nil; linkFailure = failure; issue = failure.status
         } catch {
             // Fixed vocabulary only: no error interpolation, keys, peer bytes or secrets.
+            if error as? PairingFailure == .setupRequired { readIdentity() }
             issue = error as? PairingFailure == .setupRequired ? "Worker identity required" : "Pairing failed"
         }
         var snapshot = store?.snapshot() ?? PairingSnapshot(status: "Secure storage unavailable")
         snapshot.address = address?.host
         snapshot.workerName = worker.name
+        snapshot.describe(identity: linkFingerprint, failure: linkFailure)
         if let issue { snapshot.status = issue }
         else if snapshot.controller != nil { snapshot.status = connected ? "Controller connected" : "Paired controller unavailable" }
         return (try? JSONEncoder().encode(snapshot)) ?? Data()

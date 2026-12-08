@@ -138,7 +138,7 @@ Dependency identities for this checklist:
 |---|---|
 | Core identity and frame contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
 | Studio listener | Not created. `signalbox-control:S-20` builds it against the endpoint contract in [installation](INSTALLATION.md). |
-| Link identity on this Mac | Not created. S-14 adds the action that makes it; until then the menu reads **Worker identity required**. |
+| Link identity on this Mac | Not created on any real Mac. S-14 landed the action **Create this Mac's identity**; until a person chooses it the menu reads **Worker identity required**. See the next checklist. |
 
 Pending:
 
@@ -153,6 +153,31 @@ Pending:
       app or the service. A person allows it; nothing automates the answer.
 - [ ] With local-network access refused, the menu reports a failure and no pairing
       is proposed.
+
+## Link-identity checklist (F-02, constructed by S-14)
+
+Run on the MacBook with the signed Worker installed and its service enabled. A person
+does every step at that Mac; nothing here is answered or clicked by an agent. Record the
+date, host, Worker commit and the evidence path beside each item when it is observed.
+
+Constructed and tested without a real host: the action through an in-memory keychain,
+and the real Keychain calls in a throwaway keychain file. Nothing below has been observed.
+
+Pending:
+
+- [ ] Before the action the pairing menu reads **Worker identity required** and offers
+      **Create this Mac's identity**, with no address field.
+- [ ] A person chooses **Create this Mac's identity** once. The menu shows **This Mac's
+      key fingerprint** with 64 characters under it and the status becomes **Unpaired**.
+      Record the fingerprint. Record whether macOS showed any password or Keychain
+      prompt, and its exact wording if it did.
+- [ ] Keychain Access shows one certificate and one private key named
+      `com.signalbox.worker.tls.identity` in the login keychain, and exporting the key
+      is refused.
+- [ ] After the Worker's service is restarted, and after the Mac is restarted, the menu
+      shows the same fingerprint without the action being chosen again.
+- [ ] **Request pairing** then dials the Studio with no Keychain prompt, and the key
+      the Studio pins for this Mac has the fingerprint the menu shows.
 
 ## Other sections
 

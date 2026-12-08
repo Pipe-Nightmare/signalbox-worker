@@ -47,6 +47,14 @@ struct PairingSnapshot: Codable, Equatable, Sendable {
     var address: String?
     /// The eight characters the Studio shows for this Mac. Absent from an older service's reply.
     var workerName: String?
+    /// The fingerprint of this Mac's own link key, or nothing when it has no identity yet. Public;
+    /// it is what the Studio pins. Absent from an older service's reply.
+    var identityFingerprint: String?
+    /// With no controller and no request in progress, a Mac without an identity says so.
+    mutating func describe(identity fingerprint: PublicKeyFingerprint?, failure: LinkIdentityFailure?) {
+        identityFingerprint = fingerprint?.sha256
+        if fingerprint == nil, controller == nil, candidate == nil { status = failure?.status ?? "Worker identity required" }
+    }
 }
 /// A short-lived proposal lives in memory only. Only approve(token:) can persist trust.
 final class PairingStore: @unchecked Sendable {

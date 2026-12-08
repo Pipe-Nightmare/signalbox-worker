@@ -196,7 +196,8 @@ struct WorkerServiceMenu: View {
                 PairingView(snapshot: connection.pairing, language: language,
                     begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
                     approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
-                    revoke: { Task { await connection.pair("revoke") } })
+                    revoke: { Task { await connection.pair("revoke") } },
+                    createIdentity: { Task { await connection.pair("createIdentity") } })
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
             ReadinessView(contact: connection.readiness, language: language,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })

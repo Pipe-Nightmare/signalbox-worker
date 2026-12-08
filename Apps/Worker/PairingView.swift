@@ -7,6 +7,7 @@ struct PairingView: View {
     var begin: (ControllerAddress) -> Void = { _ in }
     var approve: (UUID) -> Void = { _ in }
     var revoke: () -> Void = {}
+    var createIdentity: () -> Void = {}
     @State private var host = ""
     @State private var port = "4433"
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
@@ -14,11 +15,24 @@ struct PairingView: View {
     static func nameLine(_ snapshot: PairingSnapshot, language: String) -> String? {
         snapshot.workerName.map { WorkerStrings.text("This Mac's name", language) + ": " + $0 }
     }
+    /// The label and the full fingerprint of this Mac's own key, or nothing while it has no identity.
+    static func fingerprintLines(_ snapshot: PairingSnapshot, language: String) -> (label: String, value: String)? {
+        snapshot.identityFingerprint.map { (WorkerStrings.text("This Mac's key fingerprint", language), $0) }
+    }
+    /// The create action is offered only when there is no identity and nothing else is under way.
+    static func offersIdentityAction(_ snapshot: PairingSnapshot) -> Bool {
+        snapshot.identityFingerprint == nil && snapshot.candidate == nil && snapshot.controller == nil
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
             if let line = Self.nameLine(snapshot, language: language) {
                 Text(line).font(.callout.monospaced()).textSelection(.enabled).accessibilityLabel(line)
+            }
+            if let print = Self.fingerprintLines(snapshot, language: language) {
+                Text(print.label).font(.caption)
+                Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
+                    .accessibilityLabel(print.label + ": " + print.value)
             }
             if let candidate = snapshot.candidate {
                 Text(text("Compare this code on both Macs before approving")).font(.callout)
@@ -31,6 +45,9 @@ struct PairingView: View {
             } else if let controller = snapshot.controller {
                 Text(snapshot.address ?? controller.machine.installationID.uuidString).font(.caption).textSelection(.enabled)
                 Button(text("Unpair controller")) { revoke() }
+            } else if Self.offersIdentityAction(snapshot) {
+                Text(text("A local TLS identity is required before pairing")).font(.callout)
+                Button(text("Create this Mac's identity")) { createIdentity() }
             } else {
                 Text(text("Enter the Studio address to request pairing")).font(.callout)
                 TextField(text("Studio address"), text: $host).accessibilityLabel(text("Studio address"))
@@ -38,7 +55,6 @@ struct PairingView: View {
                 Button(text("Request pairing")) {
                     if let number = UInt16(port) { begin(.init(host: host, port: number)) }
                 }.disabled(host.isEmpty || UInt16(port) == nil || UInt16(port) == 0)
-                Text(text("A local TLS identity is required before pairing")).font(.caption)
             }
         }
     }

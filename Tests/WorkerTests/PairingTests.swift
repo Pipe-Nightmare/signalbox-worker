@@ -282,7 +282,7 @@ struct PairingTests {
     }
     @Test @MainActor func revocationClearsTrustedContextEvenWhenSecurePersistenceFails() async throws {
         let (store, persistence) = try approved()
-        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
+        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
         var cleared = false
         service.onDisconnect = { cleared = true }
         persistence.failWrites = true
@@ -329,13 +329,13 @@ struct PairingTests {
     }
 }
 
-private final class FixtureOnce<T>: @unchecked Sendable {
+final class FixtureOnce<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<T, Error>?
     init(_ continuation: CheckedContinuation<T, Error>) { self.continuation = continuation }
     func finish(_ value: Result<T, Error>) { lock.lock(); let pending = continuation; continuation = nil; lock.unlock(); pending?.resume(with: value) }
 }
-private final class LoopbackTLSFixture: @unchecked Sendable {
+final class LoopbackTLSFixture: @unchecked Sendable {
     let listener: NWListener
     private let queue = DispatchQueue(label: "signalbox.fixture.loopback")
     private let lock = NSLock()
@@ -432,7 +432,7 @@ extension PairingTests {
     @Test @MainActor func nativeApprovalOwnerForwardsOnlyExplicitBoundedActions() async throws {
         let persistence = MemoryPairingPersistence()
         let store = try PairingStore(persistence: persistence)
-        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
+        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
         defer { service.shutdown() }
         func snapshot(_ bytes: Data) throws -> PairingSnapshot { try JSONDecoder().decode(PairingSnapshot.self, from: bytes) }
         let pending = try snapshot(await service.perform("begin", payload: JSONEncoder().encode(address)))
@@ -473,7 +473,7 @@ extension PairingTests {
     /// holds the main-thread turn: no render test is queued ahead of its replies.
     @Test(.mainThreadTurn) @MainActor func actualAuthenticatedXPCForwardsFixturePairingAndExplicitApproval() async throws {
         let store = try PairingStore(persistence: MemoryPairingPersistence())
-        let owner = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
+        let owner = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
         defer { owner.shutdown() }
         let supervisor = ServiceSupervisor(pairingAction: { action, payload in await owner.perform(action, payload: payload) }) {}
         let delegate = WorkerServiceListener(supervisor: supervisor)
@@ -589,7 +589,7 @@ extension PairingTests {
     @Test @MainActor func theMenuNameIsTheFirstEightCharactersOfTheHelloIdentifierInEveryState() async throws {
         let worker = ReadinessService.workerIdentity(defaults: MemoryIdentityDefaults())
         let dialer = ControllerFixtureDialer()
-        let service = PairingService(store: try PairingStore(persistence: MemoryPairingPersistence()), dialer: dialer, worker: worker)
+        let service = PairingService(store: try PairingStore(persistence: MemoryPairingPersistence()), dialer: dialer, worker: worker, identity: PairingFixture.identity())
         defer { service.shutdown() }
         func snapshot(_ bytes: Data) throws -> PairingSnapshot { try JSONDecoder().decode(PairingSnapshot.self, from: bytes) }
         let unpaired = try snapshot(await service.perform("snapshot", payload: Data()))
@@ -625,6 +625,7 @@ extension PairingTests {
             case "approved": #expect(record.snapshot.controller != nil)
             case "pending": #expect(record.snapshot.candidate != nil)
             case "unpaired": #expect(record.snapshot.status == "Unpaired" && record.snapshot.controller == nil)
+            case "identity": #expect(record.snapshot.status == "Unpaired" && record.snapshot.identityFingerprint != nil)
             default: #expect(record.snapshot.status == "Worker identity required")
             }
         }
