@@ -167,6 +167,17 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
             shut(); throw AdmissionFailure.unavailable
         }
         do {
+            // Nothing may be waiting before a request is written. A line the backend wrote after
+            // its last reply was read would otherwise be taken as the answer to this request.
+            var waiting = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            var ready = poll(&waiting, 1, 0)
+            while ready < 0, errno == EINTR { ready = poll(&waiting, 1, 0) }
+            if ready != 0 {
+                // Unread bytes are refused, not interpreted; a pipe that only hung up is a lost child.
+                var byte: UInt8 = 0
+                let unread = ready > 0 && waiting.revents & Int16(POLLIN) != 0 && Darwin.read(output.fileDescriptor, &byte, 1) > 0
+                throw unread ? AdmissionFailure.invalid : AdmissionFailure.unavailable
+            }
             do { try input.write(contentsOf: line + Data([10])) } catch { throw AdmissionFailure.unavailable }
             var bytes = Data(); let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1_000_000_000)
             while true {

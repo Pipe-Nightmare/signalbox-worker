@@ -442,7 +442,9 @@ struct AdmissionTests {
         #expect(throws: AdmissionFailure.unavailable) { _ = try echo.exchange(Data("line\nbreak".utf8)) }
         #expect(throws: AdmissionFailure.unavailable) { _ = try echo.exchange(Data("after failure".utf8)) }
         echo.close(); echo.close()
-        for (script, failure) in [("exit 0", AdmissionFailure.unavailable), ("IFS= read -r line; printf 'one\\ntwo\\n'; exec sleep 2", .invalid),
+        // The shell's own printf is line-buffered and would send these two lines as two writes;
+        // the external one sends them as one, so both always arrive in the reply's own read.
+        for (script, failure) in [("exit 0", AdmissionFailure.unavailable), ("IFS= read -r line; /usr/bin/printf 'one\\ntwo\\n'; exec sleep 2", .invalid),
                                   ("IFS= read -r line; head -c 70000 /dev/zero | tr '\\0' a; exec sleep 2", .limit)] {
             let child = try shell(script)
             #expect(throws: failure) { _ = try child.exchange(Data("x".utf8)) }
@@ -454,6 +456,27 @@ struct AdmissionTests {
         #expect(throws: AdmissionFailure.unavailable) {
             _ = try LeaseChild(.init(executable: URL(fileURLWithPath: "/nonexistent/backend"), arguments: [], environment: [:], machineID: "x"))
         }
+    }
+    @Test func aLineTheChildWritesLateIsRefusedBeforeTheNextRequest() throws {
+        // Two marker files order the two sides, so no part of this depends on scheduling: the
+        // child holds its second line until the first reply has been read, and the next
+        // request is held until that second line is in the pipe.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("signalbox-late-line-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let firstRead = root.appendingPathComponent("first-reply-read"), written = root.appendingPathComponent("late-line-written")
+        let child = try shell("IFS= read -r line; printf 'one\\n'; until [ -e \"$FIRST_READ\" ]; do sleep 0.01; done; "
+                              + "printf 'two\\n'; : > \"$LATE_WRITTEN\"; exec sleep 5",
+                              environment: ["FIRST_READ": firstRead.path, "LATE_WRITTEN": written.path])
+        #expect(try child.exchange(Data("x".utf8)) == Data("one".utf8))
+        try Data().write(to: firstRead)
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: written.path), Date() < deadline { usleep(10_000) }
+        try #require(FileManager.default.fileExists(atPath: written.path))
+        // The late line was never asked for. It is refused, it is not the answer to this
+        // request, and the child is finished.
+        #expect(throws: AdmissionFailure.invalid) { _ = try child.exchange(Data("y".utf8)) }
+        #expect(throws: AdmissionFailure.unavailable) { _ = try child.exchange(Data("z".utf8)) }
     }
     @Test func productionLaunchIsFixedPinnedAndCarriesNoBorrowedEntitlement() throws {
         // The enrollment path may not pass through a link, so resolve the scratch root first.

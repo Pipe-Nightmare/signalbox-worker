@@ -36,6 +36,8 @@ accepts `admissionRequest` only from the pinned, authenticated controller.
 - **One owner.** One coordinator per service process serialises every request; one
   backend child is started on first use and is never restarted after a failure. The
   backend's own supervisor lock makes a second service on the same Mac fail closed.
+  Each request is answered by exactly one line; a line the backend writes at any other
+  time is refused before the next request and counts as a failure.
 - **Same ticket while waiting.** The ticket a controller sees is a Worker-made opaque
   handle, created once per reservation and unchanged across waiting, reserved, held and
   finished states. The backend's private token never leaves the service.
