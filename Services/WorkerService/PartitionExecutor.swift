@@ -81,6 +81,8 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
     case eligibility(ArtifactRejection)
     case notReserved, storage
     case authority(AttemptRejection)
+    /// The recovery journal could not record the attempt, so it was not taken.
+    case journal
     /// The adapter refused, or failed before it could return a result.
     case adapter
 
@@ -107,13 +109,15 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
         case .notReserved: "Simulator not reserved"
         case .storage: "Execution storage unavailable"
         case .authority: "Attempt is not current"
+        case .journal: "Recovery record unavailable"
         case .adapter: "Execution adapter refused"
         }
     }
     static let labels = ["Another attempt is running", "Artifact not admitted", "Cached artifact changed",
                          "Simulator UI tests are not enabled", "Pointer UI tests never run on a Worker",
                          "Device tests never run on a Worker", "Test selection not supported", "Order does not match the artifact",
-                         "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Execution adapter refused"]
+                         "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Recovery record unavailable",
+                         "Execution adapter refused"]
 }
 
 enum ExecutionStage: String, Codable, Sendable, CaseIterable {
@@ -170,6 +174,8 @@ struct ExecutionReport: Codable, Equatable, Sendable {
     var doubts: [ExecutionDoubt] = []
     var refusal: String?
     var refusalLabel: String?
+    /// Why the attempt lost its authority, when it did. Whatever it then returned cannot count toward a gate.
+    var fence: FenceReason?
     func count(_ outcome: ResultTestOutcome) -> Int { tests.filter { $0.outcome == outcome }.count }
 }
 
@@ -195,33 +201,56 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
     private let runner: any UnitRunning
     private let simulator: any OwnedSimulatorStopping
     private let capabilities: @Sendable () -> WorkerCapabilities?
-    private let clock: any MonotonicClock
     private let localOwner: QualifiedProcessIdentity
     private let roots: ExecutionRoots
     private let lock = NSLock()
-    private var authority: AttemptAuthority
+    /// The owner of Core's attempt authority and of the journal that outlives this process.
+    let supervisor: AuthoritySupervisor
     private var active: Active?
     private var current = ExecutionReport()
 
     /// `controller` is the pinned paired controller; `localOwner` is this service process's own identity.
-    /// `capabilities` is this Worker's observed toolchain, nil while unknown.
+    /// `capabilities` is this Worker's observed toolchain, nil while unknown. Without a `supervisor` the
+    /// attempt authority lives and dies with this object, as it did before there was a journal.
     init(cache: ArtifactCache, admission: AdmissionCoordinator, runner: any UnitRunning, simulator: any OwnedSimulatorStopping,
          capabilities: @escaping @Sendable () -> WorkerCapabilities?, clock: any MonotonicClock, controller: ControllerIdentity,
-         localOwner: QualifiedProcessIdentity, roots: ExecutionRoots, policy: AttemptPolicy = AttemptPolicy()) throws {
+         localOwner: QualifiedProcessIdentity, roots: ExecutionRoots, policy: AttemptPolicy = AttemptPolicy(),
+         supervisor: AuthoritySupervisor? = nil) throws {
         self.cache = cache; self.admission = admission; self.runner = runner; self.simulator = simulator
-        self.capabilities = capabilities; self.clock = clock; self.localOwner = localOwner; self.roots = roots
-        authority = try AttemptAuthority(controller: controller, policy: policy)
+        self.capabilities = capabilities; self.localOwner = localOwner; self.roots = roots
+        self.supervisor = try supervisor ?? AuthoritySupervisor(controller: controller, policy: policy, clock: clock, localOwner: localOwner)
     }
 
     var status: ExecutionReport { lock.lock(); defer { lock.unlock() }; return current }
     /// Core's own record of every attempt this owner has taken.
-    var attempts: AttemptSnapshot { lock.lock(); defer { lock.unlock() }; return authority.snapshot }
+    var attempts: AttemptSnapshot { supervisor.snapshot }
     private func publish(_ report: ExecutionReport) { lock.lock(); current = report; lock.unlock() }
 
     /// The paired controller is still there for this attempt. Without it Core lets the attempt expire.
-    @discardableResult func renew(_ attempt: AttemptIdentity) -> AttemptRejection? {
-        lock.lock(); defer { lock.unlock() }
-        return authority.apply(.renew(attempt), clock: clock).rejection
+    @discardableResult func renew(_ attempt: AttemptIdentity) -> AttemptRejection? { supervisor.renew(attempt) }
+
+    /// Before new work, and whenever asked: settles what earlier attempts left unconfirmed. Nothing is run
+    /// again. A reservation is given back only for an attempt of this service lifetime whose recorded
+    /// processes are confirmed gone, and only the lease backend's answer frees the place.
+    @discardableResult func reconcile() -> RecoveryReport {
+        lock.lock()
+        let busy = active != nil
+        lock.unlock()
+        guard !busy else { return supervisor.report }
+        let cache = cache, admission = admission, simulator = simulator, evidence = roots.evidence
+        func digest(_ attempt: JournaledAttempt) -> ArtifactDigest? { try? ArtifactDigest(sha256: attempt.manifestDigest) }
+        return supervisor.reconcile(.init(
+            // Whatever may still be reading the package keeps it out of cleanup.
+            reference: { attempt in if let digest = digest(attempt) { _ = cache.pin(digest, owner: attempt.binding.backendAttemptID.uuidString) } },
+            release: { attempt in
+                guard let udid = UUID(uuidString: attempt.binding.resource.localResourceID) else { return false }
+                let directory = evidence.appendingPathComponent(attempt.binding.backendAttemptID.uuidString.lowercased())
+                // The stop is logged beside the attempt's evidence and never over an earlier log.
+                if let log = ["simulator-shutdown.log", "simulator-shutdown-recovery.log"].map({ directory.appendingPathComponent($0) })
+                    .first(where: { !FileManager.default.fileExists(atPath: $0.path) }) { _ = simulator.shutdown(udid, log: log) }
+                return admission.finish(attempt.binding) == .released
+            },
+            confirmed: { attempt in if let digest = digest(attempt) { cache.unpin(digest, owner: attempt.binding.backendAttemptID.uuidString) } }))
     }
 
     // MARK: One attempt
@@ -263,15 +292,16 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
             verdict = doubts.contains(where: \.foreign) ? .unableToVerify : code == 1 ? .testsFailed
                 : code == 0 && doubts.isEmpty ? .testsPassed : .unableToVerify
         }
-        lock.lock()
         let outcome: AttemptOutcome = verdict == .testsPassed ? .succeeded : verdict == .testsFailed ? .testFailed : .infrastructureInconclusive
-        if authority.apply(.complete(identity, outcome), clock: clock).rejection != nil, returned != nil {
+        if supervisor.complete(identity, outcome) != nil, returned != nil {
             // Core no longer held this attempt as current when it finished, so it cannot pass.
             doubts.append(.authority)
             if verdict == .testsPassed { verdict = .unableToVerify }
         }
         let cleaned = returned?.cleanupConfirmed == true && finished
-        _ = authority.apply(cleaned ? .cleanupConfirmed(identity, localOwner) : .cleanupUnconfirmed(identity), clock: clock)
+        supervisor.cleanup(identity, confirmed: cleaned, released: finished)
+        report.fence = supervisor.fence(of: identity)
+        lock.lock()
         active = nil
         lock.unlock()
         // A run that may still be alive may still be reading the package, so its reference stays with it.
@@ -330,12 +360,13 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         guard active == nil else { throw ExecutionRefusal.busy }
         let reference = reserved.binding.backendAttemptID.uuidString
         guard cache.pin(digest, owner: reference) else { throw ExecutionRefusal.artifactNotAdmitted }
-        // This Worker is here now; Core then decides whether the attempt is new, current and allowed.
-        _ = authority.apply(.heartbeat(localOwner.machine), clock: clock)
-        for action in [AttemptAction.assign(.init(identity: identity, owner: localOwner)), .start(identity)] {
-            if let rejection = authority.apply(action, clock: clock).rejection {
-                cache.unpin(digest, owner: reference)
-                throw ExecutionRefusal.authority(rejection)
+        // This Worker is here now; Core then decides whether the attempt is new, current and allowed, and
+        // the journal has the attempt before it counts as begun.
+        if let refusal = supervisor.begin(identity, binding: reserved.binding, manifestDigest: digest.sha256) {
+            cache.unpin(digest, owner: reference)
+            switch refusal {
+            case .core(let rejection): throw ExecutionRefusal.authority(rejection)
+            case .journal: throw ExecutionRefusal.journal
             }
         }
         let begun = Active(order: order, binding: reserved.binding, object: object, manifest: manifest)
@@ -397,7 +428,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let active = try running(binding), identity = active.order.attempt
         // Core expires an attempt nobody renewed; an expired one is never current again.
-        _ = authority.apply(.tick, clock: clock)
+        let authority = supervisor.current()
         guard let record = authority.snapshot.attempts.first(where: { $0.assignment.identity == identity }), record.isActive,
               record.phase == .running, record.assignment.owner == localOwner else { throw ExecutionRefusal.authority(.notActive) }
         guard let observed = capabilities() else { throw ExecutionRefusal.capabilitiesUnknown }

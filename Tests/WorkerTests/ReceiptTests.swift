@@ -471,7 +471,7 @@ private final class LossyTransport: ReceiptTransport, @unchecked Sendable {
             #expect(refused.stage == .refused && refused.refusal == "evidenceChanged" && untouched.receipts.isEmpty, "\(change)")
             #expect(UploadRefusal.allCases.map(\.rawValue).contains(try #require(refused.refusal)))
         }
-        #expect(UploadRefusal.allCases.count == 3)
+        #expect(UploadRefusal.allCases.count == 5)
     }
 
     // MARK: What a person sees
@@ -537,7 +537,7 @@ private final class LossyTransport: ReceiptTransport, @unchecked Sendable {
         let refused = done.uploader(LossyTransport()).upload(receipt)
         let turnedAway = texts(receipt, refused)
         #expect(turnedAway.contains("Receipt refused") && turnedAway.contains("evidenceIncomplete") && Array(turnedAway.suffix(3)) == Array(unsent.suffix(3)))
-        #expect(Set(UploadStage.allCases.map(AttemptDetailView.symbol)).count == 5 && Set(AggregateStanding.State.allCases.map(AttemptDetailView.symbol)).count == 4)
+        #expect(Set(UploadStage.allCases.map(AttemptDetailView.symbol)).count == 6 && Set(AggregateStanding.State.allCases.map(AttemptDetailView.symbol)).count == 4)
     }
 
     @Test @MainActor func receiptLabelsAndCountsCoverEveryLocaleAndFixturesRenderAndExport() async throws {
@@ -546,7 +546,7 @@ private final class LossyTransport: ReceiptTransport, @unchecked Sendable {
         let heading = "Fixture — recorded invocation and stand-in Studio, no Xcode run or upload"
         let labels = ["Evidence receipt", "Evidence complete", "Evidence inconclusive", "Evidence gaps", "Cut to its bound", "Receipt reference", heading]
             + UploadStage.allCases.map(\.label) + AggregateStanding.gateLabels + AggregateStanding.landingLabels + AggregateStanding.acceptanceLabels
-        #expect(Set(labels).count == 24 && labels.count == 24)
+        #expect(Set(labels).count == 25 && labels.count == 25)
         let counts = ["%lld raw result files", "%lld bytes", "%lld failed tests", "%lld skipped tests"]
         for language in WorkerStrings.languages {
             for label in labels {

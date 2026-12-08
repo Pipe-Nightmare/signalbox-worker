@@ -47,6 +47,7 @@ struct AttemptDetailView: View {
         case .held: "checkmark.icloud"
         case .interrupted: "wifi.exclamationmark"
         case .refused: "xmark.icloud"
+        case .withheld: "hand.raised.slash"
         }
     }
     static func symbol(_ state: AggregateStanding.State) -> String {
@@ -123,6 +124,10 @@ struct AttemptDetailView: View {
                 if let raw = report.rawResult { row("Raw result", raw, monospaced: true) }
                 if let log = report.log { row("Test log", log, monospaced: true) }
             }
+            if let fence = report.fence {
+                Label(text("Attempt fenced") + ": " + text(fence.label), systemImage: "lock.slash").font(.callout.weight(.semibold))
+                Label(text("Its result cannot count toward a gate"), systemImage: "nosign").font(.callout)
+            }
             if let cleanup = report.cleanupConfirmed {
                 Label(text(cleanup ? "Cleanup confirmed" : "Cleanup not confirmed"), systemImage: cleanup ? "checkmark.shield" : "exclamationmark.shield")
             }
@@ -168,6 +173,75 @@ struct AttemptDetailView: View {
             Text(WorkerStrings.text("Fixture — recorded invocation and stand-in Studio, no Xcode run or upload", language)).font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.upload)
+            Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
+        }.padding(20).frame(width: 440, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.locale, Locale(identifier: language))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        return try NativePairingCapture.render(view)
+    }
+}
+
+/// What recovery found and did: every attempt that lost its authority or whose cleanup is unconfirmed, what
+/// became of its processes and its simulator place, and the receipts kept or withheld. Text and a symbol,
+/// never colour alone. Nothing shown here is a gate, a landing or an acceptance.
+struct RecoveryView: View {
+    let report: RecoveryReport
+    var language = "en"
+    static func symbol(_ state: OwnedProcessState) -> String {
+        switch state {
+        case .gone: "stop.circle"
+        case .running: "figure.run.circle"
+        case .replaced: "arrow.triangle.2.circlepath.circle"
+        case .unknown: "questionmark.circle"
+        }
+    }
+    static func symbol(_ claim: ClaimStanding) -> String {
+        switch claim {
+        case .held: "lock"
+        case .released: "lock.open"
+        case .stranded: "lock.trianglebadge.exclamationmark"
+        }
+    }
+    /// What is said, in order. Kept apart from the layout so it can be read without drawing it.
+    static func lines(_ report: RecoveryReport, language: String) -> [AttemptDetailView.Line] {
+        func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+        var lines = [AttemptDetailView.Line(symbol: report.quarantined ? "exclamationmark.shield" : "checkmark.shield",
+                                            text: text(report.quarantined ? "Capacity quarantined — cleanup not confirmed" : "Capacity available"))]
+        lines.append(.init(symbol: "book.closed", text: text(report.journal.label)))
+        if report.attempts.isEmpty { lines.append(.init(symbol: "tray", text: text("No fenced attempts"))) }
+        for attempt in report.attempts {
+            lines.append(.init(symbol: "number", text: attempt.identity.partitionID + " · " + text("Attempt generation") + " " + String(attempt.identity.generation), monospaced: true))
+            if let fence = attempt.fence { lines.append(.init(symbol: "lock.slash", text: text("Attempt fenced") + ": " + text(fence.label))) }
+            if attempt.recordedProcesses == 0 { lines.append(.init(symbol: "questionmark.circle", text: text("No owned process recorded"))) }
+            for state in attempt.processes { lines.append(.init(symbol: symbol(state), text: text(state.label))) }
+            lines.append(.init(symbol: symbol(attempt.claim), text: text(attempt.claim.label)))
+            lines.append(.init(symbol: attempt.cleanup == .confirmed ? "checkmark.shield" : "exclamationmark.shield",
+                               text: text(attempt.cleanup == .confirmed ? "Cleanup confirmed" : "Cleanup not confirmed")))
+        }
+        lines.append(.init(symbol: "tray.full", text: AttemptDetailView.count("%lld receipts kept for the Studio", report.receiptsKept, language)))
+        lines.append(.init(symbol: "hand.raised.slash", text: AttemptDetailView.count("%lld receipts withheld", report.receiptsWithheld, language)))
+        return lines
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(WorkerStrings.text("Recovery", language)).font(.headline)
+            ForEach(Array(Self.lines(report, language: language).enumerated()), id: \.offset) { _, line in
+                Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.accessibilityElement(children: .contain)
+    }
+}
+@MainActor enum NativeRecoveryCapture {
+    static func png(replay: RecoveryFixture.Replay, language: String, dark: Bool) throws -> Data {
+        let view = VStack(alignment: .leading, spacing: 14) {
+            Text(WorkerStrings.text("Fixture — recorded recovery, no process stopped and no Studio contacted", language)).font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.uploads.last)
+            Divider()
+            RecoveryView(report: replay.recovery, language: language)
+            if let refusal = replay.nextOrder { Label(WorkerStrings.text("Order refused", language) + ": " + refusal, systemImage: "xmark.octagon").font(.callout) }
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
             .background(Color(nsColor: .windowBackgroundColor))

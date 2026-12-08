@@ -23,13 +23,21 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
         /// Changes to what is left or returned, for showing what the owner does with a record it should not trust.
         var invocation: @Sendable (inout [String: String]) -> Void = { _ in }
         var record: @Sendable (inout UnitRunRecord) -> Void = { _ in }
+        /// The process the adapter would have started, told to the owner before the run.
+        var process: OwnedProcessRecord?
+        /// Stands for the adapter stopping its own process group once the owner says the attempt is no
+        /// longer current. True when nothing is left of the group.
+        var stop: @Sendable () -> Bool = { true }
     }
     private let lock = NSLock()
     private var script: Script
     private var seen: [UnitRunAuthorization] = []
     private var claimed: [Data] = []
     private var count = 0
+    private var tell: (@Sendable (AttemptIdentity, OwnedProcessRecord) -> Void)?
     init(_ script: Script) { self.script = script }
+    /// Where a started process is reported: the owner's supervisor, set by whoever composes the two.
+    func reportProcesses(to tell: (@Sendable (AttemptIdentity, OwnedProcessRecord) -> Void)?) { lock.lock(); self.tell = tell; lock.unlock() }
     /// Every authorization the owner gave, in order, and every reservation reply.
     var authorizations: [UnitRunAuthorization] { lock.lock(); defer { lock.unlock() }; return seen }
     var claims: [Data] { lock.lock(); defer { lock.unlock() }; return claimed }
@@ -40,7 +48,7 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
 
     func run(_ binding: AdmissionBinding, owner: any UnitRunOwner, localOwner: QualifiedProcessIdentity,
              roots: ExecutionRoots) throws -> UnitRunRecord {
-        lock.lock(); count += 1; let script = script; lock.unlock()
+        lock.lock(); count += 1; let script = script, tell = tell; lock.unlock()
         let first = try owner.currentExecution(for: binding)
         note(first)
         if script.refuses { throw Invalid.refused }
@@ -63,18 +71,21 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
         try Data("recorded invocation: no Xcode process was started\n".utf8).write(to: evidence.appendingPathComponent("test.log"), options: .withoutOverwriting)
         guard mkdir(raw.path, 0o700) == 0 else { throw Invalid.storage }
         try Data("recorded result placeholder, not an Xcode result bundle\n".utf8).write(to: raw.appendingPathComponent("recorded.txt"), options: .withoutOverwriting)
+        if let process = script.process { tell?(binding.attempt, process) }
         script.during()
-        // The adapter asks again while it runs and stops if the answer has changed.
-        note(try owner.currentExecution(for: binding))
-        let cleanup = (try? owner.finishExecution(for: binding, processExited: script.processExited)) ?? false
+        // The adapter asks again while it runs. When the answer has changed it stops its own process group,
+        // and only that, and then finishes as it would have: it does not throw the attempt away.
+        var fenced = false, exited = script.processExited
+        do { note(try owner.currentExecution(for: binding)) } catch { fenced = true; exited = script.stop() && script.processExited }
+        let cleanup = (try? owner.finishExecution(for: binding, processExited: exited)) ?? false
         var code = script.exitCode
-        // The adapter's own rule: only a failure survives an unfinished process, cleanup or collection.
-        if code != 1, !script.processExited || !cleanup || script.parseState != .parsed || script.tests.isEmpty { code = 2 }
+        // The adapter's own rule: only a failure survives lost authority, an unfinished process, cleanup or collection.
+        if code != 1, fenced || !exited || !cleanup || script.parseState != .parsed || script.tests.isEmpty { code = 2 }
         let receipt = ResultReceipt(attempt: binding.attempt, owner: localOwner, manifestDigest: first.manifestDigest,
                                     candidateTree: manifest.candidateTree, plan: manifest.plan, configuration: manifest.configuration,
                                     environment: manifest.environment, parseState: script.parseState,
                                     bundlePaths: Set(script.tests.map(\.identity.bundlePath)).sorted(), tests: script.tests)
-        var record = UnitRunRecord(resultDirectory: evidence, receipt: receipt, exitCode: code, cleanupConfirmed: cleanup && script.processExited,
+        var record = UnitRunRecord(resultDirectory: evidence, receipt: receipt, exitCode: code, cleanupConfirmed: cleanup && exited,
                                    manifestDigest: first.manifestDigest, provenanceDigest: first.provenanceDigest,
                                    isolation: manifest.partition.bundlePaths)
         script.record(&record)
@@ -94,6 +105,28 @@ final class RecordedSimulator: OwnedSimulatorStopping, @unchecked Sendable {
     }
 }
 
+/// A stand-in for what this Mac says about recorded processes. It looks at none and signals none: it answers
+/// from what a caller told it, and counts what it was asked to stop.
+final class RecordedProcesses: OwnedProcessInspecting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [OwnedProcessRecord: OwnedProcessState] = [:]
+    private var stoppable = true
+    private var asked: [OwnedProcessRecord] = []
+    /// Every process it was asked to stop, in order.
+    var stopRequests: [OwnedProcessRecord] { lock.lock(); defer { lock.unlock() }; return asked }
+    func set(_ process: OwnedProcessRecord, _ state: OwnedProcessState) { lock.lock(); states[process] = state; lock.unlock() }
+    /// False stands for a group that will not leave.
+    func stops(_ value: Bool) { lock.lock(); stoppable = value; lock.unlock() }
+    func state(_ process: OwnedProcessRecord) -> OwnedProcessState { lock.lock(); defer { lock.unlock() }; return states[process] ?? .gone }
+    func stopGroup(_ process: OwnedProcessRecord) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        asked.append(process)
+        guard states[process] == .running, stoppable else { return (states[process] ?? .gone) == .gone }
+        states[process] = .gone
+        return true
+    }
+}
+
 /// A one-place stand-in for the lease backend in its reply schema. It frees its place only for a simulator
 /// the owner asked to stop. Synthetic: the recorded admission transcripts are the evidence for the pinned backend.
 final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
@@ -103,7 +136,10 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
     private var tokens: [String: String] = [:], udids: [String: String] = [:], holder: String?, sent: [[String: String]] = [], closes = 0
     private var failing = false
     private var replacement: (@Sendable ([String: String]) -> [String: Any]?)?
-    init(isDown: @escaping @Sendable (String) -> Bool) { self.isDown = isDown }
+    private let stale: Bool
+    /// `stale` stands for a backend that still holds a reservation made by an earlier run of the service.
+    /// The pinned backend then answers every request as blocked and lets nobody else release it.
+    init(isDown: @escaping @Sendable (String) -> Bool, stale: Bool = false) { self.isDown = isDown; self.stale = stale }
     var requests: [[String: String]] { lock.lock(); defer { lock.unlock() }; return sent }
     var closed: Int { lock.lock(); defer { lock.unlock() }; return closes }
     /// Makes every later exchange fail, or answers some requests with a caller's reply instead.
@@ -124,6 +160,7 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
         return try JSONSerialization.data(withJSONObject: reply)
     }
     private func model(_ operation: String, _ attempt: String, _ udid: String?) -> [String: Any] {
+        if stale { return ["state": "blocked", "blockers": ["foreign or stale Worker ownership requires lifecycle reconciliation"]] }
         if operation == "acquire", let udid {
             if tokens[attempt] == nil { tokens[attempt] = String(format: "00000000-0000-0000-0000-%012x", tokens.count + 1); udids[attempt] = udid }
             if holder == nil { holder = attempt }
@@ -148,6 +185,8 @@ final class FixtureClock: MonotonicClock, @unchecked Sendable {
     init(_ nanoseconds: UInt64 = 1_000_000_000) { value = nanoseconds }
     func nowNanoseconds() -> UInt64 { lock.lock(); defer { lock.unlock() }; return value }
     func advance(seconds: UInt64) { lock.lock(); value += seconds * 1_000_000_000; lock.unlock() }
+    /// Stands for a clock that cannot be trusted: it goes back.
+    func rewind(seconds: UInt64) { lock.lock(); value -= min(value, seconds * 1_000_000_000); lock.unlock() }
 }
 
 /// Replays of one order through the real cache, receiver, coordinator and executor, with the recorded runner
@@ -157,6 +196,11 @@ enum UnitExecutionFixture {
     static let names = ["passed", "failed", "inconclusive", "held", "refused"]
     static let localOwner = QualifiedProcessIdentity(machine: AdmissionFixture.source.machine, bootGeneration: AdmissionFixture.identifier(0xB007_0000, 1),
                                                      processID: 4242, startNanoseconds: 1)
+    /// The same service after it was stopped and started again on the same boot: another process.
+    static let restartedOwner = QualifiedProcessIdentity(machine: AdmissionFixture.source.machine, bootGeneration: AdmissionFixture.identifier(0xB007_0000, 1),
+                                                         processID: 4343, startNanoseconds: 2)
+    /// A process number no stand-in ever looks up on this Mac.
+    static let recordedProcess = OwnedProcessRecord(processID: 5151, startMicroseconds: 7)
     static func test(_ name: String, _ outcome: ResultTestOutcome = .passed, bundle: String = "Fixture.app") -> ResultTest {
         .init(identity: .init(bundlePath: bundle, testIdentifier: "FixtureTests/" + name), outcome: outcome)
     }
@@ -188,28 +232,69 @@ enum UnitExecutionFixture {
         let backend: FixtureLeaseBackend
         let coordinator: AdmissionCoordinator
         let runner: RecordedUnitRunner
-        let clock = FixtureClock()
+        let clock: FixtureClock
         let roots: ExecutionRoots
+        /// What the stand-in says of recorded processes, unless a caller supplied the real inspector.
+        let processes = RecordedProcesses()
         let executor: PartitionExecutor
+        var supervisor: AuthoritySupervisor { executor.supervisor }
         private let observed: @Sendable () -> WorkerCapabilities?
         private var sequences: [UUID: UInt64] = [:]
-        /// `root` must be a canonical, existing, private directory.
+        /// How a bench stands for the service: whether it keeps a recovery journal beneath its root, and
+        /// whether it is the service started again over what an earlier bench left there.
+        struct Lifetime {
+            var journaled = false
+            var restarted = false
+            /// The lease backend still holds an earlier run's reservation.
+            var staleLease = false
+            var clock = FixtureClock()
+            var controller = AdmissionFixture.controller
+            var inspector: (any OwnedProcessInspecting)?
+            var attemptLimit = RecoveryJournal.attemptLimit
+        }
+        /// `root` must be a canonical, existing, private directory. A restarted bench needs the earlier
+        /// bench on the same root to be gone first: the cache and the journal each have one owner.
         init(root: String, script: RecordedUnitRunner.Script = .init(tests: passing),
              capabilities: @escaping @Sendable () -> WorkerCapabilities? = { ArtifactPackageFixture.capabilities },
-             roots: ExecutionRoots? = nil) throws {
-            self.root = root; observed = capabilities
+             roots: ExecutionRoots? = nil, lifetime: Lifetime = Lifetime()) throws {
+            self.root = root; observed = capabilities; clock = lifetime.clock
             cache = try ArtifactCache(root: URL(fileURLWithPath: root + "/cache", isDirectory: true), now: { 0 })
             let chosen = roots ?? ExecutionRoots(arena: URL(fileURLWithPath: root + "/arena", isDirectory: true),
                                                  evidence: URL(fileURLWithPath: root + "/evidence", isDirectory: true))
-            if roots == nil { for directory in [chosen.arena, chosen.evidence] { guard mkdir(directory.path, 0o700) == 0 else { throw Invalid.setup } } }
+            if roots == nil, !lifetime.restarted { for directory in [chosen.arena, chosen.evidence] { guard mkdir(directory.path, 0o700) == 0 else { throw Invalid.setup } } }
             self.roots = chosen
             let simulator = simulator
-            let backend = FixtureLeaseBackend(isDown: { udid in simulator.stopped.contains { $0.uuidString == udid } })
+            let backend = FixtureLeaseBackend(isDown: { udid in simulator.stopped.contains { $0.uuidString == udid } }, stale: lifetime.staleLease)
             self.backend = backend
             coordinator = AdmissionCoordinator(source: AdmissionFixture.source, generation: AdmissionFixture.generation, open: { backend })
             runner = RecordedUnitRunner(script)
+            let owner = lifetime.restarted ? restartedOwner : localOwner
+            var supervisor: AuthoritySupervisor?
+            let recorded = processes
+            if lifetime.journaled {
+                let directory = root + "/journal"
+                if !lifetime.restarted { guard mkdir(directory, 0o700) == 0 else { throw Invalid.setup } }
+                supervisor = try AuthoritySupervisor(controller: lifetime.controller, clock: clock, localOwner: owner,
+                                                     journal: RecoveryJournal(directory: URL(fileURLWithPath: directory, isDirectory: true), attemptLimit: lifetime.attemptLimit),
+                                                     processes: lifetime.inspector ?? recorded)
+            }
             executor = try PartitionExecutor(cache: cache, admission: coordinator, runner: runner, simulator: simulator, capabilities: capabilities,
-                                             clock: clock, controller: AdmissionFixture.controller, localOwner: localOwner, roots: chosen)
+                                             clock: clock, controller: lifetime.controller, localOwner: owner, roots: chosen, supervisor: supervisor)
+            let taken = executor.supervisor
+            runner.reportProcesses { attempt, process in taken.note(process, for: attempt) }
+        }
+        /// Copies the journal as it stands now, so a later bench can stand for the service stopped at this moment.
+        func keepJournalAsNow() throws {
+            let from = root + "/journal", to = root + "/journal-at-stop"
+            guard mkdir(to, 0o700) == 0 else { throw Invalid.setup }
+            for name in (try FileManager.default.contentsOfDirectory(atPath: from)) where name.hasSuffix(".json") && !name.hasPrefix(".") {
+                try FileManager.default.copyItem(atPath: from + "/" + name, toPath: to + "/" + name)
+            }
+        }
+        /// Puts the journal kept by `keepJournalAsNow` in the journal's place. Only once the bench that wrote it is gone.
+        static func restoreKeptJournal(root: String) throws {
+            ArtifactTree.remove(root + "/journal")
+            guard rename(root + "/journal-at-stop", root + "/journal") == 0 else { throw Invalid.setup }
         }
         /// Sends the synthetic package through the real receiver.
         @discardableResult func admit(_ package: ArtifactPackageFixture.Package) throws -> ArtifactAdmission? {
@@ -431,5 +516,160 @@ enum ReceiptFixture {
         for owned in ["cache", "arena", "evidence"] { ArtifactTree.remove(root + "/" + owned) }
         return Replay(fixture: name, report: result.report, receipt: receipt, uploads: uploads, studioReceipts: studio.receipts, studioItems: held,
                       evidenceKept: kept, leftovers: ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted())
+    }
+}
+
+/// Replays of the ways an attempt loses its authority, through the real executor, supervisor, journal,
+/// collector and uploader, with recorded stand-ins for the adapter, the lease backend, this Mac's processes
+/// and the Studio. They stop no process, run no test and contact no Studio, and prove none of it on a host.
+enum RecoveryFixture {
+    static let names = ["disconnect", "late-success", "restart", "restart-running", "quarantined"]
+
+    struct Replay: Codable, Equatable, Sendable {
+        let fixture: String
+        var label = "recorded recovery with stand-in processes, lease and Studio: nothing was stopped, run or sent"
+        var executionEnabled = false
+        var xcodeInvoked = false
+        var studioContacted = false
+        var processSignalled = false
+        /// The attempt as its own service lifetime read it. Idle when that lifetime ended before it returned.
+        let report: ExecutionReport
+        let receipt: EvidenceReceipt?
+        /// Every upload try, in order, across the restart when there was one.
+        let uploads: [UploadReport]
+        /// Recovery as the last service lifetime had it after reconciling.
+        let recovery: RecoveryReport
+        /// Core's record of the attempt in the last service lifetime.
+        let attemptOutcome: AttemptOutcome?
+        let attemptEndReason: AttemptEndReason?
+        let attemptCleanup: AttemptCleanup?
+        let simulatorsStopped: [String]
+        /// How many recorded processes the stand-in was asked to stop.
+        let stopRequests: Int
+        let studioReceipts: [String]
+        /// How many times the stand-in Studio was offered anything.
+        let studioOpens: Int
+        /// Core's answer to the next generation of the same partition, asked afterwards. Nil when it was not asked.
+        let nextOrder: String?
+        let cachePinned: Int
+        let evidenceKept: [String]
+        /// Names left in the fixture's own scratch directory after it cleaned up. Always empty.
+        let leftovers: [String]
+    }
+
+    /// Runs one named scenario beneath the caller's existing scratch directory and removes what it made.
+    static func run(_ name: String, scratch: URL) throws -> Replay {
+        guard names.contains(name) else { throw UnitExecutionFixture.Invalid.name }
+        guard scratch.path.hasPrefix("/"), let resolved = ArtifactTree.canonical(scratch.path), ArtifactTree.isOwnedDirectory(resolved)
+        else { throw UnitExecutionFixture.Invalid.scratch }
+        let root = resolved + "/recovery-fixture-" + UUID().uuidString
+        guard mkdir(root, 0o700) == 0 else { throw UnitExecutionFixture.Invalid.scratch }
+        defer { ArtifactTree.remove(root) }
+        let studio = RecordedStudio(), clock = FixtureClock(), process = UnitExecutionFixture.recordedProcess
+        let package = try ArtifactPackageFixture.makePackage(), binding = UnitExecutionFixture.binding()
+        let order = UnitExecutionFixture.order(package, binding)
+        let retry = UnitExecutionFixture.binding(2, generation: 2)
+        let restarts = name.hasPrefix("restart")
+        var result: PartitionResult?, receipt: EvidenceReceipt?, uploads: [UploadReport] = []
+        var stopRequests = 0
+        // The first service lifetime. It is gone, with everything it held in memory, before a second begins.
+        var last: UnitExecutionFixture.Bench? = try { () throws -> UnitExecutionFixture.Bench? in
+            let hook = HookBox()
+            var script = RecordedUnitRunner.Script(tests: UnitExecutionFixture.passing)
+            script.process = process
+            script.during = { hook.during?() }
+            script.record = { _ in hook.returning?() }
+            script.stop = { hook.stop?() ?? true }
+            switch name {
+            case "restart":
+                script.tests = [UnitExecutionFixture.test("testAdmitsOneSimulator()"), UnitExecutionFixture.test("testKeepsItsTicket()", .failed),
+                                UnitExecutionFixture.test("testRefusesAForeignRelease()")]
+                script.exitCode = 1
+            // The service stops while the test process is still there: nothing was stopped or given back.
+            case "restart-running": script.processExited = false
+            default: break
+            }
+            let bench = try UnitExecutionFixture.Bench(root: root, script: script, lifetime: .init(journaled: true, clock: clock))
+            guard try bench.admit(package) != nil, bench.ask(binding).state == .admitted else { throw UnitExecutionFixture.Invalid.setup }
+            bench.processes.set(process, .running)
+            switch name {
+            case "disconnect", "quarantined":
+                // The controller is not heard from for ninety-one seconds.
+                hook.during = { clock.advance(seconds: 91) }
+                if name == "quarantined" { bench.processes.stops(false) }
+                hook.stop = { bench.processes.stopGroup(process) }
+            case "late-success":
+                // The controller gives the partition to another attempt just before this one returns its pass.
+                hook.returning = { bench.supervisor.invalidate(binding.attempt) }
+            case "restart-running":
+                hook.during = { try? bench.keepJournalAsNow() }
+            default: break
+            }
+            result = try? bench.executor.execute(order)
+            if name == "restart" { studio.drop(after: 2) }
+            if let result, !(name == "restart-running") {
+                let collected = try ResultCollector(evidenceRoot: bench.roots.evidence).collect(result, order: order)
+                receipt = collected
+                uploads.append(ReceiptUploader(transport: studio, evidenceRoot: bench.roots.evidence, ledger: bench.supervisor).upload(collected))
+            }
+            if name != "restart-running" { bench.executor.reconcile() }
+            stopRequests = bench.processes.stopRequests.count
+            hook.clear()
+            return restarts ? nil : bench
+        }()
+        if restarts {
+            if name == "restart-running" {
+                try UnitExecutionFixture.Bench.restoreKeptJournal(root: root)
+                result = nil
+            }
+            studio.drop(after: nil)
+            let bench = try UnitExecutionFixture.Bench(root: root, lifetime: .init(journaled: true, restarted: true, staleLease: name == "restart-running", clock: clock))
+            bench.processes.set(process, name == "restart-running" ? .running : .gone)
+            bench.executor.reconcile()
+            stopRequests += bench.processes.stopRequests.count
+            uploads += ReceiptUploader(transport: studio, evidenceRoot: bench.roots.evidence, ledger: bench.supervisor).resume()
+            last = bench
+        }
+        guard let bench = last else { throw UnitExecutionFixture.Invalid.setup }
+        // What Core says to the next generation of the same partition. A refusal changes nothing.
+        var nextOrder: String?
+        if name != "disconnect", name != "late-success" {
+            switch bench.supervisor.begin(retry.attempt, binding: retry, manifestDigest: package.offer.manifestDigest.sha256) {
+            case .core(let rejection): nextOrder = rejection.rawValue
+            case .journal: nextOrder = "journal"
+            case nil: nextOrder = "accepted"
+            }
+        }
+        let directory = bench.roots.evidence.appendingPathComponent(binding.backendAttemptID.uuidString.lowercased())
+        let kept = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+        let attempt = bench.executor.attempts.attempts.first { $0.assignment.identity == binding.attempt }
+        let recovery = bench.supervisor.report, pinned = bench.cache.snapshot().pinned.count
+        let stopped = bench.simulator.stopped.map(\.uuidString)
+        last = nil
+        for owned in ["cache", "arena", "evidence", "journal", "journal-at-stop"] { ArtifactTree.remove(root + "/" + owned) }
+        return Replay(fixture: name, report: result?.report ?? ExecutionReport(), receipt: receipt, uploads: uploads, recovery: recovery,
+                      attemptOutcome: attempt?.outcome, attemptEndReason: attempt?.endReason, attemptCleanup: attempt?.cleanup,
+                      simulatorsStopped: stopped, stopRequests: stopRequests, studioReceipts: studio.receipts, studioOpens: studio.opens,
+                      nextOrder: nextOrder, cachePinned: pinned, evidenceKept: kept,
+                      leftovers: ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted())
+    }
+
+    /// What a replay does at three moments of the recorded run, set once the bench it acts on exists.
+    private final class HookBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: (during: (@Sendable () -> Void)?, returning: (@Sendable () -> Void)?, stop: (@Sendable () -> Bool)?) = (nil, nil, nil)
+        var during: (@Sendable () -> Void)? {
+            get { lock.lock(); defer { lock.unlock() }; return stored.during }
+            set { lock.lock(); stored.during = newValue; lock.unlock() }
+        }
+        var returning: (@Sendable () -> Void)? {
+            get { lock.lock(); defer { lock.unlock() }; return stored.returning }
+            set { lock.lock(); stored.returning = newValue; lock.unlock() }
+        }
+        var stop: (@Sendable () -> Bool)? {
+            get { lock.lock(); defer { lock.unlock() }; return stored.stop }
+            set { lock.lock(); stored.stop = newValue; lock.unlock() }
+        }
+        func clear() { lock.lock(); stored = (nil, nil, nil); lock.unlock() }
     }
 }

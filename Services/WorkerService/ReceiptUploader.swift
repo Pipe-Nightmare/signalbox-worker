@@ -9,6 +9,11 @@ import SignalboxCore
 // is kept, so a failure is never replaced by a later reading. Nothing here removes, moves or rewrites
 // evidence, whatever the transport does.
 //
+// With a ledger (the owner of attempt authority and of the recovery journal) two more things hold. A receipt
+// from an attempt that lost its authority is withheld: it is never offered to the Studio as that attempt's
+// result, and its evidence stays on this Mac. And the outbox outlives the service: what was waiting when the
+// service stopped is tried again from the receipt's own kept bytes, without collecting anything again.
+//
 // The transport below is this product's own seam. Core has no operation that carries a receipt yet and
 // Control's receipt endpoint is not built, so nothing in the service constructs an uploader and the only
 // transport is the labelled fixture's stand-in. See docs/EVIDENCE.md.
@@ -72,6 +77,8 @@ protocol ReceiptTransport: Sendable {
 
 enum UploadStage: String, Codable, Sendable, CaseIterable {
     case notSent, sending, held, interrupted, refused
+    /// Never offered: its attempt was no longer current when it ended, so it cannot count toward a gate.
+    case withheld
     var label: String {
         switch self {
         case .notSent: "Receipt not sent"
@@ -79,6 +86,7 @@ enum UploadStage: String, Codable, Sendable, CaseIterable {
         case .held: "Studio holds the receipt"
         case .interrupted: "Upload interrupted — evidence kept on this Mac"
         case .refused: "Receipt refused"
+        case .withheld: "Receipt withheld — attempt no longer current"
         }
     }
 }
@@ -91,6 +99,10 @@ enum UploadRefusal: String, Sendable, CaseIterable {
     case attemptAlreadyReported
     /// The evidence no longer matches what was collected, so it is not sent as that receipt.
     case evidenceChanged
+    /// The attempt is not one this Worker finished, so nothing vouches for the receipt.
+    case attemptUnknown
+    /// The receipt's own kept bytes are gone or changed, so it cannot be offered again.
+    case receiptLost
 }
 
 /// One receipt's way to the Studio, as a person may read it.
@@ -115,18 +127,38 @@ final class ReceiptUploader: @unchecked Sendable {
     private let lock = NSLock()
     private let sending = NSLock()
     private var entries: [UploadReport] = []
+    private let ledger: (any ReceiptLedger)?
 
-    init(transport: any ReceiptTransport, evidenceRoot: URL, limits: EvidenceLimits = EvidenceLimits()) {
-        self.transport = transport; self.evidenceRoot = evidenceRoot; self.limits = limits
+    /// With a `ledger` the outbox starts as that ledger kept it, and every change is kept there.
+    init(transport: any ReceiptTransport, evidenceRoot: URL, limits: EvidenceLimits = EvidenceLimits(), ledger: (any ReceiptLedger)? = nil) {
+        self.transport = transport; self.evidenceRoot = evidenceRoot; self.limits = limits; self.ledger = ledger
+        entries = ledger?.keptReceipts ?? []
     }
 
     /// Every receipt this owner was given and took, oldest first. An entry is updated by a later try for the
     /// same receipt and is never removed.
     var outbox: [UploadReport] { lock.lock(); defer { lock.unlock() }; return entries }
 
-    private func record(_ report: UploadReport) {
-        lock.lock(); defer { lock.unlock() }
+    private func record(_ report: UploadReport, header: Data? = nil) {
+        lock.lock()
         if let index = entries.firstIndex(where: { $0.reference == report.reference }) { entries[index] = report } else { entries.append(report) }
+        lock.unlock()
+        ledger?.keep(report, header: header)
+    }
+
+    /// Tries again every kept receipt the Studio is not known to hold, from the receipt's own kept bytes.
+    /// For a service that has just started: nothing is collected again and no attempt is run again.
+    @discardableResult func resume() -> [UploadReport] {
+        outbox.filter { [.notSent, .sending, .interrupted].contains($0.stage) }.map { entry in
+            guard let reference = entry.reference, let header = ledger?.keptHeader(reference), EvidenceReceipt.reference(header) == reference,
+                  let receipt = try? JSONDecoder().decode(EvidenceReceipt.self, from: header), (try? receipt.header()) == header else {
+                var lost = entry
+                lost.stage = .refused; lost.refusal = UploadRefusal.receiptLost.rawValue
+                record(lost)
+                return lost
+            }
+            return upload(receipt)
+        }
     }
 
     /// Sends what the Studio does not yet hold and asks it to keep the receipt. Blocks for the whole upload.
@@ -150,9 +182,19 @@ final class ReceiptUploader: @unchecked Sendable {
             record(report)
             return report
         }
+        // An attempt that lost its authority has no result to offer, whatever it went on to observe.
+        if let ledger {
+            let standing = ledger.standing(of: receipt.attempt)
+            if standing != .completed {
+                report.stage = .withheld
+                if case .fenced(let reason) = standing { report.refusal = reason.rawValue } else { report.refusal = UploadRefusal.attemptUnknown.rawValue }
+                record(report, header: header)
+                return report
+            }
+        }
         report.standing = earlier?.standing ?? AggregateStanding()
         report.stage = .sending
-        record(report)
+        record(report, header: header)
         do {
             let holding = try transport.open(reference: reference, header: header)
             if !holding.committed {

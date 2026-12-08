@@ -1,0 +1,189 @@
+# Worker fencing and recovery
+
+An attempt may run only while the paired Studio keeps authorising it. When that stops,
+the attempt is fenced: its own test process is stopped, whatever it reports afterwards is
+not a result, and the simulator place it held comes back only when its cleanup is
+confirmed.
+
+Construction only. Nothing in the service constructs a supervisor or an executor, no
+controller route renews or replaces an attempt, and no real process, lease or Studio has
+been involved. Every check here ran against recorded invocations, stand-in service
+lifetimes and harmless local processes. See [acceptance](ACCEPTANCE.md) for what is
+still owed.
+
+## What decides
+
+Core's attempt authority decides, and the Worker never improves on it:
+
+- an attempt nobody renewed for ninety seconds has expired, at the first look after the
+  ninety seconds and not before;
+- an attempt the controller replaced or cancelled is no longer current;
+- a newer instance of the same controller ends every attempt the older one authorised;
+- a result is the attempt's own only if it was reported while Core still held the
+  attempt as current. A late success, a repeated success and a repeated order change
+  nothing;
+- a Worker whose cleanup nobody confirmed takes no new work.
+
+The Worker adds the facts Core cannot know: what time it is, whether a process is still
+there, and whether the lease backend confirmed a release.
+
+## Pieces
+
+| Piece | What it owns |
+|---|---|
+| `AuthoritySupervisor.swift` | Core's attempt authority over time: one clock, the reason an attempt ended, and reconciling what an earlier attempt left. |
+| `RecoveryJournal.swift` | The one private file that outlives the service. |
+| `OwnedProcessRunner.swift` (`OwnedProcessInspector`) | Whether a recorded process is still the recorded one, and stopping its group only while it is. |
+| `PartitionExecutor.swift` | Asks the supervisor instead of holding the authority itself, and supplies the simulator stop, the release and the package reference when reconciling. |
+| `ReceiptUploader.swift` | Withholds a fenced attempt's receipt, and keeps its outbox in the journal. |
+
+## Why an attempt is fenced
+
+| Reason | What happened |
+|---|---|
+| Authorization expired | Ninety seconds passed without a renewal. |
+| Attempt replaced by the Studio | The controller cancelled it or gave its partition to another attempt. |
+| Studio restarted | The controller presented itself as a newer instance. |
+| Worker service restarted | This service stopped while the attempt was running. |
+| Clock went backwards | The clock that measures the authorization went back. |
+
+A lost connection alone is not a reason. An attempt whose controller goes quiet has the
+rest of its ninety seconds, and then expires.
+
+## Time
+
+Authorization is measured on one clock that keeps counting while this Mac sleeps, so a
+sleep longer than the authorization ends it at the first look afterwards. The wall
+clock is never consulted, so changing the date does nothing.
+
+A clock that reads earlier than a time Core has already seen cannot say how much
+authorization is left, so whatever is running is fenced. Time then carries on from the
+latest time Core saw, and an attempt taken afterwards has its own ninety seconds.
+
+## When an attempt is fenced mid-run
+
+The execution adapter asks the owner whether its attempt is still current. When the
+answer is no, the adapter stops the test process group it started, and only that, and
+then finishes exactly as it would have: the owner stops the one simulator the attempt
+reserved, the lease backend confirms the release, and the adapter returns a record.
+
+- The record is read as usual and is never a pass. A failure it observed stays in the
+  report, but Core records the attempt as inconclusive, because it ended without
+  authority.
+- The evidence the run left is not touched. The only file added is the simulator stop's
+  own log.
+- The report says the attempt was fenced and why, and that its result cannot count
+  toward a gate.
+
+When the adapter cannot confirm its process group is gone, nothing is stopped and
+nothing is released: the simulator stays reserved, the package stays referenced, and
+Core refuses this Worker new work.
+
+## Receipts
+
+- A receipt from a fenced attempt is withheld. It is never offered to the Studio as that
+  attempt's result, the Studio is not contacted, and the evidence stays on this Mac. The
+  outbox records it as withheld, with the reason.
+- A receipt from an attempt this Worker never finished is withheld too.
+- A receipt reported while its attempt was current stays valid after the Studio
+  restarts or the service restarts.
+- The outbox is kept in the journal with each receipt's own bytes. After a restart,
+  whatever the Studio is not known to hold is sent again from those bytes. Nothing is
+  collected again and no attempt is run again. An upload that was under way when the
+  service stopped is treated as not arrived.
+- A kept receipt whose bytes no longer hash to its name is not sent.
+- One receipt per attempt still holds across a restart: a second, different receipt is
+  refused and the first stays.
+
+## The journal
+
+One file, `recovery.json`, in one private directory, replaced whole on every change and
+written before the change takes effect. It holds, for every attempt taken: its identity,
+the service process Core assigned it to, its reservation and simulator, its package's
+manifest hash, the processes its runner said it started, how it ended and why, whether
+its cleanup was confirmed, and what became of its reservation. It also holds the outbox.
+
+It holds no path on this Mac and never the lease backend's token.
+
+An exclusive lock on the directory, held for the service's lifetime, means two lifetimes
+can never share a journal, and a new lifetime that gets the lock knows the earlier one
+is gone.
+
+The journal fails closed. New work is refused, and the reason shown, when:
+
+- the file is not a private, single-name regular file of this user, or is not a journal
+  this version wrote;
+- its history is one Core would not have allowed, names an attempt of another Mac, or
+  was written for another controller or a later instance than the one presented;
+- a change could not be written. The order is refused before anything is started,
+  stopped, released or referenced;
+- it already holds 4,096 attempts. A full journal still records the end of what it holds.
+
+Nothing is removed from the journal and nothing rewrites an unreadable one.
+
+## After a restart
+
+Starting again rebuilds Core's authority from the journal at one instant. Durations are
+not carried over: every attempt either ended before the restart, with its outcome
+journaled, or ends now as **Worker service restarted**. A restart never extends an
+authorization, and starting again runs nothing and stops nothing by itself.
+
+Reconciling then settles each attempt whose cleanup is unconfirmed, before any new
+work:
+
+1. Its package is referenced again, so cache cleanup leaves it alone.
+2. Each recorded process is looked up. It is stopped only if the kernel still gives it
+   the recorded start time, it belongs to this user, it leads its own process group, and
+   that group is not the one this service runs in. Its group is asked to stop and then
+   killed, with the identity checked again before each signal.
+3. A reservation is given back only when every recorded process is confirmed gone, only
+   by the service lifetime that made it, and only the lease backend's answer counts.
+4. Cleanup is confirmed to Core only after both. Otherwise the Worker stays unavailable.
+
+What is never done:
+
+- a process whose number was reused is a stranger: it is not signalled, and the recorded
+  process is not called gone;
+- a process that does not lead its own group, another user's process, the kernel,
+  launchd and this service are never signalled;
+- a process recorded before this Mac itself restarted is not looked up at all;
+- an attempt that recorded no process gives nothing to confirm, so its cleanup is never
+  confirmed here;
+- nothing is found by name.
+
+## Limits
+
+- **A reservation held when the service stops cannot be released by the next lifetime.**
+  The pinned lease backend answers every request as blocked while an earlier run's
+  reservation is on record, and offers no operation that reconciles it. The Worker shows
+  such a reservation as held by an earlier service run and stays unavailable. Releasing
+  it needs a lifecycle-reconciliation operation in the lease backend, which this
+  repository does not own.
+- The adapter does not tell the owner which process it started. The recorded runner
+  does, through the same call the binding would use. Until the real adapter reports its
+  process, an attempt it leaves unconfirmed records nothing to stop.
+- Nothing presents the controller, renews an attempt or invalidates one outside the
+  tests. Those calls belong to the controller route, which is not built.
+- No journal location is chosen for production.
+- A fenced attempt's Core record after a restart reads as invalidated, whatever the
+  original reason; the journal keeps the reason.
+- Pause and drain are S-10.
+
+## Fixtures
+
+`tools/run-worker.sh --built --recovery-fixture <name> --recovery-scratch <existing owned
+directory> --capture <new png> --state <new json>` replays one way of losing authority
+through the real executor, supervisor, journal, collector and uploader, with recorded
+stand-ins for the adapter, the lease backend, this Mac's processes and the Studio. It
+stops no process, runs no test and contacts no Studio, and says so in what it exports
+(`processSignalled: false`, `xcodeInvoked: false`, `studioContacted: false`).
+
+| Name | Shows |
+|---|---|
+| `disconnect` | The controller goes quiet for ninety-one seconds: fenced as expired, the owned group stopped, the place released, the receipt withheld. |
+| `late-success` | The attempt is replaced just before it returns a pass: not a pass, receipt withheld, the Studio never opened. |
+| `restart` | A failing attempt's upload is interrupted by a restart: delivered afterwards from its kept bytes, and the next generation refused. |
+| `restart-running` | The service restarts while the tests run: fenced as restarted, the recorded process stopped, the place still unavailable. |
+| `quarantined` | The test process will not leave: nothing released, the next order refused. |
+
+`tools/export-worker-snapshots.sh` exports all five in both appearances.

@@ -74,7 +74,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-06~~ | ~~Only the exact artifact becomes runnable~~ | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | 2026-12-08 | W1 |
 | ~~S-07~~ | ~~One unit partition runs without rebuilding~~ | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | 2026-12-08 | W1 |
 | ~~S-08~~ | ~~A receipt retains the full test evidence~~ | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | 2026-12-08 | W1 |
-| S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | | W1 |
+| ~~S-09~~ | ~~Lost authorization fences the owned attempt~~ | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | 2026-12-08 | W1 |
 | S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | | W1 |
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
@@ -82,33 +82,13 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-14~~ | ~~This Mac makes its own link identity~~ | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | 2026-12-08 | W1 |
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
 
-### S-09 — Lost authorization fences the owned attempt
-
-**Feature** F-05 — Fenced recovery and safe pause/drain, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/AuthoritySupervisor.swift`, `Services/WorkerService/RecoveryJournal.swift`, `Tests/WorkerTests/RecoveryTests.swift`, recovery section of `docs/ACCEPTANCE.md`.
-
-**Context** Follow [fencing](SPEC.md#fencing-and-recovery), using core S-05 transitions and the injected monotonic clock/process seam. Renewable 90-second execution authorization is separate from ordinary lease waits and contact freshness. Control durably journals before dispatch and invalidates generations. Reconnect reconciles epoch/attempt/process/claims/artifacts before admission; uncertain cleanup quarantines capacity. S-08 already created `ResultCollector.swift` and `ReceiptUploader.swift`: the uploader keeps its outbox in memory, reports one receipt per attempt and never withholds a receipt because its attempt was superseded, so keeping completed receipts across a restart and stopping a fenced attempt's receipt from counting are this slice's; read docs/EVIDENCE.md first.
-Dependencies: S-08, signalbox-core:S-05. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- authorization expiry stops only the owned attempt/process group and preserves evidence before releasing confirmed claims;
-- wall-clock jump/sleep cannot extend authority; controller epoch or attempt replacement rejects delayed/duplicate success;
-- unconfirmed process death keeps slot unavailable; foreign/PID-reused process is never terminated;
-- service restart/reconnect reconciles old claims and valid completed receipts before new work;
-- genuine test failure remains failed and is never auto-retried as infrastructure recovery; recovery labels cover all five locales.
-
-**Demonstrate** Advance fixture monotonic time and replay disconnect/restart/late-success cases; inspect fenced attempts and quarantined claims. Repeat safe failure scenarios on real hosts during S-13, with preserved logs.
-
-**Out of scope** Pause/drain operator flow S-10; do not impose a new deadline on routine local admission waits.
-
 ### S-10 — Pause drains without losing active work
 
 **Feature** F-05 — Fenced recovery and safe pause/drain, mapped in `ROADMAP-LINKS.md`.
 
 **Owns** `Services/WorkerService/DrainController.swift`, `Apps/Worker/WorkerControls.swift`, `Tests/WorkerTests/DrainTests.swift`, stop/drain instructions in `docs/INSTALLATION.md`.
 
-**Context** Use [lifecycle](SPEC.md#native-application-and-lifecycle) and [recovery](SPEC.md#fencing-and-recovery). Pause new work, stop service after current work and stop current work are separate operations. Reuse S-09 fencing and S-05 claim ownership. Operator controls affect this Worker’s admissions only; they do not cancel a Studio queue or another local session.
+**Context** Use [lifecycle](SPEC.md#native-application-and-lifecycle) and [recovery](SPEC.md#fencing-and-recovery). Pause new work, stop service after current work and stop current work are separate operations. Reuse S-09 fencing and S-05 claim ownership. S-09 already created `AuthoritySupervisor.swift`, `RecoveryJournal.swift` and `PartitionExecutor.reconcile`: the supervisor is the one owner of Core's attempt authority and already fences an attempt with a named reason (`invalidate` is the stop-current-work path), journals before a change takes effect and refuses new work while a cleanup is unconfirmed, so drain intent belongs in that journal and not beside it; a reservation held when the service stops cannot be released by the next lifetime until the lease backend gains a reconciliation operation, so stop-after-current-work must wait for the release; read docs/RECOVERY.md first. Operator controls affect this Worker’s admissions only; they do not cancel a Studio queue or another local session.
 Dependencies: S-09. All named source paths are proposed unless an earlier landed slice creates them.
 
 **Tests** Swift Testing in the named test file, with S-01’s injected seams:

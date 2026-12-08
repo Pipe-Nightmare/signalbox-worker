@@ -218,7 +218,58 @@ Pending:
 - [ ] **Request pairing** then dials the Studio with no Keychain prompt, and the key
       the Studio pins for this Mac has the fingerprint the menu shows.
 
+## Recovery checklist (F-05, constructed by S-09)
+
+Run on the paired hosts during S-13, with the logs of each step preserved. Record the
+date, hosts, Worker, Core and Control commits, the lease script's digest and the evidence
+path beside each item when it is observed.
+
+Constructed and tested without a real host: recorded invocations in the execution
+adapter's place, stand-in service lifetimes over one journal directory, a stand-in lease
+backend and Studio, and harmless local processes for the stop itself. Nothing in the
+service constructs a supervisor, and nothing below has been observed. See
+[recovery](RECOVERY.md).
+
+Not yet possible on any host, and why:
+
+| Item | What is missing |
+|---|---|
+| Releasing a reservation after a service restart | The pinned lease backend has no operation that reconciles an earlier run's reservation. Until it has one, a restart with a reservation held leaves the Worker unavailable, by design. |
+| Stopping a real test process after a restart | The execution adapter does not report the process it started, and it is not bound to the Worker (D-05). |
+| Expiry, replacement and a restarted Studio from a real controller | No controller route renews, invalidates or presents itself to the Worker. |
+
+Pending:
+
+- [ ] With a real unit partition running, the Studio is disconnected for longer than
+      ninety seconds. The Worker stops that attempt's test process group and nothing
+      else, the menu reads **Attempt fenced: Authorization expired**, the simulator is
+      shut down and its place released, and the evidence directory holds what the run
+      left plus the stop's log.
+- [ ] The Worker's Mac sleeps for longer than ninety seconds mid-run. On wake the
+      attempt is fenced at once, however short the time awake.
+- [ ] The Studio gives a running partition to a new attempt. A pass the old attempt
+      then reports is shown as unable to verify, its receipt reads **Receipt withheld —
+      attempt no longer current**, and the Studio's gate does not count it.
+- [ ] The Studio is restarted mid-run. The attempt is fenced as **Studio restarted**,
+      and a receipt completed before the restart is still accepted.
+- [ ] The same finished result sent twice, and the same order sent twice, change nothing.
+- [ ] The Worker's service is stopped mid-run and started again. The menu shows the
+      attempt fenced as **Worker service restarted**, the recorded test process is
+      stopped, no other process on the Mac is, and no new order is taken until the
+      reservation is settled.
+- [ ] A receipt for a genuine test failure whose upload was interrupted by a service
+      restart reaches the Studio afterwards unchanged, and the Studio does not order the
+      partition again as infrastructure recovery.
+- [ ] A test process that cannot be confirmed gone leaves the simulator place
+      unavailable, and the menu reads **Capacity quarantined — cleanup not confirmed**.
+- [ ] After a run that left a process behind, a different process is given the same
+      number (or the Mac is restarted). Nothing is signalled, and the menu reads
+      **Process number reused — nothing stopped** or shows the process as stopped after
+      a restart of the Mac.
+- [ ] A journal made unreadable by hand makes the Worker refuse new work and say
+      **Recovery record unreadable — new work refused**; it is not rewritten.
+
 ## Other sections
 
-Lifecycle, the rest of pairing, readiness, recovery, simulator UI and visual first-look
-acceptance remain pending in their owning slices and are not yet listed here.
+Lifecycle, the rest of pairing, readiness, pause and drain, simulator UI and visual
+first-look acceptance remain pending in their owning slices and are not yet listed here.

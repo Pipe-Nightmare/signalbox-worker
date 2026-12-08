@@ -120,8 +120,9 @@ does not recognise also reads as unknown. "Tests passed" never becomes "Gate pas
 ## Limits
 
 - The transport seam is provisional and nothing binds it to a controller connection.
-- The outbox is in memory only. Keeping completed receipts across a restart, and what a
-  superseded attempt's receipt may still do, belong to S-09.
+- Given the owner of attempt authority, the uploader keeps its outbox in the recovery
+  journal and withholds the receipt of an attempt that lost its authority; without one
+  the outbox is in memory only. See [recovery](RECOVERY.md).
 - The whole raw result is sent, file by file; nothing is compressed or deduplicated
   beyond files with the same bytes.
 - Logs can name paths on this Mac. They go only to the paired Studio.

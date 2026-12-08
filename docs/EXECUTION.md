@@ -139,11 +139,13 @@ referenced and the evidence stays where it is. Nothing is assumed free.
 
 ## Limits
 
-- Nothing renews an attempt during a run except a caller of `renew`. Routine renewal,
-  heartbeats during a run, fencing a lost attempt and reconciling a quarantined Worker
-  belong to S-09. Until then one unconfirmed cleanup leaves the Worker refusing orders
-  for the service's lifetime.
-- Attempt authority and cache references are in memory only.
+- Nothing renews an attempt during a run except a caller of `renew`; routine renewal
+  belongs to the controller route, which is not built. What happens when an attempt
+  loses its authority, and how an unconfirmed cleanup is settled, are in
+  [recovery](RECOVERY.md).
+- Attempt authority is kept in the recovery journal when the owner is given one. Cache
+  references are in memory only; reconciling references an unconfirmed attempt's
+  package again.
 - The production execution roots beneath configured BuildDrive storage are not chosen.
 - Collecting an attempt's evidence into a receipt and sending it are in [evidence](EVIDENCE.md). No receipt has gone to a
   real Studio.

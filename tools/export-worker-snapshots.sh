@@ -41,6 +41,13 @@ for fixture in delivered failed zero-tests interrupted repeated; do
   done
 done
 
+# Each recovery fixture replays one way an attempt loses its authority. It stops no process and contacts no Studio.
+for fixture in disconnect late-success restart restart-running quarantined; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --recovery-fixture "$fixture" --recovery-scratch "$scratch" --appearance "$appearance" --capture "$out/recovery-$fixture-$appearance.png" --state "$out/recovery-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

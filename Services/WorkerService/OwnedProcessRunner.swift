@@ -12,6 +12,9 @@ import Darwin
 // alive with the start time it recorded, its group is signalled. Once the leader is gone its number
 // may belong to something else, so nothing more is signalled and anything left is reported instead.
 // The log is created new, kept whatever happens, and never removed here.
+//
+// The same rule covers a process recorded by an earlier run of this service (`OwnedProcessInspector`, below):
+// it is signalled only while the kernel still gives it the start time that was recorded.
 
 /// The whole vocabulary. Only this file can make one.
 struct OwnedCommand: Equatable, Sendable {
@@ -52,13 +55,13 @@ final class OwnedProcessRunner: Sendable {
         var truncated: Bool { lock.lock(); defer { lock.unlock() }; return over }
         func overflow() { lock.lock(); over = true; lock.unlock() }
     }
-    private static func start(_ pid: Int32) -> UInt64? {
+    fileprivate static func start(_ pid: Int32) -> UInt64? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_uid == getuid(), info.pbi_start_tvsec > 0 else { return nil }
         return info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
     }
-    private static func groupEmpty(_ group: Int32) -> Bool { kill(-group, 0) != 0 && errno == ESRCH }
+    fileprivate static func groupEmpty(_ group: Int32) -> Bool { kill(-group, 0) != 0 && errno == ESRCH }
 
     /// Blocks until the command ends or `timeout` passes. `log` must not exist; it is created private
     /// and receives at most `outputLimit` bytes of the command's output.
@@ -135,5 +138,81 @@ struct SimulatorShutdown: OwnedSimulatorStopping {
     func shutdown(_ udid: UUID, log: URL) -> Bool {
         guard let outcome = try? OwnedProcessRunner().run(.simulatorShutdown(udid), log: log, timeout: timeout) else { return false }
         return outcome.exitStatus != nil && outcome.groupGone
+    }
+}
+
+/// What this Mac says now about a process this service once recorded as an attempt's own.
+enum OwnedProcessState: String, Codable, Sendable, CaseIterable {
+    /// No process has that number, or what is left of it runs nothing.
+    case gone
+    /// The recorded process, still there: same number, same start, this user's.
+    case running
+    /// The number now belongs to a different process. The recorded one is gone and this one is a stranger.
+    case replaced
+    /// This Mac would not say.
+    case unknown
+    var label: String {
+        switch self {
+        case .gone: "Owned process stopped"
+        case .running: "Owned process still running"
+        case .replaced: "Process number reused — nothing stopped"
+        case .unknown: "Owned process state unknown"
+        }
+    }
+}
+
+protocol OwnedProcessInspecting: Sendable {
+    func state(_ process: OwnedProcessRecord) -> OwnedProcessState
+    /// Stops the group the recorded process leads, only while it is provably still that process. True when
+    /// the process is gone and nothing is left in its group.
+    func stopGroup(_ process: OwnedProcessRecord) -> Bool
+}
+
+/// The kernel's own answer. Nothing is found by name, and nothing is signalled that is not the recorded
+/// process leading its own group.
+struct OwnedProcessInspector: OwnedProcessInspecting {
+    /// How long a stopped group gets to leave before the next step.
+    var grace: TimeInterval = 2
+
+    /// A running process of this user as it would be recorded.
+    static func record(of pid: Int32) -> OwnedProcessRecord? {
+        OwnedProcessRunner.start(pid).map { .init(processID: pid, startMicroseconds: $0) }
+    }
+
+    func state(_ process: OwnedProcessRecord) -> OwnedProcessState {
+        // Numbers at or below one are the kernel and launchd, never anything this service started.
+        guard process.processID > 1 else { return .unknown }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        errno = 0
+        guard proc_pidinfo(process.processID, PROC_PIDTBSDINFO, 0, &info, size) == size else { return errno == ESRCH ? .gone : .unknown }
+        // A zombie (status 5) has exited and only waits to be collected.
+        guard info.pbi_status != 5 else { return .gone }
+        guard info.pbi_uid == getuid(), info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec == process.startMicroseconds else { return .replaced }
+        return .running
+    }
+
+    func stopGroup(_ process: OwnedProcessRecord) -> Bool {
+        let pid = process.processID
+        switch state(process) {
+        case .replaced, .unknown: return false
+        // Once the leader is gone its number may lead someone else's group, so nothing is signalled.
+        case .gone: return OwnedProcessRunner.groupEmpty(pid)
+        case .running: break
+        }
+        // Only a leader of its own group, and never this service or the group this service runs in.
+        guard pid != getpid(), getpgid(pid) == pid, getpgid(getpid()) != pid else { return false }
+        for signal in [SIGTERM, SIGKILL] {
+            // Checked again before each signal: the process must still be the recorded one.
+            guard state(process) == .running, getpgid(pid) == pid else { break }
+            kill(-pid, signal)
+            let until = Date().addingTimeInterval(grace)
+            while state(process) == .running, Date() < until { Thread.sleep(forTimeInterval: 0.01) }
+        }
+        guard state(process) == .gone else { return false }
+        let until = Date().addingTimeInterval(grace)
+        var empty = OwnedProcessRunner.groupEmpty(pid)
+        while !empty, Date() < until { Thread.sleep(forTimeInterval: 0.01); empty = OwnedProcessRunner.groupEmpty(pid) }
+        return empty
     }
 }

@@ -342,7 +342,10 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         let later = Box<WorkerCapabilities?>(ArtifactPackageFixture.capabilities)
         let running = try prepare(scratch, script: script, capabilities: { later.value })
         hook.value = { later.value = nil }
-        #expect(refused(running.bench, running.order) == .adapter && running.bench.runner.authorizations.count == 1)
+        // The adapter stops its own run, finishes, and reports that it could not verify: not a pass, and nothing left held.
+        let stopped = try running.bench.executor.execute(running.order).report
+        #expect(stopped.verdict == .unableToVerify && stopped.exitCode == 2 && stopped.cleanupConfirmed == true && stopped.fence == nil)
+        #expect(running.bench.runner.authorizations.count == 1 && running.bench.executor.attempts.attempts.map(\.outcome) == [.infrastructureInconclusive])
     }
 
     @Test func executionRootsMustBeOwnedPrivateAndCanonical() throws {
@@ -413,20 +416,21 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         let hook = Box<(@Sendable () -> Void)?>(nil)
         var script = Script(tests: Fixture.passing)
         script.during = { hook.value?() }
-        // Ninety-one seconds without the controller: Core ends the attempt, and the adapter's next question is refused.
+        // Ninety-one seconds without the controller: Core ends the attempt and the adapter's next question is
+        // refused. The adapter then stops its own run and finishes, as the real one does (S-09; what happens
+        // when the stop cannot be confirmed is in RecoveryTests).
         let expired = try prepare(scratch, script: script)
         hook.value = { expired.bench.clock.advance(seconds: 91) }
-        #expect(refused(expired.bench, expired.order) == .adapter)
+        let fenced = try expired.bench.executor.execute(expired.order).report
         let record = try #require(expired.bench.executor.attempts.attempts.first)
-        #expect(record.outcome == .infrastructureInconclusive && record.endReason == .authorizationExpired && record.cleanup == .unconfirmed)
-        #expect(expired.bench.executor.attempts.workers.map(\.quarantined) == [true])
-        // Nothing was stopped or released for it, its evidence stays, and it is reported as refused, not as a result.
-        #expect(expired.bench.simulator.stopped.isEmpty && expired.bench.coordinator.snapshot().records.map(\.state) == [.admitted])
-        #expect(!expired.bench.backend.requests.contains { $0["operation"] == "release" } && expired.bench.cache.snapshot().pinned.count == 1)
-        #expect(names(expired.evidence) == ["invocation.json", "selection.json", "test.log", "test.xcresult"])
-        let status = expired.bench.executor.status
-        #expect(status.stage == .refused && status.refusal == "adapter" && status.verdict == nil && status.cleanupConfirmed == false)
-        #expect(status.refusalLabel == "Execution adapter refused" && expired.bench.executor.renew(expired.binding.attempt) == .notActive)
+        #expect(record.outcome == .infrastructureInconclusive && record.endReason == .authorizationExpired && record.cleanup == .confirmed)
+        #expect(expired.bench.executor.attempts.workers.map(\.quarantined) == [false])
+        // Its own simulator was stopped and its own reservation released, its evidence stays, and it is not a pass.
+        #expect(expired.bench.simulator.stopped == [expired.udid] && expired.bench.coordinator.snapshot().records.map(\.state) == [.released])
+        #expect(expired.bench.cache.snapshot().pinned.isEmpty)
+        #expect(names(expired.evidence) == ["invocation.json", "selection.json", "simulator-shutdown.log", "test.log", "test.xcresult"])
+        #expect(fenced.stage == .finished && fenced.verdict == .unableToVerify && fenced.exitCode == 2 && fenced.doubts == [.authority])
+        #expect(fenced.fence == .authorizationExpired && fenced.cleanupConfirmed == true && expired.bench.executor.renew(expired.binding.attempt) == .notActive)
 
         // The same two minutes with a renewal in the middle: still current, and it finishes.
         let renewed = try prepare(scratch, script: script)
@@ -805,10 +809,10 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
                     "Raw result", "Test log", "Cleanup confirmed", "Cleanup not confirmed", "Attempt generation",
                     "Fixture — recorded invocation, no Xcode run"]
         let labels = rows + ExecutionStage.allCases.map(\.label) + ExecutionVerdict.allCases.map(\.label) + ExecutionRefusal.labels
-        #expect(Set(labels).count == 34 && labels.count == 34)
+        #expect(Set(labels).count == 35 && labels.count == 35)
         // Every refusal reads as one of the translated labels, its own or the artifact receiver's.
         let refusals: [ExecutionRefusal] = [.busy, .artifactNotAdmitted, .artifactChanged, .simulatorUI, .pointerUI, .physicalDevice, .selectionUnsupported,
-                                            .workMismatch, .notReserved, .storage, .authority(.notActive), .adapter]
+                                            .workMismatch, .notReserved, .storage, .authority(.notActive), .journal, .adapter]
         #expect(refusals.map(\.label) == ExecutionRefusal.labels)
         #expect(ArtifactRefusalReason.labels.contains(ExecutionRefusal.capabilitiesUnknown.label) && ArtifactRefusalReason.labels.contains(ExecutionRefusal.eligibility(.xcodeMismatch).label))
         #expect(ExecutionRefusal.authority(.workerBusy).code == "workerBusy" && ExecutionRefusal.eligibility(.runtimeMismatch).code == "runtimeMismatch" && ExecutionRefusal.storage.code == "storage")
