@@ -44,6 +44,16 @@
 		8B42CF92D1DF5B9655262288 /* ReadinessFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7147D34B081F6E5A756232E6 /* ReadinessFixture.swift */; };
 		1A640219AEC08F85508F6EF8 /* ReadinessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8532B7CE848B8431839FB3C5 /* ReadinessView.swift */; };
 		D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E65DD799BC1412EBA22971C /* ReadinessTests.swift */; };
+		D1D4B998689048F073736F85 /* LeaseAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AE8280CC3B09C217790C929 /* LeaseAdapter.swift */; };
+		811DB777B94935B2B19FA56E /* LeaseAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AE8280CC3B09C217790C929 /* LeaseAdapter.swift */; };
+		4ACDE507071A84876BAF7191 /* AdmissionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC8A290819FD8E82B4441893 /* AdmissionCoordinator.swift */; };
+		7990E2C39B0FA8CF11EE345D /* AdmissionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC8A290819FD8E82B4441893 /* AdmissionCoordinator.swift */; };
+		E83B251B0D46CB987A71B657 /* AdmissionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0611D460BE3170E0E923071B /* AdmissionFixture.swift */; };
+		1DA41E1E351C42C8DF3D491F /* AdmissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C22F81FA72A84D64B5CF50 /* AdmissionView.swift */; };
+		64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ABF9CACBF970574D0B2485C /* AdmissionTests.swift */; };
+		5F2CBAAA08A0A637DFAA638B /* admission-competing.json in Resources */ = {isa = PBXBuildFile; fileRef = 5747763DC9C0E0982873D841 /* admission-competing.json */; };
+		A402EC1EB03A57FCBFB0E814 /* admission-unknown.json in Resources */ = {isa = PBXBuildFile; fileRef = 6960CA074C44E56753691EDF /* admission-unknown.json */; };
+		5221480F75758ACD9A1E8915 /* admission-cancelled.json in Resources */ = {isa = PBXBuildFile; fileRef = 047EEF96C24873A44BF14DE3 /* admission-cancelled.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -119,6 +129,14 @@
 		7147D34B081F6E5A756232E6 /* ReadinessFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ReadinessFixture.swift; sourceTree = "<group>"; };
 		8532B7CE848B8431839FB3C5 /* ReadinessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/ReadinessView.swift; sourceTree = "<group>"; };
 		7E65DD799BC1412EBA22971C /* ReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/ReadinessTests.swift; sourceTree = "<group>"; };
+		2AE8280CC3B09C217790C929 /* LeaseAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/LeaseAdapter.swift; sourceTree = "<group>"; };
+		AC8A290819FD8E82B4441893 /* AdmissionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/AdmissionCoordinator.swift; sourceTree = "<group>"; };
+		0611D460BE3170E0E923071B /* AdmissionFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/AdmissionFixture.swift; sourceTree = "<group>"; };
+		00C22F81FA72A84D64B5CF50 /* AdmissionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/AdmissionView.swift; sourceTree = "<group>"; };
+		0ABF9CACBF970574D0B2485C /* AdmissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/AdmissionTests.swift; sourceTree = "<group>"; };
+		5747763DC9C0E0982873D841 /* admission-competing.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-competing.json"; path = "Resources/Fixtures/admission-competing.json"; sourceTree = "<group>"; };
+		6960CA074C44E56753691EDF /* admission-unknown.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-unknown.json"; path = "Resources/Fixtures/admission-unknown.json"; sourceTree = "<group>"; };
+		047EEF96C24873A44BF14DE3 /* admission-cancelled.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-cancelled.json"; path = "Resources/Fixtures/admission-cancelled.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,6 +181,14 @@
 			isa = PBXGroup;
 			children = (
 				73E469DD2EA2BD6965D47241 /* Assets.xcassets */,
+				2AE8280CC3B09C217790C929 /* LeaseAdapter.swift */,
+				AC8A290819FD8E82B4441893 /* AdmissionCoordinator.swift */,
+				0611D460BE3170E0E923071B /* AdmissionFixture.swift */,
+				00C22F81FA72A84D64B5CF50 /* AdmissionView.swift */,
+				0ABF9CACBF970574D0B2485C /* AdmissionTests.swift */,
+				5747763DC9C0E0982873D841 /* admission-competing.json */,
+				6960CA074C44E56753691EDF /* admission-unknown.json */,
+				047EEF96C24873A44BF14DE3 /* admission-cancelled.json */,
 				7E65DD799BC1412EBA22971C /* ReadinessTests.swift */,
 				8532B7CE848B8431839FB3C5 /* ReadinessView.swift */,
 				7147D34B081F6E5A756232E6 /* ReadinessFixture.swift */,
@@ -317,6 +343,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5F2CBAAA08A0A637DFAA638B /* admission-competing.json in Resources */,
+				A402EC1EB03A57FCBFB0E814 /* admission-unknown.json in Resources */,
+				5221480F75758ACD9A1E8915 /* admission-cancelled.json in Resources */,
 				7B4D492DD927D36466EE3914 /* Assets.xcassets in Resources */,
 				2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */,
 				76E81DC3BB763FC04BB788C0 /* active.json in Resources */,
@@ -342,6 +371,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D1D4B998689048F073736F85 /* LeaseAdapter.swift in Sources */,
+				4ACDE507071A84876BAF7191 /* AdmissionCoordinator.swift in Sources */,
+				E83B251B0D46CB987A71B657 /* AdmissionFixture.swift in Sources */,
+				1DA41E1E351C42C8DF3D491F /* AdmissionView.swift in Sources */,
 				1A640219AEC08F85508F6EF8 /* ReadinessView.swift in Sources */,
 				8B42CF92D1DF5B9655262288 /* ReadinessFixture.swift in Sources */,
 				B187E59C5B37FF8C0EDCE32D /* HeartbeatPublisher.swift in Sources */,
@@ -362,6 +395,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
 				C052EC3D2695E72DF96D47D2 /* ServiceLifecycleTests.swift in Sources */,
@@ -373,6 +407,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				811DB777B94935B2B19FA56E /* LeaseAdapter.swift in Sources */,
+				7990E2C39B0FA8CF11EE345D /* AdmissionCoordinator.swift in Sources */,
 				06AFEAA035F09B82C8F6FD71 /* HeartbeatPublisher.swift in Sources */,
 				4AFA61E7A973A82AD95788BE /* ReadinessCollector.swift in Sources */,
 				6938D06C2DF8A1C16C1AC301 /* ServiceLifecycle.swift in Sources */,
@@ -695,7 +731,7 @@
 			repositoryURL = "https://github.com/Pipe-Nightmare/signalbox-core.git";
 			requirement = {
 				kind = revision;
-				revision = 456a8f3d6ce4b8642cd727480ecd449ce5ef2e1d;
+				revision = d56f1ca8e8930656581c3bac222c9e1b3608d4fd;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

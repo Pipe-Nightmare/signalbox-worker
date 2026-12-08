@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-04 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary and read-only readiness; the other nine slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-05 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness and one-simulator admission; the other eight slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -68,7 +68,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-02~~ | ~~The service outlives its menu app~~ | Closing and reopening the client reconnects to the same per-user service session | S-01 | 2026-12-06 | W0 |
 | ~~S-03~~ | ~~Only the paired Studio can assign work~~ | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | 2026-12-06 | W1 |
 | ~~S-04~~ | ~~Readiness says why work cannot start~~ | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | 2026-12-08 | W1 |
-| S-05 | Competing jobs wait for the same simulator | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | | W1 |
+| ~~S-05~~ | ~~Competing jobs wait for the same simulator~~ | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | 2026-12-08 | W1 |
 | S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | | W1 |
 | S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | | W1 |
 | S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | | W1 |
@@ -77,26 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-05 — Competing jobs wait for the same simulator
-
-**Feature** F-03 — One globally admitted simulator, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/AdmissionCoordinator.swift`, `Services/WorkerService/LeaseAdapter.swift`, `Tests/WorkerTests/AdmissionTests.swift`, `docs/ACCEPTANCE.md` admission checklist.
-
-**Context** Use [global admission](SPEC.md#global-admission-and-owned-resources). claude-config must first land its pure authoritative observation/lease adapter; its exact prerequisite commit is recorded before implementation. One supervisor and execution user cover all repo jobs plus unmanaged local simulators. Unknown observation blocks new admission. Retain original tickets and do not forward a Studio PID as local landing entitlement.
-Dependencies: S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- two simultaneous gate requests grant only one capacity claim; the second retains the same visible ticket;
-- an unmanaged local simulator occupies capacity; stale/unreadable observation refuses new execution;
-- only one machine/user supervisor is authoritative across clients; local and controller jobs share capacity;
-- release checks machine/session/process-start ownership; foreign/stale claims cannot be released;
-- no compilation slot, Studio simulator place or forged BUILD_LEASE_FRONT_PID is requested; wait/count labels cover all five locales.
-
-**Demonstrate** Replay competing jobs and unmanaged-use fixtures and inspect claim/ticket records; real concurrent-host acceptance remains pending until two real requests and local unmanaged use are observed safely.
-
-**Out of scope** Artifact cache S-06; no test launch or cleanup of somebody else’s simulator.
 
 ### S-06 — Only the exact artifact becomes runnable
 

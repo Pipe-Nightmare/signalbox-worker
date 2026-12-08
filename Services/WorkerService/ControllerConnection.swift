@@ -228,6 +228,12 @@ final class ControllerConnection: @unchecked Sendable {
         let frame = ControlFrame(version: .init(major: 1, minor: 1), requestID: UUID(), operation: .readinessSnapshot(snapshot))
         try await stream.write(ControlFrameCodec.encode(frame)); try store.authorize(peer)
     }
+    /// Admission replies are protocol 1.2 only; an older meaning is never reused for them.
+    func sendAdmission(_ response: AdmissionResponse) async throws {
+        let (stream, _, peer) = try channels(); try store.authorize(peer)
+        let frame = ControlFrame(version: .init(major: 1, minor: 2), requestID: UUID(), operation: .admissionResponse(response))
+        try await stream.write(ControlFrameCodec.encode(frame)); try store.authorize(peer)
+    }
     func sendBulk(_ bytes: Data) async throws {
         guard !bytes.isEmpty, bytes.count <= 65_536 else { throw PairingFailure.oversized }
         let (_, stream, peer) = try channels(); try store.authorize(peer)
@@ -320,6 +326,10 @@ final class ControllerConnection: @unchecked Sendable {
     func publishSnapshot(_ snapshot: ReadinessSnapshot) async throws {
         guard connected, let connection else { throw PairingFailure.closed }
         try await connection.sendSnapshot(snapshot)
+    }
+    func publishAdmission(_ response: AdmissionResponse) async throws {
+        guard connected, let connection else { throw PairingFailure.closed }
+        try await connection.sendAdmission(response)
     }
     func shutdown() { loop?.cancel(); loop = nil; connected = false; connection?.close() }
     private func start() {

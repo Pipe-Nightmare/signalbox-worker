@@ -10,6 +10,9 @@ A quiet menu bar app for Signalbox’s remote test workers.
 | [Development guide](DEVELOPMENT.md) | Setup requirements, commands and current implementation. |
 | [Native foundation](NATIVE-FOUNDATION.md) | Fixture rendering, test seams and dependency ownership. |
 | [Developer installation](INSTALLATION.md) | Signed service setup and local diagnostics. |
+| [Readiness](READINESS.md) | What the Worker observes before it may take work. |
+| [Simulator admission](ADMISSION.md) | How requests wait for the one simulator. |
+| [Acceptance](ACCEPTANCE.md) | Real-host checks still owed. |
 | [Integration map](INTEGRATION.md) | Component ownership and dependencies. |
 | [Contributing](CONTRIBUTING.md) | Reports, focused changes and verification evidence. |
 | [Security](SECURITY.md) | Private vulnerability reporting. |

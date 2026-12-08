@@ -1,0 +1,106 @@
+# Worker simulator admission
+
+The Worker asks one machine-local authority before any job may use the laptop's single
+simulator, and never reports a reservation that authority did not grant.
+
+Construction only. No test is launched, no simulator is booted, stopped or cleaned, and
+no real host has been observed. Execution stays disabled; see
+[acceptance](ACCEPTANCE.md) for what is still owed.
+
+## What decides
+
+The decision belongs to the private lease script in `claude-config`, pinned by exact
+digest (D-04): `scripts/simulator-lease.py`, SHA-256
+`94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2`, revision
+`9ce89dc892f865b2c068b54a815b33e01c944a1f`. Its `worker-service` operation is the only
+one the Worker starts. That script owns the one-simulator policy, the queue order, the
+unmanaged-simulator and stale-inventory checks, the exclusive per-machine supervisor
+lock and the ownership checks on release. The Worker reimplements none of them.
+
+The wire contract is Core's admission vocabulary at protocol 1.2, pinned at Core
+`d56f1ca8e8930656581c3bac222c9e1b3608d4fd`. The Worker advertises protocol 1.2 and
+accepts `admissionRequest` only from the pinned, authenticated controller.
+
+## Pieces
+
+| File | Role |
+|---|---|
+| `Services/WorkerService/LeaseAdapter.swift` | Backend request lines, strict reply decoding, trusted enrollment and the one owned child process. |
+| `Services/WorkerService/AdmissionCoordinator.swift` | The serial journal that turns Core requests into backend exchanges and Core responses; `AdmissionService` routes authenticated controller frames to it. |
+| `Services/WorkerService/AdmissionFixture.swift` | App-only strict replay of recorded backend transcripts. Not compiled into the helper. |
+| `Apps/Worker/AdmissionView.swift` | Native view and headless capture of a replayed journal. |
+| `tools/record-admission-fixtures.py` | Records the transcripts from the pinned script. |
+
+## Rules the Worker enforces
+
+- **One owner.** One coordinator per service process serialises every request; one
+  backend child is started on first use and is never restarted after a failure. The
+  backend's own supervisor lock makes a second service on the same Mac fail closed.
+- **Same ticket while waiting.** The ticket a controller sees is a Worker-made opaque
+  handle, created once per reservation and unchanged across waiting, reserved, held and
+  finished states. The backend's private token never leaves the service.
+- **One reservation.** A reply that would give a second reservation while one is held
+  is not reported; the backend is fenced (closed for this service lifetime) and the
+  reply becomes `unknown`.
+- **Unknown blocks.** With no readiness report, or with any readiness blocker other
+  than "capacity occupied", acquire and poll answer `blocked` without asking the
+  backend. Cancel and release are never blocked by readiness. Occupied capacity is the
+  backend's question, which is how a request waits behind an unmanaged simulator.
+- **Ownership.** The first reply pins the backend's machine, user, boot session,
+  process and process start; a later reply from any other owner fences the backend.
+  Release and cancel need the exact ticket for the exact reservation. A release whose
+  simulator shutdown the backend cannot confirm stays held, not freed.
+- **Nothing borrowed.** The child runs `/usr/bin/python3 -B <script> worker-service
+  --enrollment <file>` with only `PATH`, `LC_ALL`, `PYTHONDONTWRITEBYTECODE` and `HOME`.
+  No compilation slot, Studio simulator place, frontend PID or capacity override can be
+  named, and the request vocabulary is `acquire`, `poll`, `cancel`, `release` only.
+- **Bounded.** Request lines are under 4096 bytes, replies under 65,536; the journal
+  holds 64 reservations and only finished ones leave it. Diagnostics are inert text
+  with paths withheld.
+- **Service hold.** A reserved or held reservation keeps the per-user service from an
+  idle stop. A stopping service refuses new requests.
+
+## Production state
+
+Admission needs `~/Library/Application Support/Signalbox/worker-enrollment.json`: a
+regular file owned by the user, not readable by group or other, at most 4096 bytes, not
+reached through a link, naming this user and the `worker-one-simulator-v1` context.
+Nothing in this repository creates it. Without it, or with a script whose digest differs
+from the pin, the backend cannot start and every request answers `unknown` with
+"Admission backend unavailable". That is intended until host enrolment is accepted.
+
+The live service menu does not show the journal yet: `AdmissionView` renders fixture
+replays only, and the helper's snapshot is not carried over local XPC.
+
+There is no local (same-Mac) request route. No native owner yet vouches for a local run,
+so only the paired controller can ask. Local jobs made through the lease script itself
+share the same backend and capacity.
+
+## Fixtures
+
+`Resources/Fixtures/admission-{competing,unknown,cancelled}.json` are transcripts
+recorded from the pinned script with injected host, process, simulator inventory, clock
+and token providers, in an isolated lease root. Replay hands back a recorded reply only
+for the exact next recorded request, and refuses a transcript whose digest or revision
+differs from the pin.
+
+After a reviewed re-pin, re-record and commit them:
+
+```sh
+python3 -B tools/record-admission-fixtures.py --scratch "$HOME/BuildDrive/scratch/signalbox-worker-admission"
+```
+
+The recorder refuses a script whose digest differs from the Worker's pin and writes
+nothing into the tooling checkout.
+
+## Native output
+
+After the canonical gate, with a new absolute PNG/JSON path:
+
+```sh
+SIGNALBOX_WORKER_ARENA="<gate arena>" ./tools/run-worker.sh --built --admission-fixture competing --capture "$HOME/BuildDrive/evidence/new-admission.png" --state "$HOME/BuildDrive/evidence/new-admission.json"
+```
+
+Fixture names are `competing`, `unknown` and `cancelled`; both appearances and
+`en|es|de|fr|ja` are supported. The JSON records every exchange, the journal, the most
+reservations held at once and `executionEnabled: false`.

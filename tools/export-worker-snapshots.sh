@@ -12,6 +12,12 @@ for fixture in active idle unknown long-title; do
   done
 done
 
+for fixture in competing unknown cancelled; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --admission-fixture "$fixture" --appearance "$appearance" --capture "$out/admission-$fixture-$appearance.png" --state "$out/admission-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

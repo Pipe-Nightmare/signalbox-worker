@@ -101,8 +101,8 @@ final class PairingStore: @unchecked Sendable {
     func frame(_ bytes: Data, peer: PresentedController) throws -> ControlFrame {
         lock.lock(); defer { lock.unlock() }
         let frame = try ControlFrameCodec.authorize(bytes, approval: approval, peer: peer)
-        // Later slices implement admission/cancellation. A paired peer cannot execute yet.
-        guard frame.operation.kind == .heartbeat || frame.operation.kind == .requestSnapshot || frame.operation.kind == .readinessContext else { throw PairingFailure.wrongOperation }
+        // Simulator admission is a reservation only. A paired peer still cannot execute, pause or cancel.
+        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
         return frame
     }
 }

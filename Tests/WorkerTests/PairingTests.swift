@@ -11,7 +11,7 @@ private final class PairingClock: @unchecked Sendable {
     func now() -> UInt64 { lock.lock(); defer { lock.unlock() }; return time }
     func expire() { lock.lock(); time += 120_000_000_000; lock.unlock() }
 }
-private final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
+final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     private let lock = NSLock()
     let fingerprint = PairingFixture.peer.fingerprint
     private var input = Data()
@@ -75,7 +75,7 @@ private final class ControllerFixtureStream: ControllerByteStream, @unchecked Se
     }
     func bulkIsHeld() -> Bool { lock.lock(); defer { lock.unlock() }; return didHoldBulk }
 }
-private final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
+final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     private let lock = NSLock()
     private var streams: [ControllerFixtureStream] = []
     private var pins: [PublicKeyFingerprint?] = []

@@ -1,0 +1,322 @@
+import Foundation
+import SignalboxCore
+
+/// Where a request entered. Derived by the authenticated route, never read from a request.
+enum AdmissionOrigin: String, Codable, Sendable { case local, controller }
+
+/// Display evidence for one reservation. The backend's private token and owner stay inside
+/// the coordinator; `ticket` is this service's own opaque handle.
+struct AdmissionRecord: Codable, Equatable, Sendable {
+    let binding: AdmissionBinding
+    let origin: AdmissionOrigin
+    let label: String
+    var state: AdmissionState
+    var ticket: UUID?
+    var order: UInt64?
+    var position: UInt64?
+    var diagnostics: [String] = []
+    var holdsCapacity: Bool { state == .admitted || state == .quarantined }
+    /// Anything the backend may still hold, including an outcome nobody could confirm.
+    var isLive: Bool { [.waiting, .admitted, .quarantined, .unknown].contains(state) }
+}
+struct AdmissionSnapshot: Codable, Equatable, Sendable {
+    var records: [AdmissionRecord] = []
+    /// False once the backend failed mid-exchange: what it still holds is unknown, not free.
+    var current = true
+    var reserved: Int { records.filter(\.holdsCapacity).count }
+    var waiting: Int { records.filter { $0.state == .waiting }.count }
+}
+extension AdmissionState {
+    var label: String {
+        switch self {
+        case .waiting: "Waiting for the simulator"
+        case .admitted: "Simulator reserved"
+        case .blocked: "Admission blocked"
+        case .refused: "Admission refused"
+        case .cancelled: "Reservation cancelled"
+        case .released: "Reservation released"
+        case .quarantined: "Reservation held — shutdown not confirmed"
+        case .unknown: "Admission unknown"
+        }
+    }
+}
+
+/// One serial owner of simulator admission for this machine and user. It journals each
+/// exact attempt, keeps the ticket it first handed out, and leaves every capacity decision
+/// to the pinned lease backend. It never starts, stops or cleans a simulator.
+final class AdmissionCoordinator: @unchecked Sendable {
+    static let journalLimit = 64
+    private struct Entry {
+        var record: AdmissionRecord
+        var token: String?
+        var lastSequence: UInt64
+        var lastRequestID: UUID
+        var lastRequest: AdmissionRequest
+        var lastResponse: AdmissionResponse?
+    }
+    private let source: SourceIdentity
+    private let generation: UUID
+    private let open: @Sendable () throws -> any LeaseBackend
+    private let holdService: @Sendable (String?) -> Bool
+    private let makeTicket: @Sendable () -> UUID
+    private let serial = NSLock()
+    private let published = NSLock()
+    private var backend: (any LeaseBackend)?
+    private var owner: LeaseOwner?
+    private var fenced = false
+    private var sequence: UInt64 = 0
+    private var entries: [UUID: Entry] = [:]
+    private var arrival: [UUID] = []
+    private var latest = AdmissionSnapshot()
+
+    /// `holdService` is the supervisor's atomic work seam: it is told the supplied title of
+    /// the work that keeps the service alive, or nil, and refuses once the service is stopping.
+    init(source: SourceIdentity, generation: UUID = UUID(), open: @escaping @Sendable () throws -> any LeaseBackend,
+         holdService: @escaping @Sendable (String?) -> Bool = { _ in true },
+         makeTicket: @escaping @Sendable () -> UUID = { UUID() }) {
+        self.source = source; self.generation = generation; self.open = open
+        self.holdService = holdService; self.makeTicket = makeTicket
+    }
+    func snapshot() -> AdmissionSnapshot { published.lock(); defer { published.unlock() }; return latest }
+
+    /// One whole exchange: validation, at most one backend call, journal update, reply.
+    /// `blockers` are the service's own readiness reasons; they stop new and waiting work
+    /// from being admitted but never stand in the way of cancelling or releasing.
+    func handle(_ request: AdmissionRequest, requestID: UUID, origin: AdmissionOrigin, blockers: [String] = []) -> AdmissionResponse {
+        serial.lock(); defer { serial.unlock() }
+        let key = request.binding.backendAttemptID
+        if let entry = entries[key], entry.lastRequestID == requestID {
+            // An identical retry gets the original answer; nothing is asked of the backend twice.
+            if entry.lastRequest == request, entry.record.origin == origin, let cached = entry.lastResponse { return cached }
+            return reply(request, requestID, .refused, entry: nil, ["Request identity reused with different content"])
+        }
+        let frame = ControlFrame(version: .init(major: 1, minor: 2), requestID: requestID, operation: .admissionRequest(request))
+        guard (try? ControlFrameCodec.encode(frame)) != nil, let udid = UUID(uuidString: request.binding.resource.localResourceID) else {
+            return reply(request, requestID, .refused, entry: nil, ["Malformed admission request"])
+        }
+        guard request.binding.resource.machine == source.machine else {
+            return reply(request, requestID, .refused, entry: nil, ["Resource belongs to another machine"])
+        }
+        let wire: LeaseRequest
+        if var entry = entries[key] {
+            guard entry.record.binding == request.binding, entry.record.origin == origin else {
+                return reply(request, requestID, .refused, entry: nil, ["Reservation identity belongs to another request"])
+            }
+            guard request.sequence > entry.lastSequence else {
+                return reply(request, requestID, .refused, entry: entry, ["Request out of order"])
+            }
+            guard entry.record.isLive else {
+                return reply(request, requestID, .refused, entry: entry, ["Reservation already finished"])
+            }
+            if let ticket = request.action.ticket, ticket != entry.record.ticket {
+                return reply(request, requestID, .refused, entry: nil, ["Ticket does not belong to this reservation"])
+            }
+            switch request.action {
+            case .acquire(let label):
+                guard label == entry.record.label else {
+                    return reply(request, requestID, .refused, entry: entry, ["Reservation identity belongs to another request"])
+                }
+                wire = .acquire(attempt: key, udid: udid, client: origin == .local ? .local : .controller, label: label)
+            case .poll: wire = .poll(attempt: key)
+            case .cancelReservation, .release:
+                guard let token = entry.token else {
+                    return reply(request, requestID, .refused, entry: entry, ["No reservation to give up"])
+                }
+                wire = request.action.kind == .release ? .release(attempt: key, token: token) : .cancel(attempt: key, token: token)
+            }
+            if !blockers.isEmpty, [.acquire, .poll].contains(request.action.kind), !entry.record.holdsCapacity {
+                entry.record.diagnostics = Self.diagnostics(blockers)
+                return journal(&entry, request, requestID, state: .blocked, keepState: true)
+            }
+            return journal(&entry, request, requestID, exchange(wire, request, udid, entry))
+        }
+        guard case .acquire(let label) = request.action else {
+            return reply(request, requestID, .refused, entry: nil, ["Unknown reservation"])
+        }
+        guard !entries.values.contains(where: { $0.record.binding.attempt == request.binding.attempt && $0.record.isLive }) else {
+            return reply(request, requestID, .refused, entry: nil, ["Attempt already has a reservation identity"])
+        }
+        prune()
+        guard entries.count < Self.journalLimit else {
+            return reply(request, requestID, .refused, entry: nil, ["Admission journal full"])
+        }
+        guard blockers.isEmpty else { return reply(request, requestID, .blocked, entry: nil, blockers) }
+        guard holdService(heldTitle() ?? label) else {
+            return reply(request, requestID, .refused, entry: nil, ["Service is stopping"])
+        }
+        var entry = Entry(record: .init(binding: request.binding, origin: origin, label: label, state: .unknown),
+                          token: nil, lastSequence: 0, lastRequestID: requestID, lastRequest: request, lastResponse: nil)
+        wire = .acquire(attempt: key, udid: udid, client: origin == .local ? .local : .controller, label: label)
+        let outcome = exchange(wire, request, udid, entry)
+        if case .answered(let state, _, _, _, let detail) = outcome, [.blocked, .refused].contains(state) {
+            // The backend created nothing for a blocked or rejected first request.
+            _ = holdService(heldTitle())
+            return reply(request, requestID, state, entry: nil, detail)
+        }
+        if case .unavailable(let detail) = outcome {
+            // Nothing was sent for this new request, so it cannot have reserved anything.
+            _ = holdService(heldTitle())
+            return reply(request, requestID, .unknown, entry: nil, detail)
+        }
+        arrival.append(key)
+        return journal(&entry, request, requestID, outcome)
+    }
+
+    private enum Outcome {
+        case answered(AdmissionState, token: String?, order: UInt64?, position: UInt64?, [String])
+        /// Nothing was sent: no backend could be started, or it is already fenced.
+        case unavailable([String])
+        /// A backend existed and the exchange failed: its state is unknown and it is fenced.
+        case uncertain([String])
+    }
+    private func exchange(_ wire: LeaseRequest, _ request: AdmissionRequest, _ udid: UUID, _ entry: Entry) -> Outcome {
+        // Fenced: nothing more is sent in this service lifetime, and nothing is assumed free.
+        guard !fenced else { return .unavailable(["Admission backend fenced after a failed exchange"]) }
+        if backend == nil {
+            do { backend = try open() } catch { return .unavailable(["Admission backend unavailable"]) }
+        }
+        do {
+            guard let backend else { throw AdmissionFailure.unavailable }
+            let answer = try LeaseReply.decode(try backend.exchange(try wire.line()))
+            if let reported = answer.owner {
+                if let owner { guard reported == owner else { throw AdmissionFailure.ownership } }
+                else {
+                    let known = backend.identity
+                    guard reported.machine_id == known.machine_id, reported.execution_uid == known.execution_uid,
+                          reported.pid == known.process_id, !reported.boot_session_id.isEmpty,
+                          !reported.process_start.isEmpty else { throw AdmissionFailure.ownership }
+                    owner = reported
+                }
+            }
+            guard answer.udid == nil || answer.udid == udid.uuidString,
+                  entry.token == nil || answer.token == nil || answer.token == entry.token,
+                  entry.record.order == nil || answer.order == nil || answer.order == entry.record.order else {
+                throw AdmissionFailure.invalid
+            }
+            let kind = request.action.kind
+            switch answer.state {
+            case .queued:
+                guard [.acquire, .poll].contains(kind) else { throw AdmissionFailure.invalid }
+                return .answered(.waiting, token: answer.token, order: answer.order, position: answer.position, [])
+            case .granted:
+                // One simulator for the whole Worker: a second reservation is never reported.
+                guard [.acquire, .poll].contains(kind),
+                      !entries.contains(where: { $0.key != request.binding.backendAttemptID && $0.value.record.holdsCapacity }) else {
+                    throw AdmissionFailure.invalid
+                }
+                return .answered(.admitted, token: answer.token, order: nil, position: nil, [])
+            case .blocked: return .answered(.blocked, token: nil, order: nil, position: nil, answer.blockers)
+            case .rejected: return .answered(.refused, token: nil, order: nil, position: nil, [answer.reason ?? ""])
+            case .cancelled:
+                guard kind == .cancelReservation else { throw AdmissionFailure.invalid }
+                return .answered(.cancelled, token: answer.token, order: nil, position: nil, [])
+            case .released:
+                guard kind == .release else { throw AdmissionFailure.invalid }
+                return .answered(.released, token: answer.token, order: nil, position: nil, [])
+            case .quarantined:
+                guard kind == .release else { throw AdmissionFailure.invalid }
+                return .answered(.quarantined, token: answer.token, order: nil, position: nil, answer.blockers)
+            }
+        } catch {
+            // Never restarted in this service lifetime; whatever it holds stays held.
+            fenced = true; backend?.close()
+            return .uncertain([error as? AdmissionFailure == .ownership ? "Admission backend identity changed" : "Admission backend exchange failed"])
+        }
+    }
+    private func journal(_ entry: inout Entry, _ request: AdmissionRequest, _ requestID: UUID, _ outcome: Outcome) -> AdmissionResponse {
+        switch outcome {
+        case .answered(let state, let token, let order, let position, let detail):
+            if let token { entry.token = token }
+            if let order { entry.record.order = order }
+            if entry.record.ticket == nil, entry.token != nil { entry.record.ticket = makeTicket() }
+            entry.record.diagnostics = Self.diagnostics(detail)
+            // A blocked or refused answer changes nothing the backend holds for this attempt.
+            let keep = [.blocked, .refused].contains(state)
+            if !keep { entry.record.position = position }
+            return journal(&entry, request, requestID, state: state, keepState: keep)
+        case .unavailable(let detail), .uncertain(let detail):
+            entry.record.diagnostics = Self.diagnostics(detail)
+            return journal(&entry, request, requestID, state: .unknown, keepState: true)
+        }
+    }
+    /// `keepState` answers with `state` while the journal keeps the last backend-confirmed one.
+    private func journal(_ entry: inout Entry, _ request: AdmissionRequest, _ requestID: UUID, state: AdmissionState, keepState: Bool) -> AdmissionResponse {
+        if !keepState { entry.record.state = state }
+        entry.lastSequence = request.sequence; entry.lastRequestID = requestID; entry.lastRequest = request
+        let response = reply(request, requestID, state, entry: entry, entry.record.diagnostics)
+        entry.lastResponse = response
+        entries[request.binding.backendAttemptID] = entry
+        _ = holdService(heldTitle())
+        publish()
+        return response
+    }
+    private func reply(_ request: AdmissionRequest, _ requestID: UUID, _ state: AdmissionState, entry: Entry?, _ detail: [String]) -> AdmissionResponse {
+        sequence += 1
+        let ticket = entry?.record.ticket
+        let needsTicket = [.waiting, .admitted, .cancelled, .released, .quarantined].contains(state)
+        // A state the contract requires a ticket for is never claimed without one.
+        let effective = needsTicket && (ticket == nil || (state == .waiting && (entry?.record.order == nil || entry?.record.position == nil))) ? AdmissionState.unknown : state
+        return .init(binding: request.binding, inReplyTo: requestID, requestSequence: request.sequence,
+                     action: request.action.kind, source: source, generation: generation, sequence: sequence,
+                     state: effective, ticket: ticket, order: ticket == nil ? nil : entry?.record.order,
+                     position: effective == .waiting ? entry?.record.position : nil, diagnostics: Self.diagnostics(detail))
+    }
+    private func heldTitle() -> String? {
+        arrival.compactMap { entries[$0]?.record }.first(where: \.isLive)?.label
+    }
+    private func prune() {
+        guard entries.count >= Self.journalLimit else { return }
+        // Only finished reservations leave the journal; a live or uncertain one never does.
+        for key in arrival where entries[key]?.record.isLive == false { entries[key] = nil }
+        arrival.removeAll { entries[$0] == nil }
+    }
+    private func publish() {
+        let value = AdmissionSnapshot(records: arrival.compactMap { entries[$0]?.record }, current: !fenced)
+        published.lock(); latest = value; published.unlock()
+    }
+    /// Bounded inert display text: at most 16 entries of 512 printable scalars, no paths.
+    static func diagnostics(_ values: [String]) -> [String] {
+        values.prefix(16).map { value in
+            let kept = String(String.UnicodeScalarView(value.unicodeScalars.prefix(512).map { scalar -> Unicode.Scalar in
+                switch scalar.properties.generalCategory {
+                case .control, .format, .surrogate, .privateUse, .unassigned, .lineSeparator, .paragraphSeparator, .spaceSeparator: " "
+                default: scalar
+                }
+            })).trimmingCharacters(in: .whitespaces)
+            return kept.isEmpty ? "Detail unavailable" : kept.contains("/") ? "Detail withheld" : kept
+        }
+    }
+}
+
+/// The service's one admission owner. Requests reach it only over the paired controller
+/// channel; there is no local route yet because no native owner can vouch for a local run.
+@MainActor final class AdmissionService {
+    private let coordinator: AdmissionCoordinator
+    private let queue = DispatchQueue(label: "com.signalbox.worker.admission")
+    /// Unknown readiness blocks; the composition supplies the service's current reasons.
+    var blockers: () -> [String] = { ["Observation unknown"] }
+    var send: (AdmissionResponse) async throws -> Void = { _ in throw PairingFailure.closed }
+    init(coordinator: AdmissionCoordinator) { self.coordinator = coordinator }
+    func snapshot() -> AdmissionSnapshot { coordinator.snapshot() }
+    /// Called only after the pinned controller's frame was authenticated and authorized.
+    func handleControl(_ frame: ControlFrame) async throws {
+        guard frame.version.major == 1, frame.version.minor >= 2,
+              case .admissionRequest(let request) = frame.operation else { throw PairingFailure.wrongOperation }
+        let coordinator = coordinator, reasons = blockers(), identifier = frame.requestID
+        // Backend pipe I/O blocks, so it runs on this owner's serial queue, never a cooperative thread.
+        let response = await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: coordinator.handle(request, requestID: identifier, origin: .controller, blockers: reasons)) }
+        }
+        try await send(response)
+    }
+    /// The helper's control vocabulary: admission is handled here, the rest stays with readiness.
+    func route(_ frame: ControlFrame, otherwise: (ControlFrame) async throws -> Void) async throws {
+        if frame.operation.kind == .admissionRequest { try await handleControl(frame) }
+        else { try await otherwise(frame) }
+    }
+    /// Production composition: the pinned backend, started on first use from trusted enrollment.
+    static func production(machine: MachineIdentity, holdService: @escaping @Sendable (String?) -> Bool) -> AdmissionService {
+        .init(coordinator: .init(source: .init(machine: machine, localSourceID: "worker-admission"),
+            open: { try LeaseChild(LeaseChild.launch()) }, holdService: holdService))
+    }
+}

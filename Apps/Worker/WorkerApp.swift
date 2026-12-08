@@ -11,6 +11,7 @@ struct WorkerOptions: Equatable {
     var readinessToolRoot: String?
     var readinessFixture: String?
     var pairingFixture: String?
+    var admissionFixture: String?
     var capture: String?
     var stateOutput: String?
     static func parse(_ arguments: [String]) throws -> Self {
@@ -22,6 +23,7 @@ struct WorkerOptions: Equatable {
             case "--readiness-tool-root": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.readinessToolRoot = value
             case "--readiness-observation": guard value == "local" else { throw Invalid.arguments }; result.readinessLocal = true
             case "--readiness-fixture": guard ReadinessFixture.names.contains(value) else { throw Invalid.arguments }; result.readinessFixture = value
+            case "--admission-fixture": guard AdmissionFixture.names.contains(value) else { throw Invalid.arguments }; result.admissionFixture = value
             case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
@@ -60,6 +62,15 @@ struct WorkerOptions: Equatable {
             if let stateOutput { try JSONEncoder().encode(contact).write(to: URL(fileURLWithPath: stateOutput)) }
             return
         }
+        if let name = admissionFixture {
+            let replay = try AdmissionFixture.replay(name)
+            try NativeAdmissionCapture.png(replay: replay, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(replay).write(to: URL(fileURLWithPath: stateOutput))
+            }
+            return
+        }
         if let mode = pairingFixture {
             let record = try PairingFixture.run()
             var snapshot = record.snapshot
@@ -85,7 +96,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()

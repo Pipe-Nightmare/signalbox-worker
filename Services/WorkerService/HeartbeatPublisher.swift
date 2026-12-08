@@ -130,6 +130,12 @@ struct NativeReadinessReceiver: Sendable {
         }
     }
     var onSnapshotResponse: (ReadinessSnapshot) async throws -> Void = { _ in }
+    /// Why new simulator work may not be admitted now. Occupancy is left out: a busy
+    /// simulator is for the lease backend to queue behind, never a reason to refuse a ticket.
+    func admissionBlockers() -> [String] {
+        guard let report = latest?.report else { return ["Observation unknown"] }
+        return report.blockers.filter { $0 != .capacityOccupied }.map(\.label)
+    }
     func clearControllerContext() async { policy = nil; await sample(significant: true) }
     func start() {
         guard loop == nil else { return }

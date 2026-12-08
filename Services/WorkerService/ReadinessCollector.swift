@@ -172,7 +172,7 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
             result.capabilities = .init(architecture: architecture, operatingSystemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                 operatingSystemBuild: String(cString: osBuild), xcodeVersion: xcode, xcodeBuild: build,
                 simulators: simulators.sorted { $0.runtimeIdentifier < $1.runtimeIdentifier }, verifierVersion: verifierHash,
-                protocolVersion: .init(major: 1, minor: 1), availableStorageBytes: free.uint64Value,
+                protocolVersion: .init(major: 1, minor: 2), availableStorageBytes: free.uint64Value,
                 capacities: [.init(poolKind: "simulator", count: 1)], allowedWorkKinds: [.simulatorUnit])
         } catch { result.issues.append("Required tools or storage unavailable") }
         return result

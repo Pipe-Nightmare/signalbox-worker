@@ -96,7 +96,13 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             ReadinessService.shared.activeWork = { supervisor.state().activeWorkID }
             ReadinessService.shared.onPublication = { value in try await PairingService.shared.publish(value) }
             ReadinessService.shared.onSnapshotResponse = { value in try await PairingService.shared.publishSnapshot(value) }
-            PairingService.shared.onControl = { frame in try await ReadinessService.shared.handleControl(frame) }
+            // One admission owner for the service lifetime; any ticket or reservation keeps the service alive.
+            let admission = AdmissionService.production(machine: ReadinessService.installationSource().machine, holdService: { supervisor.setActiveWork($0) })
+            admission.blockers = { ReadinessService.shared.admissionBlockers() }
+            admission.send = { response in try await PairingService.shared.publishAdmission(response) }
+            PairingService.shared.onControl = { frame in
+                try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
+            }
             PairingService.shared.onDisconnect = { await ReadinessService.shared.clearControllerContext() }
             ReadinessService.shared.start()
         }

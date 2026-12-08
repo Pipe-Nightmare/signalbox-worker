@@ -1,0 +1,127 @@
+{
+  "backend": {
+    "api_version": 1,
+    "revision": "9ce89dc892f865b2c068b54a815b33e01c944a1f",
+    "sha256": "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2"
+  },
+  "exchanges": [
+    {
+      "inventory": null,
+      "note": "Simulator inventory cannot be read",
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "client": "controller",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "simulator inventory stale",
+          "incomplete simulator inventory"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "step": {
+        "action": "acquire",
+        "attempt": "00000000-0000-0000-0000-000000005051",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "origin": "controller",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    {
+      "inventory": {
+        "00000000-0000-0000-0000-000000000001": "Shutdown",
+        "00000000-0000-0000-0000-000000000002": "Shutdown",
+        "stale": true
+      },
+      "note": "Simulator inventory is older than thirty seconds",
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "client": "controller",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "simulator inventory stale"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "step": {
+        "action": "acquire",
+        "attempt": "00000000-0000-0000-0000-000000005051",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "origin": "controller",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    {
+      "inventory": {
+        "00000000-0000-0000-0000-000000000001": "Shutdown",
+        "00000000-0000-0000-0000-000000000002": "Shutdown",
+        "00000000-0000-0000-0000-0000000000AA": "Booting"
+      },
+      "note": "A simulator is in a transitional state",
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "client": "controller",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "transitional or unknown simulator state"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "step": {
+        "action": "acquire",
+        "attempt": "00000000-0000-0000-0000-000000005051",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "origin": "controller",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      }
+    }
+  ],
+  "fixture": "unknown",
+  "identity": {
+    "execution_uid": 501,
+    "machine_id": "fixture-physical-host",
+    "process_id": 4242
+  },
+  "label": "Fixture — recorded from the pinned lease backend with injected host, process and inventory values. No simulator or live lease was used."
+}
