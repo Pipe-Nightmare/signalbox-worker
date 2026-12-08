@@ -2,12 +2,14 @@
 
 Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. S-01 to S-06 establish the native fixture, signed per-user lifecycle, fixture-backed pairing boundary, read-only readiness, one-simulator admission and exact artifact admission; the other 7 slices remain planned. The complete seven-feature cut is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with no unsliced construction and all acceptance pending. Existing slice IDs, briefs and observable completion criteria are unchanged.
 
+Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and are taken ahead of the other open slices. F-02 now has unsliced construction, named in ROADMAP-LINKS.md.
+
 ## Assignment and order
 
 | Lane | Slices | Role | Eligible handoff |
 |---|---|---|---|
 | W0 | S-01, S-02, S-13 | Foundation, shared-file integration and final host rollout | S-01 after qualified core contracts; S-02 after S-01; S-13 only after every listed slice/paired prerequisite |
-| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10 | Pairing through safe execution, receipts and drain | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time |
+| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-14 then S-15 ahead of S-07 |
 | W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
 | W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement |
 
@@ -21,7 +23,7 @@ All paths are proposed until their slices create them. Read each slice’s **Own
 |---|---|
 | W0 integration owner | `SignalboxWorker.xcodeproj/**`; app/helper signing, entitlements, LaunchAgent configuration and target membership; `Apps/Worker/` app entry/composition and `Services/WorkerService/` service entry/composition; `Resources/Localizable.xcstrings` and any shared string catalogue; `test/run.sh`; `tools/run-worker.sh`; `tools/export-worker-snapshots.sh`; shared fixture clock/root/process/transport/executor seams and fixture transcript; dependency pins; common test support and snapshot fixture registry |
 | W0 foundation / rollout | `Services/WorkerService/FixtureSession.swift`, `ServiceLifecycle.swift`; `Apps/Worker/ServiceConnection.swift`; `Tests/WorkerTests/FixtureSessionTests.swift`, `ServiceLifecycleTests.swift`, `RolloutTests.swift`; final `docs/INSTALLATION.md`, `docs/ACCEPTANCE.md`, `docs/REVIEW.md` integration |
-| W1 until S-10 handoff | `PairingStore.swift`, `ControllerConnection.swift`, `ReadinessCollector.swift`, `HeartbeatPublisher.swift`, `AdmissionCoordinator.swift`, `AdmissionFixture.swift`, `LeaseAdapter.swift`, `ArtifactReceiver.swift`, `ArtifactCache.swift`, `ArtifactFixture.swift`, `PartitionExecutor.swift`, `OwnedProcessRunner.swift`, `ResultCollector.swift`, `ReceiptUploader.swift`, `AuthoritySupervisor.swift`, `RecoveryJournal.swift`, `DrainController.swift` under `Services/WorkerService/`; `Apps/Worker/PairingView.swift`, `ReadinessView.swift`, `AdmissionView.swift`, `ArtifactView.swift`, `AttemptDetailView.swift`, `WorkerControls.swift`; their named S-03–S-10 test files in `Tests/WorkerTests/` |
+| W1 until S-10 handoff | `PairingStore.swift`, `ControllerConnection.swift`, `LinkIdentity.swift`, `PairingFixture.swift`, `ReadinessCollector.swift`, `HeartbeatPublisher.swift`, `AdmissionCoordinator.swift`, `AdmissionFixture.swift`, `LeaseAdapter.swift`, `ArtifactReceiver.swift`, `ArtifactCache.swift`, `ArtifactFixture.swift`, `PartitionExecutor.swift`, `OwnedProcessRunner.swift`, `ResultCollector.swift`, `ReceiptUploader.swift`, `AuthoritySupervisor.swift`, `RecoveryJournal.swift`, `DrainController.swift` under `Services/WorkerService/`; `Apps/Worker/PairingView.swift`, `ReadinessView.swift`, `AdmissionView.swift`, `ArtifactView.swift`, `AttemptDetailView.swift`, `WorkerControls.swift`; their named S-03–S-10 test files and `LinkIdentityTests.swift` in `Tests/WorkerTests/` |
 | W2 | `Services/WorkerService/SimulatorUIExecutor.swift`; `Tests/WorkerTests/SimulatorUIAdmissionTests.swift`. Frozen executor/admission/service wiring may be changed only by W0 integration after a reviewed handoff. |
 | W3 after S-10 handoff | Native layout/accessibility refinements in `Apps/Worker/` excluding the frozen entry/composition; `Tests/WorkerAppTests/InterfaceStateTests.swift`; slice-specific native capture output and review notes. W1’s named view files transfer to W3 only after S-10 lands. Shared catalogues, exporter and snapshot registry remain W0-owned. |
 

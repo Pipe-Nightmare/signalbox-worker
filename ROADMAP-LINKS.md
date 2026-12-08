@@ -26,9 +26,13 @@ Stable feature IDs map the entire planned construction set; acceptance remains s
       "title": "Secure pairing and truthful readiness",
       "slices": [
         "S-03",
-        "S-04"
+        "S-04",
+        "S-14",
+        "S-15"
       ],
-      "remaining": [],
+      "remaining": [
+        "Give the readiness check this Mac's enrolled identity so lease observation can be available; on a real Mac it is always unavailable today, and no documented step creates a Mac's enrolment"
+      ],
       "acceptance": {
         "state": "pending",
         "evidence": "Real Studio/MacBook approval and pinned mutual TLS; revoked/unpaired peers refused; real capability, power, stale and unavailable transitions observed."

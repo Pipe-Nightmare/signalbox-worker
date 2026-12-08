@@ -2,6 +2,8 @@
 
 Build v1.0.0 — One trusted simulator worker. S-01 to S-06 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission and exact artifact admission; the other seven slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
+Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices, in ID order.
+
 ## About this file
 
 `/cut-slices` writes it, one milestone at a time. `/do-slice` builds one row; `/work-slices`
@@ -77,6 +79,8 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
+| S-14 | This Mac makes its own link identity | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | | W1 |
+| S-15 | A pairing request names this Mac | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | | W1 |
 
 ### S-07 — One unit partition runs without rebuilding
 
@@ -217,6 +221,46 @@ Dependencies: S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; 
 **Demonstrate** Follow the signed two-host checklist and record exact host/toolchain/core/Control/adapter/candidate/artifact/attempt IDs, results and cleanup. Verify one-slot competition including unmanaged local use, live freshness, pause/drain/disable and safe local fallback. Report each missing host or human acceptance as pending.
 
 **Out of scope** No scheduled benchmarks, new machines, public release/upload or performance/16 GB feasibility claim without separate measured evidence.
+
+### S-14 — This Mac makes its own link identity
+
+**Feature** F-02 — Secure pairing and truthful readiness, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/WorkerService/LinkIdentity.swift`, `Services/WorkerService/ControllerConnection.swift` (pairing action and status only), `Apps/Worker/PairingView.swift`, `Resources/Localizable.xcstrings`, `SignalboxWorker.xcodeproj/project.pbxproj`, `Tests/WorkerTests/LinkIdentityTests.swift`, the identity paragraph of `docs/INSTALLATION.md`.
+
+**Context** Follow [pairing](SPEC.md#pairing-and-transport). `docs/INSTALLATION.md` tells the operator to provision a host identity "through the approved certificate procedure", and no such procedure or tool exists in any Signalbox repository, so no real Mac can leave **Worker identity required**. Make the key where it is used: a menu action asks the per-user service to create a P-256 key in the login Keychain, not extractable, with a self-signed certificate labelled exactly `com.signalbox.worker.tls.identity`, the label the dialer asks for and checks. The service creates it, not the menu app, so the key's access list names the process that dials and no Keychain prompt appears later. Security.framework has no public call that creates a certificate: encode one fixed-shape X.509 certificate by hand and sign it with the key rather than add a package. `signalbox-control:S-19` does the same independently; a shared home in Core is a later tidy-up, not a dependency. The Studio checks the certificate as its own anchor under Basic X.509, so give it a long fixed life. A second action leaves an existing identity untouched, because a new key would break the pin the Studio holds. Nothing is imported, exported or copied from another Mac, and the public test identity is never used on a real host.
+Dependencies: S-03. All named source paths are proposed unless an earlier landed slice creates them.
+
+**Tests** Swift Testing in the named test file, with S-01’s injected seams and a Keychain seam backed by an in-memory double:
+- the encoded certificate parses, passes Basic X.509 as its own anchor and yields the fingerprint the dialer computes for the same key;
+- the action turns identity-required into a state carrying that fingerprint; a second action returns the same fingerprint and writes nothing;
+- a locked or failing Keychain reports a concrete setup error and never falls back to another credential;
+- no key bytes reach a log, exported state or capture; the action is refused from an unidentified client like the existing pairing actions;
+- the action, fingerprint and error labels cover en/es/de/fr/ja; no test adds to or reads the login Keychain, so real creation is observed in Demonstrate only.
+
+**Demonstrate** Export the native pairing menu before and after the action through the fixture seam. On a real Mac with the service installed, a person chooses the action once and the menu shows the fingerprint with no password prompt; record that observation, or the prompt if one appears, as host evidence still pending.
+
+**Out of scope** S-15 names this Mac in its hello. No rotation, deletion or replacement of an identity, no certificate authority, no import.
+
+### S-15 — A pairing request names this Mac
+
+**Feature** F-02 — Secure pairing and truthful readiness, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/WorkerService/ControllerConnection.swift`, `Services/WorkerService/HeartbeatPublisher.swift` (identity source only), `Services/WorkerService/PairingFixture.swift`, `Apps/Worker/PairingView.swift`, `Resources/Localizable.xcstrings`, `SignalboxWorker.xcodeproj/project.pbxproj` (usage text only), `Tests/WorkerTests/PairingTests.swift`, the endpoint contract in `docs/INSTALLATION.md`.
+
+**Context** Follow [pairing](SPEC.md#pairing-and-transport). The hello this Mac sends is `{version, lane, nonce}` and never says who is calling, so the Studio can pin a key but cannot tell whose readiness report it is receiving; Control refuses a report whose source machine is not the session's. Add `worker: {machine: {installationID}, instanceID}` to the hello on all three lanes. `machine` is exactly `ReadinessService.installationSource().machine`, read through that one function so the two can never differ; `instanceID` is a second identifier created once and kept beside it, stable across restarts, because Control refuses an approved Worker whose instance changed. `version` stays 1: no listener for this contract has ever existed, so there is no older peer to stay compatible with. Write the whole shape into the endpoint contract, which `signalbox-control:S-20` builds against: a 4-byte big-endian length then JSON; a hello of at most 4096 bytes; reply `{version: 1, controller, workerNonce, controllerNonce}`; code = the first four bytes of SHA-256 over workerNonce, controllerNonce, then the UTF-8 lowercase hex controller fingerprint, as eight uppercase hex characters. Control names a Worker by the first eight characters of its installation identifier, so show the same eight in the menu for a person matching two screens. The first dial to a LAN address makes macOS ask this Mac's user to allow local network access and the helper carries no usage text: add `NSLocalNetworkUsageDescription`.
+Dependencies: S-03, S-04. All named source paths are proposed unless an earlier landed slice creates them.
+
+**Tests** Swift Testing in the named test file, with S-01’s injected seams:
+- the hello on each lane carries the Worker identity, and its machine equals the readiness publisher's source machine in the same process;
+- both identifiers survive a service restart through the injected defaults seam;
+- the hello stays within 4096 bytes and encodes in the documented key shape, checked against golden bytes;
+- the menu's eight-character name equals the first eight characters of the identifier in the hello, and the pairing fixture export carries it;
+- the name label and the local-network usage text cover en/es/de/fr/ja. The system's own local-network dialog cannot be tested here: macOS shows it once on a real network, so it is recorded as host evidence.
+
+**Demonstrate** Export the pairing fixture's hello transcript, the native menu and the readiness state: all three name the same machine, the menu by its eight characters. Against a real `signalbox-control:S-20` listener the Studio's pending row shows those eight characters.
+
+**Out of scope** The Studio's listener and approval are `signalbox-control:S-20` and S-21. No change to the code derivation, the pin or the trust checks; ISSUES.md B-05 is a separate item. No discovery and no hostname in the hello.
 
 ## Parked
 
