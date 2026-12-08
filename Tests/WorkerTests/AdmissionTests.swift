@@ -533,7 +533,7 @@ struct AdmissionTests {
         let request = ControlFrame(version: .init(major: 1, minor: 2), requestID: UUID(), operation: .admissionRequest(.init(binding: binding, sequence: 1, action: .acquire(label: step.label))))
         let dialer = ControllerFixtureDialer()
         dialer.controlBytes = try ControlFrameCodec.encode(request) + ControlFrameCodec.encode(ControlFrame(requestID: UUID(), operation: .heartbeat(sequence: 7)))
-        let connection = ControllerConnection(store: store, dialer: dialer)
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
         let backend = try ReplayLeaseBackend(transcript)
         let service = AdmissionService(coordinator: .init(source: AdmissionFixture.source, generation: AdmissionFixture.generation, open: { backend }))
         // Until the composition supplies readiness and a channel, the answer is blocked and unsent.

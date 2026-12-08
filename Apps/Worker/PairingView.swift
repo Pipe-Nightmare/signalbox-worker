@@ -10,9 +10,16 @@ struct PairingView: View {
     @State private var host = ""
     @State private var port = "4433"
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    /// The line a person reads against the Studio's screen, or nothing when the service sent no name.
+    static func nameLine(_ snapshot: PairingSnapshot, language: String) -> String? {
+        snapshot.workerName.map { WorkerStrings.text("This Mac's name", language) + ": " + $0 }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
+            if let line = Self.nameLine(snapshot, language: language) {
+                Text(line).font(.callout.monospaced()).textSelection(.enabled).accessibilityLabel(line)
+            }
             if let candidate = snapshot.candidate {
                 Text(text("Compare this code on both Macs before approving")).font(.callout)
                 Text(candidate.code).font(.title2.monospaced()).textSelection(.enabled)

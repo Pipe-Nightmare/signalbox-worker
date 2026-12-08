@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import Network
 import Security
@@ -18,7 +19,10 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     private var closed = false
     private var bulk = false
     private var sentFrames: [ControlFrame] = []
+    private var introduction: Data?
     func frames() -> [ControlFrame] { lock.lock(); defer { lock.unlock() }; return sentFrames }
+    /// The introduction exactly as the Worker wrote it, count included.
+    func sentHello() -> Data? { lock.lock(); defer { lock.unlock() }; return introduction }
     var brokenHello = false
     var oversizedHello = false
     var controlBytes: Data?
@@ -56,6 +60,7 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     }
     private func hello(_ data: Data) throws {
         lock.lock(); defer { lock.unlock() }
+        introduction = data
         let hello = try JSONSerialization.jsonObject(with: Data(data.dropFirst(4))) as! [String: Any]
         let nonce = Data(base64Encoded: hello["nonce"] as! String)!
         let lane = hello["lane"] as! String
@@ -91,6 +96,8 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
         streams.append(stream); pins.append(pin); return stream
     }
     func allPins() -> [PublicKeyFingerprint?] { lock.lock(); defer { lock.unlock() }; return pins }
+    /// Every introduction written so far, in dialling order.
+    func hellos() -> [Data] { lock.lock(); let all = streams; lock.unlock(); return all.compactMap { $0.sentHello() } }
     func first() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.first! }
     func last() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.last! }
 }
@@ -177,7 +184,7 @@ struct PairingTests {
     }
     @Test func approvedOutboundReconnectUsesPinAndRevocationClosesTraffic() async throws {
         let (store, _) = try approved(); let dialer = ControllerFixtureDialer()
-        let connection = ControllerConnection(store: store, dialer: dialer)
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
         defer { connection.close() }
         try await connection.reconnect(address)
         #expect(try await connection.receiveControl().operation == .heartbeat(sequence: 42))
@@ -188,7 +195,7 @@ struct PairingTests {
     }
     @Test func enrollmentDoesNotPermitTrafficAndMalformedHelloCloses() async throws {
         let store = try PairingStore(persistence: MemoryPairingPersistence()); let dialer = ControllerFixtureDialer()
-        let connection = ControllerConnection(store: store, dialer: dialer)
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
         try await connection.begin(address)
         #expect(store.snapshot().candidate != nil && dialer.allPins().first! == nil)
         await #expect(throws: PairingFailure.closed) { try await connection.receiveControl() }
@@ -202,7 +209,7 @@ struct PairingTests {
     @Test func headerBoundsAndWrongOperationCloseConnection() async throws {
         for bytes in [Data([0, 1, 0, 1]), try ControlFrameCodec.encode(ControlFrame(requestID: UUID(), operation: .drain))] {
             let (store, _) = try approved(); let dialer = ControllerFixtureDialer(); dialer.controlBytes = bytes
-            let connection = ControllerConnection(store: store, dialer: dialer)
+            let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
             try await connection.reconnect(address)
             await #expect(throws: (any Error).self) { try await connection.receiveControl() }
             await #expect(throws: PairingFailure.closed) { try await connection.receiveControl() }
@@ -210,7 +217,7 @@ struct PairingTests {
     }
     @Test func boundedBulkCannotBlockControl() async throws {
         let (store, _) = try approved(); let dialer = ControllerFixtureDialer()
-        let connection = ControllerConnection(store: store, dialer: dialer)
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
         try await connection.reconnect(address)
         let bulk = dialer.last()
         let transfer = Task { try await connection.sendBulk(Data(repeating: 1, count: 65_536)) }
@@ -233,7 +240,7 @@ struct PairingTests {
             operation: .readinessContext(.init(source: ReadinessFixture.source, requirements: ReadinessFixture.policy)))
         let request = ControlFrame(requestID: requestID, operation: .requestSnapshot(ReadinessFixture.source))
         dialer.controlBytes = try ControlFrameCodec.encode(context) + ControlFrameCodec.encode(request)
-        let connection = ControllerConnection(store: store, dialer: dialer)
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
         let service = ReadinessService(collector: .init(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
             leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "permanent-controller-fixture"))),
             clock: FixedMonotonicClock(nanoseconds: 1), source: ReadinessFixture.source, saveBattery: { _ in })
@@ -275,7 +282,7 @@ struct PairingTests {
     }
     @Test @MainActor func revocationClearsTrustedContextEvenWhenSecurePersistenceFails() async throws {
         let (store, persistence) = try approved()
-        let service = PairingService(store: store, dialer: ControllerFixtureDialer())
+        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
         var cleared = false
         service.onDisconnect = { cleared = true }
         persistence.failWrites = true
@@ -425,7 +432,7 @@ extension PairingTests {
     @Test @MainActor func nativeApprovalOwnerForwardsOnlyExplicitBoundedActions() async throws {
         let persistence = MemoryPairingPersistence()
         let store = try PairingStore(persistence: persistence)
-        let service = PairingService(store: store, dialer: ControllerFixtureDialer())
+        let service = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
         defer { service.shutdown() }
         func snapshot(_ bytes: Data) throws -> PairingSnapshot { try JSONDecoder().decode(PairingSnapshot.self, from: bytes) }
         let pending = try snapshot(await service.perform("begin", payload: JSONEncoder().encode(address)))
@@ -466,7 +473,7 @@ extension PairingTests {
     /// holds the main-thread turn: no render test is queued ahead of its replies.
     @Test(.mainThreadTurn) @MainActor func actualAuthenticatedXPCForwardsFixturePairingAndExplicitApproval() async throws {
         let store = try PairingStore(persistence: MemoryPairingPersistence())
-        let owner = PairingService(store: store, dialer: ControllerFixtureDialer())
+        let owner = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker)
         defer { owner.shutdown() }
         let supervisor = ServiceSupervisor(pairingAction: { action, payload in await owner.perform(action, payload: payload) }) {}
         let delegate = WorkerServiceListener(supervisor: supervisor)
@@ -483,5 +490,184 @@ extension PairingTests {
         let revoked = try await client.pairing(action: "revoke", payload: Data())
         #expect(revoked.controller == nil)
         withExtendedLifetime(delegate) {}
+    }
+}
+
+/// S-15: the introduction says who is calling, with the machine the readiness reports carry.
+private struct SentHello {
+    let fields: [String: Any]
+    let worker: [String: Any]
+    init(_ frame: Data) throws {
+        let count = try ControlFrameCodec.payloadLength(header: Data(frame.prefix(4)))
+        let payload = Data(frame.dropFirst(4))
+        guard payload.count == count, let fields = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let worker = fields["worker"] as? [String: Any] else { throw PairingFailure.invalidCandidate }
+        self.fields = fields; self.worker = worker
+    }
+    var lane: String? { fields["lane"] as? String }
+    var nonce: Data? { (fields["nonce"] as? String).flatMap { Data(base64Encoded: $0) } }
+    var installation: String? { (worker["machine"] as? [String: Any])?["installationID"] as? String }
+    var instance: String? { worker["instanceID"] as? String }
+}
+extension PairingTests {
+    private static let goldenWorker = WorkerIdentity(machine: .init(installationID: UUID(uuidString: "15C0FFEE-1515-4515-8515-151515151515")!),
+                                                     instanceID: UUID(uuidString: "51515151-5151-4151-8151-515151515151")!)
+    @Test @MainActor func theHelloOnEveryLaneNamesTheMachineItsReadinessReportsCarry() async throws {
+        let stored = MemoryIdentityDefaults()
+        let worker = ReadinessService.workerIdentity(defaults: stored)
+        let store = try PairingStore(persistence: MemoryPairingPersistence()); let dialer = ControllerFixtureDialer()
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: worker)
+        defer { connection.close() }
+        try await connection.begin(address)
+        let candidate = try #require(store.snapshot().candidate)
+        try store.approve(token: candidate.token)
+        try await connection.reconnect(address)
+        let hellos = try dialer.hellos().map(SentHello.init)
+        #expect(hellos.map(\.lane) == ["enrollment", "control", "bulk"])
+        // The readiness service is given the same stored identity and nothing else.
+        let readiness = ReadinessService(collector: .init(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+            leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "permanent-controller-fixture"))),
+            clock: FixedMonotonicClock(nanoseconds: 1), defaults: stored, batteryAllowed: false, saveBattery: { _ in })
+        defer { readiness.shutdown() }
+        let publication = try JSONDecoder().decode(ReadinessPublication.self, from: await readiness.perform("snapshot", payload: Data()))
+        for hello in hellos {
+            #expect(hello.installation == publication.event.source.machine.installationID.uuidString)
+            #expect(hello.instance == worker.instanceID.uuidString)
+            #expect(Set(hello.fields.keys) == ["version", "lane", "nonce", "worker"] && hello.fields["version"] as? Int == 1)
+            #expect(Set(hello.worker.keys) == ["machine", "instanceID"])
+            #expect(hello.nonce?.count == 32)
+        }
+        #expect(Set(hellos.compactMap(\.nonce)).count == 3)
+        #expect(stored.writes == 2)
+        // Unchanged by this slice, and what the Studio builds against: the code both screens show.
+        let workerNonce = try #require(hellos[0].nonce)
+        let digest = SHA256.hash(data: workerNonce + Data(repeating: 3, count: 32) + Data(PairingFixture.peer.fingerprint.sha256.utf8))
+        #expect(candidate.code == digest.prefix(4).map { String(format: "%02X", $0) }.joined())
+    }
+    @Test func bothIdentifiersAreMadeOnceAndSurviveARestart() throws {
+        let stored = MemoryIdentityDefaults()
+        let first = ReadinessService.workerIdentity(defaults: stored)
+        #expect(stored.writes == 2 && first.machine.installationID != first.instanceID)
+        // A restart holds nothing in memory: the same store must give the same pair and write nothing.
+        #expect(ReadinessService.workerIdentity(defaults: stored) == first)
+        #expect(ReadinessService.installationSource(defaults: stored).machine == first.machine)
+        #expect(stored.writes == 2)
+        let other = ReadinessService.workerIdentity(defaults: MemoryIdentityDefaults())
+        #expect(other.machine != first.machine && other.instanceID != first.instanceID)
+        // A Mac installed before this slice keeps the identifier its readiness reports already use.
+        let existing = UUID()
+        let upgraded = MemoryIdentityDefaults(["com.signalbox.worker.installation-id": existing.uuidString])
+        #expect(ReadinessService.workerIdentity(defaults: upgraded).machine.installationID == existing && upgraded.writes == 1)
+        // An unreadable stored value is replaced once, then kept.
+        let damaged = MemoryIdentityDefaults([IdentityKey.installation: "not-an-identifier", IdentityKey.instance: ""])
+        let repaired = ReadinessService.workerIdentity(defaults: damaged)
+        #expect(ReadinessService.workerIdentity(defaults: damaged) == repaired && damaged.writes == 2)
+        // The same through real preferences, in a throwaway domain reopened as a restart would.
+        let suite = "com.signalbox.worker.tests.identity.\(UUID().uuidString)"
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let saved = ReadinessService.workerIdentity(defaults: preferences)
+        let reopened = try #require(UserDefaults(suiteName: suite))
+        #expect(ReadinessService.workerIdentity(defaults: reopened) == saved)
+    }
+    @Test func theHelloHasTheDocumentedShapeInGoldenBytesAndStaysSmall() throws {
+        let nonce = Data([0xFB, 0xFF] + (0..<30).map { UInt8($0 * 7) })
+        let golden = #"{"lane":"enrollment","nonce":"+\/8ABw4VHCMqMTg\/Rk1UW2JpcHd+hYyTmqGor7a9xMs=","version":1,"worker":{"instanceID":"51515151-5151-4151-8151-515151515151","machine":{"installationID":"15C0FFEE-1515-4515-8515-151515151515"}}}"#
+        let frame = try WorkerHello(lane: "enrollment", nonce: nonce, worker: Self.goldenWorker).frame()
+        #expect(String(decoding: frame.dropFirst(4), as: UTF8.self) == golden)
+        #expect(Array(frame.prefix(4)) == [0, 0, 0, 221] && golden.utf8.count == 221)
+        for lane in PairingFixture.lanes {
+            let payload = try WorkerHello(lane: lane, nonce: nonce, worker: Self.goldenWorker).frame().dropFirst(4)
+            #expect(payload.count <= 4096 && WorkerHello.maximumBytes == 4096)
+            // No hostname travels: the machine is named only by its installation identifier.
+            #expect(!String(decoding: payload, as: UTF8.self).localizedCaseInsensitiveContains(ProcessInfo.processInfo.hostName))
+        }
+        #expect(throws: PairingFailure.oversized) {
+            _ = try WorkerHello(lane: String(repeating: "x", count: 4096), nonce: nonce, worker: Self.goldenWorker).frame()
+        }
+    }
+    @Test @MainActor func theMenuNameIsTheFirstEightCharactersOfTheHelloIdentifierInEveryState() async throws {
+        let worker = ReadinessService.workerIdentity(defaults: MemoryIdentityDefaults())
+        let dialer = ControllerFixtureDialer()
+        let service = PairingService(store: try PairingStore(persistence: MemoryPairingPersistence()), dialer: dialer, worker: worker)
+        defer { service.shutdown() }
+        func snapshot(_ bytes: Data) throws -> PairingSnapshot { try JSONDecoder().decode(PairingSnapshot.self, from: bytes) }
+        let unpaired = try snapshot(await service.perform("snapshot", payload: Data()))
+        let pending = try snapshot(await service.perform("begin", payload: JSONEncoder().encode(address)))
+        let candidate = try #require(pending.candidate)
+        let approved = try snapshot(await service.perform("approve", payload: JSONEncoder().encode(candidate.token)))
+        let revoked = try snapshot(await service.perform("revoke", payload: Data()))
+        let refused = try snapshot(await service.perform("shell", payload: Data()))
+        #expect(unpaired.status == "Unpaired" && pending.candidate != nil && approved.controller != nil && revoked.controller == nil && refused.status == "Pairing failed")
+        let first = try #require(dialer.hellos().first)
+        let identifier = try #require(SentHello(first).installation)
+        let expected = String(identifier.lowercased().prefix(8))
+        #expect(expected.count == 8 && worker.name == expected)
+        for state in [unpaired, pending, approved, revoked, refused] { #expect(state.workerName == expected) }
+    }
+    @Test func thePairingFixtureExportNamesOneMachineThreeWays() throws {
+        for mode in PairingFixture.modes {
+            let record = try PairingFixture.record(mode: mode)
+            let machine = record.readinessSource.machine.installationID.uuidString
+            #expect(record.hello.map(\.lane) == PairingFixture.lanes && record.worker.machine == record.readinessSource.machine)
+            for hello in record.hello {
+                let fields = try #require(JSONSerialization.jsonObject(with: Data(hello.payload.utf8)) as? [String: Any])
+                let named = try #require(fields["worker"] as? [String: Any])
+                #expect((named["machine"] as? [String: Any])?["installationID"] as? String == machine)
+                #expect(named["instanceID"] as? String == record.worker.instanceID.uuidString)
+                #expect(hello.bytes == hello.payload.utf8.count && hello.bytes <= WorkerHello.maximumBytes)
+            }
+            #expect(record.snapshot.workerName == String(machine.lowercased().prefix(8)))
+            let exported = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+            #expect((exported["snapshot"] as? [String: Any])?["workerName"] as? String == "15c0ffee")
+            #expect((exported["hello"] as? [Any])?.count == 3 && exported["readinessSource"] != nil)
+            switch mode {
+            case "approved": #expect(record.snapshot.controller != nil)
+            case "pending": #expect(record.snapshot.candidate != nil)
+            case "unpaired": #expect(record.snapshot.status == "Unpaired" && record.snapshot.controller == nil)
+            default: #expect(record.snapshot.status == "Worker identity required")
+            }
+        }
+        #expect(PairingFixture.worker == Self.goldenWorker)
+        #expect(throws: PairingFailure.wrongOperation) { _ = try PairingFixture.record(mode: "real") }
+    }
+    @Test(.mainThreadTurn) @MainActor func theNameLabelIsTranslatedAndTheMenuRendersIt() throws {
+        var named = PairingSnapshot(status: "Unpaired"); named.workerName = "15c0ffee"
+        let unnamed = PairingSnapshot(status: "Unpaired")
+        for language in WorkerStrings.languages {
+            let label = WorkerStrings.text("This Mac's name", language)
+            #expect(!label.isEmpty)
+            if language != "en" { #expect(label != "This Mac's name") }
+            #expect(PairingView.nameLine(named, language: language) == label + ": 15c0ffee")
+            #expect(PairingView.nameLine(unnamed, language: language) == nil)
+            // The line is really drawn: the same menu is taller with a name than without one.
+            let with = try #require(NSBitmapImageRep(data: NativePairingCapture.png(snapshot: named, language: language, dark: language == "ja")))
+            let without = try #require(NSBitmapImageRep(data: NativePairingCapture.png(snapshot: unnamed, language: language, dark: language == "ja")))
+            #expect(with.pixelsHigh > without.pixelsHigh)
+        }
+        // A service from before this slice sends no name; the menu still reads its reply.
+        #expect(try JSONDecoder().decode(PairingSnapshot.self, from: Data(#"{"status":"Unpaired"}"#.utf8)).workerName == nil)
+        // The export a person inspects carries the name, the introductions and the readiness source.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("signalbox-worker-pairing-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appendingPathComponent("pending.json")
+        try WorkerOptions.parse(["--pairing-fixture", "pending", "--capture", folder.appendingPathComponent("pending.png").path, "--state", state.path]).export()
+        let record = try JSONDecoder().decode(PairingFixtureRecord.self, from: Data(contentsOf: state))
+        #expect(record.snapshot.workerName == "15c0ffee" && record.snapshot.candidate != nil && record.hello.count == 3)
+        #expect(record.readinessSource.machine == record.worker.machine)
+    }
+    @Test func theLocalNetworkUsageTextIsInTheAppItsHelperAndEveryLanguage() throws {
+        let english = try #require(Bundle.main.infoDictionary?["NSLocalNetworkUsageDescription"] as? String)
+        #expect(!english.isEmpty)
+        for language in WorkerStrings.languages {
+            let bundle = try #require(Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)))
+            let text = bundle.localizedString(forKey: "NSLocalNetworkUsageDescription", value: "", table: "InfoPlist")
+            #expect(!text.isEmpty && (language == "en") == (text == english))
+        }
+        // The service is the process that dials, and it is a bare tool with its Info.plist inside the binary.
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/HelperTools/SignalboxWorkerService")
+        let binary = try Data(contentsOf: helper)
+        #expect(binary.range(of: Data("NSLocalNetworkUsageDescription".utf8)) != nil)
     }
 }

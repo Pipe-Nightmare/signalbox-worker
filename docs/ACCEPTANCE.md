@@ -126,7 +126,35 @@ Pending:
 A real unit run proves one partition on one Worker. The complete local and remote gate,
 with the Studio's own proof, is a separate record owed to S-08 and S-13.
 
+## Named-pairing checklist (F-02, constructed by S-15)
+
+Run on the MacBook with the signed Worker installed, against the real Studio once its
+listener exists. Record the date, host, Worker commit and the evidence path beside each
+item when it is observed.
+
+Dependency identities for this checklist:
+
+| Dependency | Identity |
+|---|---|
+| Core identity and frame contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
+| Studio listener | Not created. `signalbox-control:S-20` builds it against the endpoint contract in [installation](INSTALLATION.md). |
+| Link identity on this Mac | Not created. S-14 adds the action that makes it; until then the menu reads **Worker identity required**. |
+
+Pending:
+
+- [ ] The Studio's pending row for this Mac shows the same eight characters the
+      Worker's menu shows as **This Mac's name**.
+- [ ] After the Worker's service is restarted, and after the Mac is restarted, the
+      name is unchanged and the Studio still accepts the approved Worker.
+- [ ] The Studio accepts this Mac's readiness report on the paired link, which it
+      does only when the report's machine is the introduced one.
+- [ ] The first request to a local address shows macOS's local-network dialog with
+      this product's own reason; record its exact wording and whether it names the
+      app or the service. A person allows it; nothing automates the answer.
+- [ ] With local-network access refused, the menu reports a failure and no pairing
+      is proposed.
+
 ## Other sections
 
-Lifecycle, pairing, readiness, receipts, recovery, simulator UI and visual first-look
+Lifecycle, the rest of pairing, readiness, receipts, recovery, simulator UI and visual first-look
 acceptance remain pending in their owning slices and are not yet listed here.

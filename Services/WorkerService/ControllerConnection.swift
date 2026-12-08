@@ -18,10 +18,29 @@ struct ControllerHello: Codable, Sendable {
     let workerNonce: Data
     let controllerNonce: Data
 }
+/// Who is calling. `machine` is the one this Mac's readiness reports carry; `instanceID` is kept
+/// beside it across restarts, because the Studio refuses an approved Worker whose instance changed.
+struct WorkerIdentity: Codable, Equatable, Sendable {
+    let machine: MachineIdentity
+    let instanceID: UUID
+    /// The eight characters the Studio shows for this machine, for matching two screens.
+    var name: String { String(machine.installationID.uuidString.lowercased().prefix(8)) }
+}
 struct WorkerHello: Encodable {
+    static let maximumBytes = 4096
     let version = 1
     let lane: String
     let nonce: Data
+    let worker: WorkerIdentity
+    /// The introduction as sent: a 4-byte big-endian count, then JSON. Keys are sorted so the bytes
+    /// can be reproduced; a reader must not depend on their order.
+    func frame() throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let payload = try encoder.encode(self)
+        guard payload.count <= Self.maximumBytes else { throw PairingFailure.oversized }
+        let count = UInt32(payload.count)
+        return Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload
+    }
 }
 protocol ControllerByteStream: AnyObject, Sendable {
     var fingerprint: PublicKeyFingerprint { get throws }
@@ -163,14 +182,13 @@ final class ControllerConnection: @unchecked Sendable {
     private var control: (any ControllerByteStream)?
     private var bulk: (any ControllerByteStream)?
     private var peer: PresentedController?
-    init(store: PairingStore, dialer: any ControllerDialing) { self.store = store; self.dialer = dialer }
+    let worker: WorkerIdentity
+    init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity) { self.store = store; self.dialer = dialer; self.worker = worker }
     private func hello(_ stream: any ControllerByteStream, lane: String) async throws -> (PresentedController, Data) {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw PairingFailure.unavailable }
         let nonce = Data(bytes)
-        let payload = try JSONEncoder().encode(WorkerHello(lane: lane, nonce: nonce))
-        let count = UInt32(payload.count)
-        try await stream.write(Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload)
+        try await stream.write(WorkerHello(lane: lane, nonce: nonce, worker: worker).frame())
         let size = try ControlFrameCodec.payloadLength(header: await stream.read(4))
         guard size <= 4096 else { throw PairingFailure.oversized }
         let response: ControllerHello
@@ -263,19 +281,23 @@ final class ControllerConnection: @unchecked Sendable {
     var onControl: (ControlFrame) async throws -> Void = { _ in }
     var onDisconnect: () async -> Void = {}
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
-    init(store: PairingStore, dialer: any ControllerDialing, address: ControllerAddress? = nil,
+    private let worker: WorkerIdentity
+    init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity, address: ControllerAddress? = nil,
          saveAddress: @escaping (ControllerAddress?) -> Void = { _ in }) {
-        self.store = store; self.connection = ControllerConnection(store: store, dialer: dialer)
+        self.worker = worker
+        self.store = store; self.connection = ControllerConnection(store: store, dialer: dialer, worker: worker)
         self.address = address; self.saveAddress = saveAddress
     }
     init() {
+        // The same stored machine the readiness reports use, so the Studio can match the two.
+        let worker = ReadinessService.workerIdentity(); self.worker = worker
         saveAddress = { address in
             if let address, let bytes = try? JSONEncoder().encode(address) { UserDefaults.standard.set(bytes, forKey: "com.signalbox.worker.controller-address") }
             else { UserDefaults.standard.removeObject(forKey: "com.signalbox.worker.controller-address") }
         }
         do {
             let store = try PairingStore(persistence: KeychainPairingPersistence())
-            self.store = store; self.connection = ControllerConnection(store: store, dialer: NativeControllerDialer())
+            self.store = store; self.connection = ControllerConnection(store: store, dialer: NativeControllerDialer(), worker: worker)
             if let bytes = UserDefaults.standard.data(forKey: "com.signalbox.worker.controller-address"),
                let address = try? JSONDecoder().decode(ControllerAddress.self, from: bytes),
                (try? store.pin()) != nil { self.address = address; start() }
@@ -311,6 +333,7 @@ final class ControllerConnection: @unchecked Sendable {
         }
         var snapshot = store?.snapshot() ?? PairingSnapshot(status: "Secure storage unavailable")
         snapshot.address = address?.host
+        snapshot.workerName = worker.name
         if let issue { snapshot.status = issue }
         else if snapshot.controller != nil { snapshot.status = connected ? "Controller connected" : "Paired controller unavailable" }
         return (try? JSONEncoder().encode(snapshot)) ?? Data()

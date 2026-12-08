@@ -11,11 +11,36 @@ final class MemoryPairingPersistence: PairingPersistence, @unchecked Sendable {
         guard !failWrites else { throw PairingFailure.storage }; approval = value
     }
 }
+/// Preferences held in memory for tests and fixtures. It counts writes, so a test can see that an
+/// identity already stored is never written again.
+final class MemoryIdentityDefaults: IdentityDefaults, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String]
+    private var count = 0
+    init(_ values: [String: String] = [:]) { self.values = values }
+    var writes: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func string(forKey defaultName: String) -> String? { lock.lock(); defer { lock.unlock() }; return values[defaultName] }
+    func set(_ value: Any?, forKey defaultName: String) {
+        lock.lock(); defer { lock.unlock() }
+        count += 1; values[defaultName] = value as? String
+    }
+}
+/// One introduction as this Mac would send it, without its 4-byte count.
+struct PairingFixtureHello: Codable, Equatable {
+    let lane: String
+    let bytes: Int
+    let payload: String
+}
 struct PairingFixtureRecord: Codable {
     let mode: String = "pairing-fixture"
     let executionEnabled: Bool = false
     let outcomes: [String: String]
     let snapshot: PairingSnapshot
+    /// Who the fixture's introductions name, the introductions themselves, and the source its
+    /// readiness reports would carry. All three come from one stored identity.
+    let worker: WorkerIdentity
+    let hello: [PairingFixtureHello]
+    let readinessSource: SourceIdentity
 }
 /// Fixture approval writes memory only and can never enroll a real peer.
 enum PairingFixture {
@@ -23,7 +48,34 @@ enum PairingFixture {
         machine: MachineIdentity(installationID: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!),
         instanceID: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!, epoch: 1),
         fingerprint: try! PublicKeyFingerprint(sha256: String(repeating: "a", count: 64)))
-    static func run() throws -> PairingFixtureRecord {
+    static let lanes = ["enrollment", "control", "bulk"]
+    static let modes = ["approved", "pending", "unpaired", "error"]
+    /// A fixed identity in memory, read through the same functions the service uses on a real Mac.
+    static func defaults() -> MemoryIdentityDefaults {
+        .init([IdentityKey.installation: "15C0FFEE-1515-4515-8515-151515151515", IdentityKey.instance: "51515151-5151-4151-8151-515151515151"])
+    }
+    static var worker: WorkerIdentity { ReadinessService.workerIdentity(defaults: defaults()) }
+    /// The fixture's approved record, or the same record with the menu in another state.
+    static func record(mode: String) throws -> PairingFixtureRecord {
+        guard modes.contains(mode) else { throw PairingFailure.wrongOperation }
+        let stored = defaults()
+        let worker = ReadinessService.workerIdentity(defaults: stored)
+        let hello = try lanes.map { lane in
+            let frame = try WorkerHello(lane: lane, nonce: Data(repeating: 7, count: 32), worker: worker).frame()
+            return PairingFixtureHello(lane: lane, bytes: frame.count - 4, payload: String(decoding: frame.dropFirst(4), as: UTF8.self))
+        }
+        let (outcomes, paired) = try checkedOutcomes(); var snapshot = paired
+        if mode == "pending" {
+            let store = try PairingStore(persistence: MemoryPairingPersistence(), now: { 100 })
+            _ = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64)); snapshot = store.snapshot()
+        } else if mode == "unpaired" { snapshot = .init(status: "Unpaired") }
+        else if mode == "error" { snapshot = .init(status: "Worker identity required") }
+        snapshot.workerName = worker.name
+        return .init(outcomes: outcomes, snapshot: snapshot, worker: worker, hello: hello,
+                     readinessSource: ReadinessService.installationSource(defaults: stored))
+    }
+    static func run() throws -> PairingFixtureRecord { try record(mode: "approved") }
+    private static func checkedOutcomes() throws -> ([String: String], PairingSnapshot) {
         let storage = MemoryPairingPersistence()
         let store = try PairingStore(persistence: storage, now: { 100 })
         var results: [String: String] = [:]
@@ -57,6 +109,6 @@ enum PairingFixture {
         let paired = store.snapshot()
         try store.revoke()
         check("revoked") { _ = try store.frame(frame, peer: peer) }
-        return .init(outcomes: results, snapshot: paired)
+        return (results, paired)
     }
 }

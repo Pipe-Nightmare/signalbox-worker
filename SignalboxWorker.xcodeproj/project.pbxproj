@@ -10,6 +10,7 @@
 		1E58E98CD58295150BDB04EA /* ControllerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4801D04565D0B7B2EC262D /* ControllerConnection.swift */; };
 		22BED8586EBAB97084715211 /* ServiceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */; };
 		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
+		4A1BD402818746DE3F327590 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 04223848375878C5FBB630E0 /* InfoPlist.xcstrings */; };
 		275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92EF263C435B1FB3499A19DF /* SignalboxCore */; };
 		31A2FE091B55F9629A7D1517 /* test-only.p12 in Resources */ = {isa = PBXBuildFile; fileRef = E9B99F1F4E47A7895D2F86B9 /* test-only.p12 */; };
 		4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */; };
@@ -132,6 +133,7 @@
 		D5C0EB95F6FDE0C7E684F783 /* active.json */ = {isa = PBXFileReference; includeInIndex = 1; name = active.json; path = Resources/Fixtures/active.json; sourceTree = "<group>"; };
 		E9B99F1F4E47A7895D2F86B9 /* test-only.p12 */ = {isa = PBXFileReference; includeInIndex = 1; name = "test-only.p12"; path = "Resources/PairingFixtures/test-only.p12"; sourceTree = "<group>"; };
 		EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; name = Localizable.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
+		04223848375878C5FBB630E0 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; name = InfoPlist.xcstrings; path = Resources/InfoPlist.xcstrings; sourceTree = "<group>"; };
 		EB6680101AEF66FF0672884F /* test-only.cer */ = {isa = PBXFileReference; includeInIndex = 1; name = "test-only.cer"; path = "Resources/PairingFixtures/test-only.cer"; sourceTree = "<group>"; };
 		F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerMenu.swift; path = Apps/Worker/WorkerMenu.swift; sourceTree = "<group>"; };
 		F19164AB0CD2688329308E20 /* PairingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingTests.swift; path = Tests/WorkerTests/PairingTests.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 				F06D7E1DC5B0A4DB90001BA3 /* WorkerMenu.swift */,
 				8A941B9A364029F5DFECA61A /* FixtureTests.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
+				04223848375878C5FBB630E0 /* InfoPlist.xcstrings */,
 				D5C0EB95F6FDE0C7E684F783 /* active.json */,
 				C04443B11F0D14E1D399213B /* idle.json */,
 				0DEA1761EBEC0851AF9E883B /* long-title.json */,
@@ -382,6 +385,7 @@
 				5221480F75758ACD9A1E8915 /* admission-cancelled.json in Resources */,
 				7B4D492DD927D36466EE3914 /* Assets.xcassets in Resources */,
 				2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */,
+				4A1BD402818746DE3F327590 /* InfoPlist.xcstrings in Resources */,
 				76E81DC3BB763FC04BB788C0 /* active.json in Resources */,
 				DB636AFBEC28409FE187B71A /* idle.json in Resources */,
 				9B3D03C00149A7E7428DC0C1 /* long-title.json in Resources */,
@@ -498,6 +502,7 @@
 				ENABLE_TESTABILITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Worker connects to your Studio on the local network to pair and to report this Mac's readiness.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -601,6 +606,7 @@
 				DEVELOPMENT_TEAM = 9372WR2F3F;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Worker connects to your Studio on the local network to pair and to report this Mac's readiness.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.service;
 				PRODUCT_NAME = SignalboxWorkerService;
@@ -700,6 +706,7 @@
 				ENABLE_TESTABILITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Worker connects to your Studio on the local network to pair and to report this Mac's readiness.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -722,6 +729,7 @@
 				DEVELOPMENT_TEAM = 9372WR2F3F;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Worker connects to your Studio on the local network to pair and to report this Mac's readiness.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.worker.service;
 				PRODUCT_NAME = SignalboxWorkerService;

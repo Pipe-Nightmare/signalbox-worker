@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox Worker connects to your Studio on the local network to pair and to report this Mac's readiness."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox Worker se conecta a su Studio en la red local para enlazarse e informar de la disponibilidad de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox Worker verbindet sich im lokalen Netzwerk mit Ihrem Studio, um sich zu koppeln und die Bereitschaft dieses Mac zu melden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox Worker se connecte à votre Studio sur le réseau local pour le jumelage et pour signaler la disponibilité de ce Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox Workerは、ペアリングとこのMacの準備状況の報告のために、ローカルネットワーク上のStudioに接続します。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

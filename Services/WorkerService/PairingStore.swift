@@ -45,6 +45,8 @@ struct PairingSnapshot: Codable, Equatable, Sendable {
     var candidate: PairingCandidate?
     var controller: ControllerPin?
     var address: String?
+    /// The eight characters the Studio shows for this Mac. Absent from an older service's reply.
+    var workerName: String?
 }
 /// A short-lived proposal lives in memory only. Only approve(token:) can persist trust.
 final class PairingStore: @unchecked Sendable {

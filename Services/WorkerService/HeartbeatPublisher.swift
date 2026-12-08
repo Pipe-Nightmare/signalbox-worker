@@ -2,6 +2,16 @@ import Foundation
 import AppKit
 import SignalboxCore
 
+/// The two preference calls this Mac's identity needs. Tests and fixtures pass memory.
+protocol IdentityDefaults: AnyObject {
+    func string(forKey defaultName: String) -> String?
+    func set(_ value: Any?, forKey defaultName: String)
+}
+extension UserDefaults: IdentityDefaults {}
+enum IdentityKey {
+    static let installation = "com.signalbox.worker.installation-id"
+    static let instance = "com.signalbox.worker.instance-id"
+}
 struct WorkerMonotonicClock: MonotonicClock {
     func nowNanoseconds() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
 }
@@ -76,17 +86,24 @@ struct NativeReadinessReceiver: Sendable {
     var controllerContactAge: () -> UInt64? = { nil }
     var onPublication: (ReadinessPublication) async throws -> Void = { _ in }
     init(collector: ReadinessCollector = .init(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver()),
-         clock: any MonotonicClock = WorkerMonotonicClock(), source: SourceIdentity? = nil,
+         clock: any MonotonicClock = WorkerMonotonicClock(), source: SourceIdentity? = nil, defaults: any IdentityDefaults = UserDefaults.standard,
          generation: UUID = UUID(), batteryAllowed: Bool = UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"),
          saveBattery: @escaping (Bool) -> Void = { UserDefaults.standard.set($0, forKey: "com.signalbox.worker.allow-battery") }) {
         self.collector = collector; self.clock = clock; self.batteryAllowed = batteryAllowed; self.saveBattery = saveBattery
-        publisher = .init(source: source ?? Self.installationSource(), generation: generation, clock: clock)
+        publisher = .init(source: source ?? Self.installationSource(defaults: defaults), generation: generation, clock: clock)
     }
-    static func installationSource() -> SourceIdentity {
-        let key = "com.signalbox.worker.installation-id"
-        let identity = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)) ?? UUID()
-        UserDefaults.standard.set(identity.uuidString, forKey: key)
-        return .init(machine: .init(installationID: identity), localSourceID: "worker-readiness")
+    nonisolated static func installationSource(defaults: any IdentityDefaults = UserDefaults.standard) -> SourceIdentity {
+        .init(machine: .init(installationID: storedIdentifier(IdentityKey.installation, defaults)), localSourceID: "worker-readiness")
+    }
+    /// Who this Mac says it is when it dials. The machine is read through `installationSource`
+    /// and nowhere else, so a hello and a readiness report can never name different machines.
+    nonisolated static func workerIdentity(defaults: any IdentityDefaults = UserDefaults.standard) -> WorkerIdentity {
+        .init(machine: installationSource(defaults: defaults).machine, instanceID: storedIdentifier(IdentityKey.instance, defaults))
+    }
+    /// Created once and kept. An unreadable stored value is replaced, once.
+    private nonisolated static func storedIdentifier(_ key: String, _ defaults: any IdentityDefaults) -> UUID {
+        if let stored = defaults.string(forKey: key).flatMap(UUID.init(uuidString:)) { return stored }
+        let created = UUID(); defaults.set(created.uuidString, forKey: key); return created
     }
     func setPresence(awake: Bool? = nil, loggedIn: Bool? = nil) async {
         presence = (awake ?? presence.awake, loggedIn ?? presence.loggedIn); await sample(significant: true)

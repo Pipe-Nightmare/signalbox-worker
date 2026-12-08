@@ -32,7 +32,7 @@ struct WorkerOptions: Equatable {
             case "--artifact-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.artifactScratch = value
             case "--execution-fixture": guard UnitExecutionFixture.names.contains(value) else { throw Invalid.arguments }; result.executionFixture = value
             case "--execution-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.executionScratch = value
-            case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
+            case "--pairing-fixture": guard PairingFixture.modes.contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
             case "--appearance": guard ["light", "dark"].contains(value) else { throw Invalid.arguments }; result.dark = value == "dark"
@@ -109,15 +109,12 @@ struct WorkerOptions: Equatable {
             return
         }
         if let mode = pairingFixture {
-            let record = try PairingFixture.run()
-            var snapshot = record.snapshot
-            if mode == "pending" {
-                let store = try PairingStore(persistence: MemoryPairingPersistence(), now: { 100 })
-                _ = try store.propose(peer: PairingFixture.peer, binding: Data(repeating: 7, count: 64)); snapshot = store.snapshot()
-            } else if mode == "unpaired" { snapshot = .init(status: "Unpaired") }
-            else if mode == "error" { snapshot = .init(status: "Worker identity required") }
-            try NativePairingCapture.png(snapshot: snapshot, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
-            if let stateOutput { try JSONEncoder().encode(PairingFixtureRecord(outcomes: record.outcomes, snapshot: snapshot)).write(to: URL(fileURLWithPath: stateOutput)) }
+            let record = try PairingFixture.record(mode: mode)
+            try NativePairingCapture.png(snapshot: record.snapshot, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(record).write(to: URL(fileURLWithPath: stateOutput))
+            }
             return
         }
         try NativeWorkerCapture.png(state: state(), language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
