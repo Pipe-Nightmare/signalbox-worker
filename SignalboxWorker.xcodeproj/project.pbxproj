@@ -88,6 +88,9 @@
 		A8C0D1E2F3A4B5C6D7E80905 /* AuthoritySupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */; };
 		A8C0D1E2F3A4B5C6D7E80906 /* AuthoritySupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */; };
 		A8C0D1E2F3A4B5C6D7E80908 /* RecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E80D02 /* LifetimeLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80D01 /* LifetimeLock.swift */; };
+		A8C0D1E2F3A4B5C6D7E80D03 /* LifetimeLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80D01 /* LifetimeLock.swift */; };
+		A8C0D1E2F3A4B5C6D7E80D05 /* LifetimeLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80D04 /* LifetimeLockTests.swift */; };
 		A8C0D1E2F3A4B5C6D7E80A02 /* DrainController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */; };
 		A8C0D1E2F3A4B5C6D7E80A03 /* DrainController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */; };
 		A8C0D1E2F3A4B5C6D7E80A05 /* DrainFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */; };
@@ -202,6 +205,8 @@
 		A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/RecoveryJournal.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/AuthoritySupervisor.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/RecoveryTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80D01 /* LifetimeLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/LifetimeLock.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80D04 /* LifetimeLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/LifetimeLockTests.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/DrainController.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/DrainFixture.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80A06 /* WorkerControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/WorkerControls.swift; sourceTree = "<group>"; };
@@ -268,6 +273,8 @@
 				A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */,
 				A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */,
 				A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */,
+				A8C0D1E2F3A4B5C6D7E80D01 /* LifetimeLock.swift */,
+				A8C0D1E2F3A4B5C6D7E80D04 /* LifetimeLockTests.swift */,
 				A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */,
 				A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */,
 				A8C0D1E2F3A4B5C6D7E80A06 /* WorkerControls.swift */,
@@ -484,6 +491,7 @@
 				A8C0D1E2F3A4B5C6D7E80802 /* ResultCollector.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80805 /* ReceiptUploader.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80902 /* RecoveryJournal.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80D02 /* LifetimeLock.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80905 /* AuthoritySupervisor.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A02 /* DrainController.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A05 /* DrainFixture.swift in Sources */,
@@ -522,6 +530,7 @@
 				A8C0D1E2F3A4B5C6D7E80C05 /* UnitExecutorChildTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80808 /* ReceiptTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80908 /* RecoveryTests.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80D05 /* LifetimeLockTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80B04 /* InterfaceStateTests.swift in Sources */,
 				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
@@ -544,6 +553,7 @@
 				A8C0D1E2F3A4B5C6D7E80803 /* ResultCollector.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80806 /* ReceiptUploader.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80903 /* RecoveryJournal.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80D03 /* LifetimeLock.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80906 /* AuthoritySupervisor.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A03 /* DrainController.swift in Sources */,
 				FD37E00E388CB7F25398AFE8 /* ArtifactCache.swift in Sources */,

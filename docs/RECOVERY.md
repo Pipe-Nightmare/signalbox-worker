@@ -33,6 +33,7 @@ there, and whether the lease backend confirmed a release.
 |---|---|
 | `AuthoritySupervisor.swift` | Core's attempt authority over time: one clock, the reason an attempt ended, and reconciling what an earlier attempt left. |
 | `RecoveryJournal.swift` | The one private file that outlives the service. |
+| `LifetimeLock.swift` | One owner's exclusive hold on a file, freed the moment that owner goes. The artifact cache holds its root with the same piece. |
 | `OwnedProcessRunner.swift` (`OwnedProcessInspector`) | Whether a recorded process is still the recorded one, and stopping its group only while it is. |
 | `PartitionExecutor.swift` | Asks the supervisor instead of holding the authority itself, and supplies the simulator stop, the release and the package reference when reconciling. |
 | `ReceiptUploader.swift` | Withholds a fenced attempt's receipt, and keeps its outbox in the journal. |
@@ -111,6 +112,17 @@ It holds no path on this Mac and never the lease backend's token.
 An exclusive lock on the directory, held for the service's lifetime, means two lifetimes
 can never share a journal, and a new lifetime that gets the lock knows the earlier one
 is gone.
+
+The lock is let go before its descriptor is closed, and the descriptor is opened so
+that a child process never gets a copy of it (`O_CLOFORK`). Both matter for the same
+reason: a child being started holds, for a moment, a copy of everything its parent has
+open, and a whole-file lock lasts until every copy is closed. Before this, a journal
+closed while another thread was starting a child could be refused to its next owner as
+still held, when nobody held it. Letting go first frees the lock whoever has a copy,
+on every macOS. Close-on-fork covers a service that ends without letting go; it is a
+public flag from the macOS 27 SDK and the kernel's own bit before that, so on an older
+macOS nothing relies on it, and a service restarted in the instant its last run was
+starting a child could, there, be refused once.
 
 The journal fails closed. New work is refused, and the reason shown, when:
 

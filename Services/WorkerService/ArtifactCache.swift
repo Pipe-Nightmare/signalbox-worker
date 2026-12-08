@@ -189,7 +189,7 @@ final class ArtifactCache: @unchecked Sendable {
     private var live: Set<String> = []
     /// Held on the marker for this instance's lifetime: references and live staging are known only
     /// here, so a second owner of the same root could clean up what this one is using.
-    private var ownership: Int32 = -1
+    private var ownership: LifetimeLock?
     private struct Marker: Codable, Equatable {
         var owner = ArtifactCacheRecord.owner
         var version = 1
@@ -225,15 +225,10 @@ final class ArtifactCache: @unchecked Sendable {
             if lstat(directory, &info) != 0 { guard mkdir(directory, 0o700) == 0 else { throw ArtifactCacheFailure.root } }
             guard ArtifactTree.isOwnedDirectory(directory) else { throw ArtifactCacheFailure.root }
         }
-        let descriptor = open(marker, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { throw ArtifactCacheFailure.root }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            close(descriptor)
-            throw ArtifactCacheFailure.occupied
-        }
-        ownership = descriptor
+        do { ownership = try LifetimeLock(marker, O_RDONLY) }
+        catch LifetimeLock.Refusal.held { throw ArtifactCacheFailure.occupied }
+        catch { throw ArtifactCacheFailure.root }
     }
-    deinit { if ownership >= 0 { close(ownership) } }
 
     private static func create(_ path: String, _ bytes: Data, mode: mode_t) -> Bool {
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)

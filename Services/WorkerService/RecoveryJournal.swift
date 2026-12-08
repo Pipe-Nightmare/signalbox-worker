@@ -117,7 +117,8 @@ final class RecoveryJournal: @unchecked Sendable {
     let attemptLimit: Int
     private let receiptBytes: Int
     private let lock = NSLock()
-    private var ownership: Int32 = -1
+    /// Held on the lock file for this instance's lifetime, and let go with it.
+    private let ownership: LifetimeLock
 
     /// `directory` must already be a canonical, private directory of this user. Throws `storage` when it is
     /// not, or when another lifetime of this service still holds it.
@@ -127,12 +128,9 @@ final class RecoveryJournal: @unchecked Sendable {
         guard ArtifactTree.canonical(path) == path, ArtifactTree.isOwnedDirectory(path), lstat(path, &info) == 0, info.st_mode & 0o077 == 0
         else { throw JournalFailure.storage }
         self.directory = path; self.attemptLimit = attemptLimit; self.receiptBytes = receiptBytes
-        let descriptor = open(path + "/" + Self.lockName, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw JournalFailure.storage }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { close(descriptor); throw JournalFailure.storage }
-        ownership = descriptor
+        guard let held = try? LifetimeLock(path + "/" + Self.lockName, O_RDWR | O_CREAT) else { throw JournalFailure.storage }
+        ownership = held
     }
-    deinit { if ownership >= 0 { close(ownership) } }
 
     private func isPrivateFile(_ path: String) -> Bool {
         var info = stat()
