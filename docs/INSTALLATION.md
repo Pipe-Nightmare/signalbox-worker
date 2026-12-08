@@ -53,7 +53,9 @@ Choose a new output path and inspect it. The capture reads the real registration
 
 ## Stop, logout and remaining acceptance
 
-`--service stop` and Stop idle service ask the supervisor to atomically refuse new work and acknowledge an idle stop. Only after that acknowledgement does the app unregister this per-user service through SMAppService. The helper's own exit affects no other process. Active work refuses this operation; admission draining and stop-current-work are S-10, not implemented here. If the connection or unregister fails, the app reports failure and never claims the service stopped.
+`--service stop` and Stop idle service ask the supervisor to atomically refuse new work and acknowledge an idle stop. Only after that acknowledgement does the app unregister this per-user service through SMAppService. The helper's own exit affects no other process. Active work refuses this operation. If the connection or unregister fails, the app reports failure and never claims the service stopped.
+
+Pausing new work, stopping the service after its current work and stopping current work are three separate controls, described in [pause, drain and stop](DRAIN.md). They are constructed and tested against stand-in service lifetimes only: nothing in the service constructs their owner, this menu does not offer them and `--service` has no command for them, so on an installed service **Stop idle service** is still the only stop, and it still refuses while work is held. When they are wired, stopping after current work will end in the same atomic stop, taken by the service itself once nothing of its own is left running, reserved, waiting or uncollected; it will not unregister the service, so a login or a client that starts it again finds the stop still recorded until somebody resumes. Closing the menu app is none of these and never stops the service.
 
 ```sh
 LLVM_PROFILE_FILE=/dev/null "$app" --service stop

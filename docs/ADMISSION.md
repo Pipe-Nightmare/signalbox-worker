@@ -61,6 +61,10 @@ accepts `admissionRequest` only from the pinned, authenticated controller.
   with paths withheld.
 - **Service hold.** A reserved or held reservation keeps the per-user service from an
   idle stop. A stopping service refuses new requests.
+- **Pause and drain.** A paused or stopping Worker adds its own reason, **Paused** or
+  **Draining**, to the readiness blockers, so a request is answered `blocked` the same
+  way. A stopping Worker also withdraws its own waiting tickets (`withdraw`), each only
+  when the backend answers `cancelled`. See [pause, drain and stop](DRAIN.md).
 
 ## Production state
 

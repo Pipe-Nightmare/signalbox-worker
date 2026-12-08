@@ -74,8 +74,9 @@ saying "Execution disabled".
 8. An execution root is not a real, canonical, private directory of this user.
 9. Another attempt is running.
 10. Core's attempt authority refuses to assign or start it: a repeat, a generation that
-    does not rise, a retry after a test result, another controller, or a Worker whose
-    earlier cleanup is unconfirmed.
+    does not rise, a retry after a test result, another controller, a Worker whose
+    earlier cleanup is unconfirmed, or a Worker that is paused or stopping after its
+    current work ([pause, drain and stop](DRAIN.md)).
 
 Pointer UI and physical-device packages are refused twice: the receiver never admits them
 at a remote location, and the executor refuses one found in the cache anyway.

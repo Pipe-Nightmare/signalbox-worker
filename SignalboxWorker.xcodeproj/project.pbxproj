@@ -82,6 +82,11 @@
 		A8C0D1E2F3A4B5C6D7E80905 /* AuthoritySupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */; };
 		A8C0D1E2F3A4B5C6D7E80906 /* AuthoritySupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */; };
 		A8C0D1E2F3A4B5C6D7E80908 /* RecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E80A02 /* DrainController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */; };
+		A8C0D1E2F3A4B5C6D7E80A03 /* DrainController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */; };
+		A8C0D1E2F3A4B5C6D7E80A05 /* DrainFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */; };
+		A8C0D1E2F3A4B5C6D7E80A07 /* WorkerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A06 /* WorkerControls.swift */; };
+		A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -184,6 +189,10 @@
 		A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/RecoveryJournal.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/AuthoritySupervisor.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/RecoveryTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/DrainController.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/DrainFixture.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80A06 /* WorkerControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/WorkerControls.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/DrainTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -239,6 +248,10 @@
 				A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */,
 				A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */,
 				A8C0D1E2F3A4B5C6D7E80907 /* RecoveryTests.swift */,
+				A8C0D1E2F3A4B5C6D7E80A01 /* DrainController.swift */,
+				A8C0D1E2F3A4B5C6D7E80A04 /* DrainFixture.swift */,
+				A8C0D1E2F3A4B5C6D7E80A06 /* WorkerControls.swift */,
+				A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */,
 				3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */,
 				E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */,
 				EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */,
@@ -446,6 +459,9 @@
 				A8C0D1E2F3A4B5C6D7E80805 /* ReceiptUploader.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80902 /* RecoveryJournal.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80905 /* AuthoritySupervisor.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80A02 /* DrainController.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80A05 /* DrainFixture.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80A07 /* WorkerControls.swift in Sources */,
 				FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */,
 				3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */,
 				29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */,
@@ -478,6 +494,7 @@
 				6A39FDE3CC228C3A31DBED05 /* UnitExecutionTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80808 /* ReceiptTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80908 /* RecoveryTests.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */,
 				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
 				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,
@@ -498,6 +515,7 @@
 				A8C0D1E2F3A4B5C6D7E80806 /* ReceiptUploader.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80903 /* RecoveryJournal.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80906 /* AuthoritySupervisor.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80A03 /* DrainController.swift in Sources */,
 				FD37E00E388CB7F25398AFE8 /* ArtifactCache.swift in Sources */,
 				CC75A0E5B2C5F668CCEE7CE6 /* ArtifactReceiver.swift in Sources */,
 				811DB777B94935B2B19FA56E /* LeaseAdapter.swift in Sources */,

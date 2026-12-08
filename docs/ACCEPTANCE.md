@@ -269,7 +269,55 @@ Pending:
 - [ ] A journal made unreadable by hand makes the Worker refuse new work and say
       **Recovery record unreadable — new work refused**; it is not rewritten.
 
+## Pause, drain and stop checklist (F-05, constructed by S-10)
+
+Run on the paired hosts during S-13, with the logs of each step preserved. Record the
+date, hosts, Worker, Core and Control commits, the lease script's digest and the evidence
+path beside each item when it is observed.
+
+Constructed and tested without a real host: recorded invocations in the execution
+adapter's place, stand-in service lifetimes over one journal directory, a stand-in lease
+backend and Studio, and a count where the service would exit. Nothing in the service
+constructs the owner of these controls and the menu does not offer them, so nothing
+below can be observed yet. See [pause, drain and stop](DRAIN.md).
+
+Not yet possible on any host, and why:
+
+| Item | What is missing |
+|---|---|
+| Any of the controls on an installed service | The service does not construct the drain owner, and the menu has no route to one. |
+| A stop that completes after an attempt was left unconfirmed | The pinned lease backend has no operation that reconciles a quarantined or earlier run's reservation. |
+
+Pending:
+
+- [ ] With a real unit partition running, **Pause new work** is chosen. The Studio's
+      next request to this Worker is refused as **Paused**, the running partition
+      finishes with its real result, its receipt reaches the Studio, and the menu reads
+      **New work paused** throughout. The readiness report the Studio receives names
+      **Paused** as the reason.
+- [ ] A request that was already waiting for the simulator when the pause was chosen is
+      admitted after **Resume**, ahead of a request made later, and only once the Mac is
+      ready and the simulator is free.
+- [ ] **Stop service after current work** is chosen mid-run. The partition finishes, its
+      evidence and receipt reach the Studio, and only then does the service stop;
+      `launchctl print` shows it gone, and no simulator reservation of the Worker's is
+      left on record in the lease backend.
+- [ ] The same, with a deliberately failing partition: the Studio holds the failure
+      before the service stops.
+- [ ] The service is started again after such a stop, by a login or by opening the menu.
+      It takes no work, the menu reads **Stopping after current work**, and it stops
+      again. After **Resume** it takes work.
+- [ ] **Stop current work** is chosen mid-run. That attempt's test process group and its
+      one simulator stop and nothing else on the Mac does, the menu reads **Attempt
+      fenced: Stopped on this Mac**, the evidence directory holds what the run left plus
+      the stop's log, the Studio never counts the attempt as passed, and the Worker goes
+      on taking work.
+- [ ] Closing the menu app during each of the above changes nothing: the service keeps
+      running, and reopening the menu shows the same state.
+- [ ] The Mac is restarted while paused. After login the menu still reads **New work
+      paused**.
+
 ## Other sections
 
-Lifecycle, the rest of pairing, readiness, pause and drain, simulator UI and visual
+Lifecycle, the rest of pairing, readiness, simulator UI and visual
 first-look acceptance remain pending in their owning slices and are not yet listed here.

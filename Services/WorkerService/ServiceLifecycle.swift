@@ -61,12 +61,24 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         // This fixed, bounded record has no user-provided encoding types.
         reply((try? JSONEncoder().encode(state())) ?? Data())
     }
+    /// The one moment this service decides to stop: atomically, only with no work held, and only once.
+    private func claimStop() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard activeWorkID == nil, !stopping else { return false }
+        stopping = true
+        return true
+    }
     func stopIfIdle(reply: @escaping (Bool) -> Void) {
-        lock.lock()
-        guard activeWorkID == nil, !stopping else { lock.unlock(); reply(false); return }
-        stopping = true; lock.unlock()
+        guard claimStop() else { reply(false); return }
         reply(true)
         terminateSelf()
+    }
+    /// The same stop for the owner of pause and drain, which asks once nothing of this service's is left
+    /// running, reserved or waiting. It is refused exactly when the menu's own stop would be.
+    @discardableResult func stopDrained() -> Bool {
+        guard claimStop() else { return false }
+        terminateSelf()
+        return true
     }
 }
 

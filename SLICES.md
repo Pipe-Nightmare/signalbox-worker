@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-07 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission and unit partition execution against recorded invocations; the other six of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-10 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission, unit partition execution against recorded invocations, receipts, fencing with a recovery journal, and pause, drain and stop against stand-in service lifetimes; S-11, S-12 and S-13 of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices. Both landed on 2026-12-08. S-15: the hello names this Mac, and `signalbox-control:S-20` builds against the endpoint contract in docs/INSTALLATION.md. S-14: the menu action **Create this Mac's identity** makes this Mac's own key and certificate and the menu then shows the key's fingerprint; no real Mac has made one yet. ISSUES.md B-04 should also be fixed before a person sits at a real Mac to pair.
 
@@ -75,32 +75,12 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-07~~ | ~~One unit partition runs without rebuilding~~ | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | 2026-12-08 | W1 |
 | ~~S-08~~ | ~~A receipt retains the full test evidence~~ | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | 2026-12-08 | W1 |
 | ~~S-09~~ | ~~Lost authorization fences the owned attempt~~ | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | 2026-12-08 | W1 |
-| S-10 | Pause drains without losing active work | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | | W1 |
+| ~~S-10~~ | ~~Pause drains without losing active work~~ | Pause refuses new work while an admitted attempt finishes and remains observable | S-09 | 2026-12-08 | W1 |
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
 | ~~S-14~~ | ~~This Mac makes its own link identity~~ | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | 2026-12-08 | W1 |
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
-
-### S-10 — Pause drains without losing active work
-
-**Feature** F-05 — Fenced recovery and safe pause/drain, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/DrainController.swift`, `Apps/Worker/WorkerControls.swift`, `Tests/WorkerTests/DrainTests.swift`, stop/drain instructions in `docs/INSTALLATION.md`.
-
-**Context** Use [lifecycle](SPEC.md#native-application-and-lifecycle) and [recovery](SPEC.md#fencing-and-recovery). Pause new work, stop service after current work and stop current work are separate operations. Reuse S-09 fencing and S-05 claim ownership. S-09 already created `AuthoritySupervisor.swift`, `RecoveryJournal.swift` and `PartitionExecutor.reconcile`: the supervisor is the one owner of Core's attempt authority and already fences an attempt with a named reason (`invalidate` is the stop-current-work path), journals before a change takes effect and refuses new work while a cleanup is unconfirmed, so drain intent belongs in that journal and not beside it; a reservation held when the service stops cannot be released by the next lifetime until the lease backend gains a reconciliation operation, so stop-after-current-work must wait for the release; read docs/RECOVERY.md first. Operator controls affect this Worker’s admissions only; they do not cancel a Studio queue or another local session.
-Dependencies: S-09. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- pause stops new admission while current work/heartbeat/result collection continues and its state remains visible;
-- resume respects readiness and capacity instead of bypassing an existing ticket;
-- stop-after-current-work persists drain intent and stops service after evidence collection;
-- explicit stop-current-work fences the attempt as inconclusive, preserves evidence and releases only confirmed owned claims;
-- pause/resume/draining/stopping controls and accessibility names cover en/es/de/fr/ja; native interaction uses fixture renders until real acceptance.
-
-**Demonstrate** Replay an active attempt, pause, submit another, finish, resume and drain; export states and structured events. Observe the same sequence on real paired hosts without claiming a UI close stops service.
-
-**Out of scope** Simulator UI S-11 and consolidated visual approval S-12; no queue cancellation or arbitrary remote controls.
 
 ### S-11 — A declared simulator UI partition uses its local gate
 

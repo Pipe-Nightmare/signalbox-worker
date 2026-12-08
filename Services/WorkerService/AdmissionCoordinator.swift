@@ -299,6 +299,26 @@ final class AdmissionCoordinator: @unchecked Sendable {
         publish()
         return entry.record.state
     }
+    /// Gives up a waiting ticket in this Worker's own name, for a service that is stopping after its current
+    /// work: a ticket left behind by a service that has gone blocks every later request on this Mac. Only
+    /// the backend's own `cancelled` counts, and anything else leaves the ticket as it was. Nothing held is
+    /// touched here. The controller's request sequence is left alone, and its next request for this
+    /// reservation is told the reservation already finished.
+    func withdraw(_ binding: AdmissionBinding) -> AdmissionState {
+        serial.lock(); defer { serial.unlock() }
+        let key = binding.backendAttemptID
+        guard !fenced, let backend, var entry = entries[key], entry.record.binding == binding,
+              entry.record.state == .waiting, let token = entry.token else { return .unknown }
+        let answer: LeaseReply
+        do { answer = try LeaseReply.decode(try backend.exchange(try LeaseRequest.cancel(attempt: key, token: token).line())) }
+        catch { fence(key); return .unknown }
+        guard answer.state == .cancelled, answer.token == token, answer.owner == owner else { return .unknown }
+        entry.record.state = .cancelled; entry.record.position = nil; entry.record.diagnostics = []
+        entries[key] = entry
+        _ = holdService(heldTitle())
+        publish()
+        return .cancelled
+    }
     /// A failed exchange: the backend is closed for this service lifetime and what it holds stays held.
     private func fence(_ key: UUID) {
         fenced = true; backend?.close()

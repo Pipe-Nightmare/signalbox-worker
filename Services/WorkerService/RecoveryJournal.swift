@@ -34,6 +34,8 @@ enum FenceReason: String, Codable, Sendable, CaseIterable {
     case serviceRestarted
     /// The clock that measures the authorization went backwards.
     case clockUnreliable
+    /// Someone at this Mac stopped the attempt. Never the Studio's decision, and never a reading of its tests.
+    case operatorStopped
     var label: String {
         switch self {
         case .authorizationExpired: "Authorization expired"
@@ -41,6 +43,7 @@ enum FenceReason: String, Codable, Sendable, CaseIterable {
         case .controllerChanged: "Studio restarted"
         case .serviceRestarted: "Worker service restarted"
         case .clockUnreliable: "Clock went backwards"
+        case .operatorStopped: "Stopped on this Mac"
         }
     }
 }
@@ -90,6 +93,9 @@ struct RecoveryRecord: Codable, Equatable, Sendable {
     var attempts: [JournaledAttempt] = []
     /// What became of every receipt this service took for the Studio, oldest first.
     var receipts: [UploadReport] = []
+    /// What someone at this Mac asked of new work: paused, or stopping after current work. Absent means
+    /// taking work, which is also how a journal written before there was a pause reads.
+    var admission: AttemptAdmission?
 }
 
 enum JournalFailure: Error, Equatable {

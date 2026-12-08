@@ -809,10 +809,10 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
                     "Raw result", "Test log", "Cleanup confirmed", "Cleanup not confirmed", "Attempt generation",
                     "Fixture — recorded invocation, no Xcode run"]
         let labels = rows + ExecutionStage.allCases.map(\.label) + ExecutionVerdict.allCases.map(\.label) + ExecutionRefusal.labels
-        #expect(Set(labels).count == 35 && labels.count == 35)
+        #expect(Set(labels).count == 36 && labels.count == 36)
         // Every refusal reads as one of the translated labels, its own or the artifact receiver's.
         let refusals: [ExecutionRefusal] = [.busy, .artifactNotAdmitted, .artifactChanged, .simulatorUI, .pointerUI, .physicalDevice, .selectionUnsupported,
-                                            .workMismatch, .notReserved, .storage, .authority(.notActive), .journal, .adapter]
+                                            .workMismatch, .notReserved, .storage, .authority(.notActive), .authority(.admissionStopped), .journal, .adapter]
         #expect(refusals.map(\.label) == ExecutionRefusal.labels)
         #expect(ArtifactRefusalReason.labels.contains(ExecutionRefusal.capabilitiesUnknown.label) && ArtifactRefusalReason.labels.contains(ExecutionRefusal.eligibility(.xcodeMismatch).label))
         #expect(ExecutionRefusal.authority(.workerBusy).code == "workerBusy" && ExecutionRefusal.eligibility(.runtimeMismatch).code == "runtimeMismatch" && ExecutionRefusal.storage.code == "storage")

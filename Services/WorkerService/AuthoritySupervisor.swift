@@ -49,6 +49,16 @@ enum JournalState: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// What became of a change someone at this Mac asked for in what new work is taken.
+enum AdmissionChange: Equatable, Sendable {
+    /// In force, and the recovery journal has it, or this lifetime keeps no journal at all.
+    case recorded
+    /// In force for this service lifetime only: the journal could not take it.
+    case unrecorded
+    /// Not made. A change that lets more work in is made only once it is written down.
+    case refused
+}
+
 /// Whether a receipt may still be offered to the Studio as its attempt's result.
 enum ReceiptStanding: Equatable, Sendable {
     /// The attempt reported its own result while Core still held it as current.
@@ -169,6 +179,9 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
         if loaded.controller != authority.controller { try apply(.controllerChanged(loaded.controller)) }
         if presented != authority.controller { try apply(.controllerChanged(presented)) }
         restored.controller = presented
+        // A pause or a stop someone asked for outlives the service that was asked. Last, because the
+        // attempts above were all taken while work was being taken.
+        if let mode = loaded.admission, mode != .accepting { try apply(.admission(mode)) } else { restored.admission = nil }
         // An upload that was under way when the service stopped is not known to have arrived.
         for index in restored.receipts.indices where restored.receipts[index].stage == .sending { restored.receipts[index].stage = .interrupted }
         return (authority, restored)
@@ -292,14 +305,51 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
     /// Advances Core to now. An attempt nobody renewed inside its window ends here.
     func tick() { lock.lock(); advance(); lock.unlock() }
 
-    /// The controller cancelled this attempt or gave its partition to another.
-    @discardableResult func invalidate(_ identity: AttemptIdentity) -> AttemptRejection? {
+    /// The controller cancelled this attempt or gave its partition to another, or, with another `reason`,
+    /// someone at this Mac stopped it. Either way it is no longer current and the adapter stops its own tests.
+    @discardableResult func invalidate(_ identity: AttemptIdentity, reason: FenceReason = .superseded) -> AttemptRejection? {
         lock.lock(); defer { lock.unlock() }
         advance()
         if let rejection = apply(.invalidate(identity)) { return rejection }
-        reasons[identity] = .superseded
+        reasons[identity] = reason
         settle()
         return nil
+    }
+
+    // MARK: What new work is taken
+
+    private static func strictness(_ mode: AttemptAdmission) -> Int {
+        switch mode {
+        case .accepting: 0
+        case .paused: 1
+        case .draining: 2
+        }
+    }
+
+    /// Core's own pause and drain: nothing new is assigned, and what is assigned carries on, renewals and
+    /// results included. A change that takes less work is in force at once, written down or not, because a
+    /// journal that cannot be written already refuses new work. A change that takes more is made only after
+    /// the journal has it, so a restart can never undo a pause nobody lifted.
+    func setAdmission(_ mode: AttemptAdmission) -> AdmissionChange {
+        lock.lock(); defer { lock.unlock() }
+        advance()
+        let loosens = Self.strictness(mode) < Self.strictness(authority.snapshot.admission)
+        var next = record
+        next.admission = mode == .accepting ? nil : mode
+        var written = state == .none
+        if let journal, state == .current {
+            do { try journal.store(next); written = true } catch { state = .unwritable }
+        }
+        guard written || !loosens else { return .refused }
+        if written { record = next }
+        _ = apply(.admission(mode))
+        return written ? .recorded : .unrecorded
+    }
+
+    /// True when the journal on disk says what is in force now, so a restart would come back the same.
+    var admissionRecorded: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state == .current && (record.admission ?? .accepting) == authority.snapshot.admission
     }
 
     /// The controller as it presents itself on a connection. The same one changes nothing; a newer instance

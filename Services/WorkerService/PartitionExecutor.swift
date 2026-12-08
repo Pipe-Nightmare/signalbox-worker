@@ -108,6 +108,7 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
         case .eligibility(let rejection): ArtifactRefusalReason.eligibility(rejection).label
         case .notReserved: "Simulator not reserved"
         case .storage: "Execution storage unavailable"
+        case .authority(.admissionStopped): "Not taking new work"
         case .authority: "Attempt is not current"
         case .journal: "Recovery record unavailable"
         case .adapter: "Execution adapter refused"
@@ -116,7 +117,7 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
     static let labels = ["Another attempt is running", "Artifact not admitted", "Cached artifact changed",
                          "Simulator UI tests are not enabled", "Pointer UI tests never run on a Worker",
                          "Device tests never run on a Worker", "Test selection not supported", "Order does not match the artifact",
-                         "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Recovery record unavailable",
+                         "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Not taking new work", "Recovery record unavailable",
                          "Execution adapter refused"]
 }
 

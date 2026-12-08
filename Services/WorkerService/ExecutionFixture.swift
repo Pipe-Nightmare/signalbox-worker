@@ -127,6 +127,13 @@ final class RecordedProcesses: OwnedProcessInspecting, @unchecked Sendable {
     }
 }
 
+/// Counts how often something a fixture stands in for was asked to happen.
+final class FixtureCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var value = 0
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+    func add() { lock.lock(); value += 1; lock.unlock() }
+}
+
 /// A one-place stand-in for the lease backend in its reply schema. It frees its place only for a simulator
 /// the owner asked to stop. Synthetic: the recorded admission transcripts are the evidence for the pinned backend.
 final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
@@ -137,9 +144,15 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
     private var failing = false
     private var replacement: (@Sendable ([String: String]) -> [String: Any]?)?
     private let stale: Bool
+    private let queues: Bool
+    private var waiting: [String] = [], orders: [String: Int] = [:]
     /// `stale` stands for a backend that still holds a reservation made by an earlier run of the service.
     /// The pinned backend then answers every request as blocked and lets nobody else release it.
-    init(isDown: @escaping @Sendable (String) -> Bool, stale: Bool = false) { self.isDown = isDown; self.stale = stale }
+    /// `queues` makes a request for a taken place wait in order with a ticket, as the pinned backend does,
+    /// and lets a waiting one be cancelled. Without it a second request is simply rejected.
+    init(isDown: @escaping @Sendable (String) -> Bool, stale: Bool = false, queues: Bool = false) {
+        self.isDown = isDown; self.stale = stale; self.queues = queues
+    }
     var requests: [[String: String]] { lock.lock(); defer { lock.unlock() }; return sent }
     var closed: Int { lock.lock(); defer { lock.unlock() }; return closes }
     /// Makes every later exchange fail, or answers some requests with a caller's reply instead.
@@ -163,12 +176,23 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
         if stale { return ["state": "blocked", "blockers": ["foreign or stale Worker ownership requires lifecycle reconciliation"]] }
         if operation == "acquire", let udid {
             if tokens[attempt] == nil { tokens[attempt] = String(format: "00000000-0000-0000-0000-%012x", tokens.count + 1); udids[attempt] = udid }
-            if holder == nil { holder = attempt }
+            if holder == nil, waiting.isEmpty { holder = attempt }
+            else if queues, holder != attempt, orders[attempt] == nil { orders[attempt] = orders.count + 1; waiting.append(attempt) }
         }
         guard let token = tokens[attempt], let known = udids[attempt] else { return ["state": "rejected", "reason": "attempt not found"] }
         switch operation {
         case "acquire", "poll":
-            return holder == attempt ? ["state": "granted", "token": token, "udid": known] : ["state": "rejected", "reason": "place taken"]
+            // The free place goes to whoever has waited longest, and only when that one asks.
+            if holder == nil, waiting.first == attempt { waiting.removeFirst(); holder = attempt }
+            if holder == attempt { return ["state": "granted", "token": token, "udid": known] }
+            if let index = waiting.firstIndex(of: attempt), let order = orders[attempt] {
+                return ["state": "queued", "token": token, "udid": known, "order": order, "position": index + 1]
+            }
+            return ["state": "rejected", "reason": "place taken"]
+        case "cancel":
+            guard let index = waiting.firstIndex(of: attempt) else { return ["state": "rejected", "reason": "operation does not match owned resource state"] }
+            waiting.remove(at: index)
+            return ["state": "cancelled", "token": token, "udid": known]
         case "release":
             guard isDown(known) else { return ["state": "quarantined", "token": token, "udid": known, "blockers": ["owned simulator shutdown not confirmed"]] }
             if holder == attempt { holder = nil }
@@ -207,8 +231,8 @@ enum UnitExecutionFixture {
     static let passing = [test("testAdmitsOneSimulator()"), test("testKeepsItsTicket()"), test("testRefusesAForeignRelease()"),
                           test("testNeedsABootedDevice()", .skipped)]
     static func binding(_ number: Int = 1, generation: UInt64 = 1, partition: String = ArtifactPackageFixture.partition.identifier,
-                        controller: ControllerIdentity = AdmissionFixture.controller) -> AdmissionBinding {
-        .init(attempt: .init(run: .init(controller: controller, runID: AdmissionFixture.identifier(0xA700_0000, 1)), partitionID: partition, generation: generation),
+                        controller: ControllerIdentity = AdmissionFixture.controller, run: Int = 1) -> AdmissionBinding {
+        .init(attempt: .init(run: .init(controller: controller, runID: AdmissionFixture.identifier(0xA700_0000, run)), partitionID: partition, generation: generation),
               backendAttemptID: AdmissionFixture.identifier(0xB700_0000, number),
               resource: .init(machine: AdmissionFixture.source.machine, poolKind: "simulator", localResourceID: AdmissionFixture.identifier(0x51D0_0000, 1).uuidString))
     }
@@ -238,6 +262,13 @@ enum UnitExecutionFixture {
         let processes = RecordedProcesses()
         let executor: PartitionExecutor
         var supervisor: AuthoritySupervisor { executor.supervisor }
+        /// The real owner of the service's own stop, with a count where the service would exit.
+        let service: ServiceSupervisor
+        /// The real owner of pause, drain and stop, over this bench's supervisor, coordinator and service.
+        let drain: DrainController
+        private let stops = FixtureCounter()
+        /// How many times the service was told to stop itself and agreed.
+        var serviceStops: Int { stops.count }
         private let observed: @Sendable () -> WorkerCapabilities?
         private var sequences: [UUID: UInt64] = [:]
         /// How a bench stands for the service: whether it keeps a recovery journal beneath its root, and
@@ -251,6 +282,11 @@ enum UnitExecutionFixture {
             var controller = AdmissionFixture.controller
             var inspector: (any OwnedProcessInspecting)?
             var attemptLimit = RecoveryJournal.attemptLimit
+            /// The lease backend queues a request for a taken place instead of rejecting it.
+            var queues = false
+            /// Stands for a simulator nothing ever booted: the lease backend finds it shut down without
+            /// anyone being asked to stop it.
+            var idleSimulatorDown = false
         }
         /// `root` must be a canonical, existing, private directory. A restarted bench needs the earlier
         /// bench on the same root to be gone first: the cache and the journal each have one owner.
@@ -263,10 +299,16 @@ enum UnitExecutionFixture {
                                                  evidence: URL(fileURLWithPath: root + "/evidence", isDirectory: true))
             if roots == nil, !lifetime.restarted { for directory in [chosen.arena, chosen.evidence] { guard mkdir(directory.path, 0o700) == 0 else { throw Invalid.setup } } }
             self.roots = chosen
-            let simulator = simulator
-            let backend = FixtureLeaseBackend(isDown: { udid in simulator.stopped.contains { $0.uuidString == udid } }, stale: lifetime.staleLease)
+            let simulator = simulator, idle = lifetime.idleSimulatorDown
+            let backend = FixtureLeaseBackend(isDown: { udid in idle || simulator.stopped.contains { $0.uuidString == udid } }, stale: lifetime.staleLease,
+                                              queues: lifetime.queues)
             self.backend = backend
-            coordinator = AdmissionCoordinator(source: AdmissionFixture.source, generation: AdmissionFixture.generation, open: { backend })
+            let counted = stops
+            let service = ServiceSupervisor(processID: 4242) { counted.add() }
+            self.service = service
+            // Any ticket or reservation is work the service holds, exactly as the service composes it.
+            coordinator = AdmissionCoordinator(source: AdmissionFixture.source, generation: AdmissionFixture.generation, open: { backend },
+                                               holdService: { service.setActiveWork($0) })
             runner = RecordedUnitRunner(script)
             let owner = lifetime.restarted ? restartedOwner : localOwner
             var supervisor: AuthoritySupervisor?
@@ -282,6 +324,7 @@ enum UnitExecutionFixture {
                                              clock: clock, controller: lifetime.controller, localOwner: owner, roots: chosen, supervisor: supervisor)
             let taken = executor.supervisor
             runner.reportProcesses { attempt, process in taken.note(process, for: attempt) }
+            drain = DrainController(supervisor: taken, admission: coordinator, stopService: { service.stopDrained() })
         }
         /// Copies the journal as it stands now, so a later bench can stand for the service stopped at this moment.
         func keepJournalAsNow() throws {
@@ -302,10 +345,11 @@ enum UnitExecutionFixture {
             return try ArtifactPackageFixture.send(package, to: ArtifactReceiver(cache: cache, capabilities: observed))
         }
         /// One controller admission request for a binding, with the sequence a controller would keep.
-        @discardableResult func ask(_ binding: AdmissionBinding, _ action: AdmissionAction? = nil) -> AdmissionResponse {
+        /// `blockers` are the service's own reasons for refusing new requests now, as its composition gathers them.
+        @discardableResult func ask(_ binding: AdmissionBinding, _ action: AdmissionAction? = nil, blockers: [String] = []) -> AdmissionResponse {
             sequences[binding.backendAttemptID, default: 0] += 1
             return coordinator.handle(.init(binding: binding, sequence: sequences[binding.backendAttemptID]!, action: action ?? .acquire(label: "Fixture unit partition")),
-                                      requestID: UUID(), origin: .controller)
+                                      requestID: UUID(), origin: .controller, blockers: blockers)
         }
     }
 

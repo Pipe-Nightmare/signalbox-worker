@@ -67,13 +67,17 @@ struct ReadinessCollector: Sendable {
     /// The slow half. The real observers start child processes and wait for them, so a caller
     /// with anything else to do on its thread runs this somewhere else.
     func observe() -> ReadinessObservation { .init(host: host.observe(), lease: try? leases.observe()) }
-    func collect(policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true, leaseObserved: ((LeaseReadiness?) -> Void)? = nil) -> ReadinessReport {
+    func collect(policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true, admission: AttemptAdmission = .accepting,
+                 leaseObserved: ((LeaseReadiness?) -> Void)? = nil) -> ReadinessReport {
         let observed = observe()
         leaseObserved?(observed.lease)
-        return report(observed, policy: policy, batteryAllowed: batteryAllowed, awake: awake, loggedIn: loggedIn)
+        return report(observed, policy: policy, batteryAllowed: batteryAllowed, awake: awake, loggedIn: loggedIn, admission: admission)
     }
-    /// The quick half: no probe and no I/O, only what an observation means under this policy.
-    func report(_ observed: ReadinessObservation, policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true) -> ReadinessReport {
+    /// The quick half: no probe and no I/O, only what an observation means under this policy. `admission`
+    /// is what someone at this Mac asked of new work; a pause or a stop is a blocker like any other, so the
+    /// Studio is told and new simulator requests are refused for it.
+    func report(_ observed: ReadinessObservation, policy: ReadinessRequirements?, batteryAllowed: Bool, awake: Bool = true, loggedIn: Bool = true,
+                admission: AttemptAdmission = .accepting) -> ReadinessReport {
         let observation = observed.host, lease = observed.lease
         var blockers: [ReadinessBlocker] = observation.issues.map {
             $0 == "Runtime inventory incomplete" ? .runtimeInventoryIncomplete : $0 == "Memory observation unavailable" ? .pressureUnknown : .toolsUnavailable
@@ -95,6 +99,8 @@ struct ReadinessCollector: Sendable {
         else if observation.externalPower == false && !batteryAllowed { blockers.append(.externalPowerRequired) }
         if observation.awake != true || !awake { blockers.append(.sleeping) }
         if observation.loggedIn != true || !loggedIn { blockers.append(.executionUserUnavailable) }
+        if admission == .paused { blockers.append(.paused) }
+        if admission == .draining { blockers.append(.draining) }
         let unique = Array(Set(blockers)).sorted { $0.rawValue < $1.rawValue }
         return .init(requirements: policy, capabilities: observation.capabilities,
             runtimeInventoryComplete: !observation.issues.contains("Runtime inventory incomplete"),

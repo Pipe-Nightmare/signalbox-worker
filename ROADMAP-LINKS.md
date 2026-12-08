@@ -80,7 +80,8 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
       "remaining": [
         "Release a simulator reservation left held by an earlier run of the Worker service. Needs a lifecycle-reconciliation operation in claude-config's pinned lease backend, which today answers every request as blocked while such a reservation is on record, and a reviewed re-pin of that script here (D-04).",
         "Present the controller, renew an attempt and invalidate one from the paired controller route, and construct the supervisor with a chosen journal location in the service. Needs the same Core order contract and D-05 ruling as the execution binding.",
-        "Record the process the verifier's execution adapter started, so an attempt it leaves unconfirmed has something to stop. Needs the adapter to report its process group leader and start time through the owner seam."
+        "Record the process the verifier's execution adapter started, so an attempt it leaves unconfirmed has something to stop. Needs the adapter to report its process group leader and start time through the owner seam.",
+        "Construct the pause, drain and stop owner in the Worker service and reach it from the menu over the authenticated local connection, calling it after each collection and upload, and let installing or resuming clear a recorded stop. Needs the supervisor and executor constructed in the service with a chosen journal location, which waits on the same Core order contract and D-05 ruling as the execution binding."
       ],
       "acceptance": {
         "state": "pending",

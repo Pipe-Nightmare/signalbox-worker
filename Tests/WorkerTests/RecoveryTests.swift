@@ -795,7 +795,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
                     "No fenced attempts", "No owned process recorded", heading, UploadStage.withheld.label, ExecutionRefusal.journal.label]
         let labels = rows + FenceReason.allCases.map(\.label) + ClaimStanding.allCases.map(\.label) + OwnedProcessState.allCases.map(\.label)
             + JournalState.allCases.map(\.label)
-        #expect(Set(labels).count == 26 && labels.count == 26)
+        #expect(Set(labels).count == 27 && labels.count == 27)
         let counts = ["%lld receipts kept for the Studio", "%lld receipts withheld"]
         for language in WorkerStrings.languages {
             for label in labels {

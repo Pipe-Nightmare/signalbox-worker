@@ -48,6 +48,13 @@ for fixture in disconnect late-success restart restart-running quarantined; do
   done
 done
 
+# Each drain fixture replays what someone at this Mac may ask. It stops no service, process or simulator.
+for fixture in pause drain stop-current stop-held restart; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --drain-fixture "$fixture" --drain-scratch "$scratch" --appearance "$appearance" --capture "$out/drain-$fixture-$appearance.png" --state "$out/drain-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

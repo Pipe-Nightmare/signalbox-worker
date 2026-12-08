@@ -46,6 +46,7 @@ there, and whether the lease backend confirmed a release.
 | Studio restarted | The controller presented itself as a newer instance. |
 | Worker service restarted | This service stopped while the attempt was running. |
 | Clock went backwards | The clock that measures the authorization went back. |
+| Stopped on this Mac | Someone at this Mac asked for the current work to stop ([pause, drain and stop](DRAIN.md)). |
 
 A lost connection alone is not a reason. An attempt whose controller goes quiet has the
 rest of its ninety seconds, and then expires.
@@ -101,7 +102,9 @@ One file, `recovery.json`, in one private directory, replaced whole on every cha
 written before the change takes effect. It holds, for every attempt taken: its identity,
 the service process Core assigned it to, its reservation and simulator, its package's
 manifest hash, the processes its runner said it started, how it ended and why, whether
-its cleanup was confirmed, and what became of its reservation. It also holds the outbox.
+its cleanup was confirmed, and what became of its reservation. It also holds the outbox,
+and whether new work is paused or the service is stopping after its current work. A
+journal without that entry reads as taking work.
 
 It holds no path on this Mac and never the lease backend's token.
 
@@ -167,7 +170,9 @@ What is never done:
 - No journal location is chosen for production.
 - A fenced attempt's Core record after a restart reads as invalidated, whatever the
   original reason; the journal keeps the reason.
-- Pause and drain are S-10.
+- Pause, drain and stop are in [their own guide](DRAIN.md). A service that is stopping
+  after its current work gives back what no attempt began before it stops, so that it
+  leaves no reservation for the next lifetime to be blocked by.
 
 ## Fixtures
 

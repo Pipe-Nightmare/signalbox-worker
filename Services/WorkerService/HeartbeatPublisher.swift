@@ -89,6 +89,9 @@ struct NativeReadinessReceiver: Sendable {
     var values = SnapshotValues()
     var activeWork: (() -> String?)?
     var controllerContactAge: () -> UInt64? = { nil }
+    /// What someone at this Mac asked of new work. The owner of pause and drain supplies it once the service
+    /// constructs one; until then this Worker is always taking work.
+    var admission: () -> AttemptAdmission = { .accepting }
     var onPublication: (ReadinessPublication) async throws -> Void = { _ in }
     init(collector: ReadinessCollector = .init(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver()),
          clock: any MonotonicClock = WorkerMonotonicClock(), source: SourceIdentity? = nil, defaults: any IdentityDefaults = UserDefaults.standard,
@@ -131,7 +134,7 @@ struct NativeReadinessReceiver: Sendable {
         return await task.value
     }
     private func report(_ observation: ReadinessObservation) -> ReadinessReport {
-        collector.report(observation, policy: policy, batteryAllowed: batteryAllowed, awake: presence.awake, loggedIn: presence.loggedIn)
+        collector.report(observation, policy: policy, batteryAllowed: batteryAllowed, awake: presence.awake, loggedIn: presence.loggedIn, admission: admission())
     }
     func sample(significant: Bool = false, publish: Bool = true) async {
         let observation = await observe()
