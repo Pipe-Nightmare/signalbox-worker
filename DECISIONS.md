@@ -22,7 +22,12 @@ owners and their existing histories. GitHub becomes authoritative; the private G
 repositories remain recovery copies. Local Git operations use the authorised SSH account.
 This supersedes the earlier private-hosting direction without changing construction,
 verification, installation or product-acceptance requirements.
-## D-04 · May the Worker's pinned lease-producer digest move to the current tooling checkout?
+## D-04 · May the Worker's pinned lease-producer digest move to the current tooling checkout? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: "Yes, re-pin it" — the recommended option. Re-pin to the current script digest once the producer's schema 1 / API 1 output is confirmed unchanged, then re-run the full gate and the default-root export. Confirmed the same day: `observe_resources` is byte-identical between claude-config `a323e52` and `9ce89dc`, and the two producers return the same worker observation apart from timestamps and `source_sha256`. The new pin is `94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2` at claude-config `9ce89dc892f865b2c068b54a815b33e01c944a1f`.**
+>
+> **What was rejected and why.** Keeping the pin at `a323e52` was rejected because the default backend could then report occupancy only from a dedicated checkout still carrying that exact script. Replacing the pin with a declared API version alone was rejected because it drops the digest check; the Worker keeps refusing a producer it has not been pinned to, so any later change to that script needs a fresh re-pin.
+
 **What it blocks:** `S-04` — the default-backend readiness export cannot show simulator occupancy until the Worker accepts the tooling checkout's current lease script.
 The Worker refuses to read simulator occupancy unless the lease script in the active private tooling checkout matches one pinned SHA-256 (`ac595f33…`, claude-config `a323e52`). That checkout's script has since changed (admission API, `9ce89dc`), so the default export shows "Lease observation unavailable" and "Occupancy unknown". Re-pinning accepts the newer script as the trusted producer; leaving the pin keeps the stricter check but the default backend can never report occupancy.
 Options:
