@@ -10,9 +10,10 @@ import SignalboxCore
 // authority, and checks the returned result against what was admitted. It holds no command, argument list,
 // test filter or build step, and nothing here can make one.
 //
-// The seam below mirrors the adapter's public API one for one. Nothing in the service constructs an executor
-// yet: the adapter is not linked into this product (DECISIONS.md D-05) and Core has no contract that delivers an
-// order's trusted parts, so the only runner is the labelled fixture's recorded one. See docs/EXECUTION.md.
+// The seam below mirrors the adapter's public API one for one. Its production conformer is the adapter started
+// as a pinned child process (UnitExecutorChild.swift, DECISIONS.md D-05). Nothing in the service constructs an
+// executor yet: Core has no contract that delivers an order's trusted parts, so no order arrives and the only
+// runner that has run is the labelled fixture's recorded one. See docs/EXECUTION.md.
 //
 // A verdict here is this Worker's observation of its own partition. It is never a gate, landing or acceptance.
 
@@ -85,6 +86,9 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
     case journal
     /// The adapter refused, or failed before it could return a result.
     case adapter
+    /// There was no adapter to ask: its script is absent or not the pinned one, or this host has no engine
+    /// prepared. None of the owner's questions was asked, so nothing was started and nothing is left to clean.
+    case adapterUnavailable
 
     var code: String {
         switch self {
@@ -112,13 +116,14 @@ enum ExecutionRefusal: Error, Equatable, Sendable {
         case .authority: "Attempt is not current"
         case .journal: "Recovery record unavailable"
         case .adapter: "Execution adapter refused"
+        case .adapterUnavailable: "Execution adapter unavailable"
         }
     }
     static let labels = ["Another attempt is running", "Artifact not admitted", "Cached artifact changed",
                          "Simulator UI tests are not enabled", "Pointer UI tests never run on a Worker",
                          "Device tests never run on a Worker", "Test selection not supported", "Order does not match the artifact",
                          "Simulator not reserved", "Execution storage unavailable", "Attempt is not current", "Not taking new work", "Recovery record unavailable",
-                         "Execution adapter refused"]
+                         "Execution adapter refused", "Execution adapter unavailable"]
 }
 
 enum ExecutionStage: String, Codable, Sendable, CaseIterable {
@@ -196,6 +201,8 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         let object: ArtifactCacheObject
         let manifest: ArtifactManifest
         var finished = false
+        /// True once the adapter has asked any of the owner's three questions. It starts nothing before one.
+        var asked = false
     }
     private let cache: ArtifactCache
     private let admission: AdmissionCoordinator
@@ -275,9 +282,16 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         publish(report)
         let identity = order.attempt, digest = order.offer.manifestDigest
         let returned: UnitRunRecord?
-        do { returned = try runner.run(started.binding, owner: self, localOwner: localOwner, roots: roots) } catch { returned = nil }
+        var unavailable = false
+        do { returned = try runner.run(started.binding, owner: self, localOwner: localOwner, roots: roots) } catch {
+            returned = nil
+            if case UnitAdapterFailure.unavailable = error { unavailable = true }
+        }
         lock.lock()
         let finished = active?.finished ?? false
+        // The runner says there was no adapter, and this owner's own record agrees that nothing was asked.
+        // Only then is it the host's state and not the failure of a run: nothing started, nothing to clean.
+        let absent = unavailable && active?.asked == false
         lock.unlock()
         var doubts: [ExecutionDoubt] = []
         var verdict = ExecutionVerdict.unableToVerify
@@ -299,7 +313,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
             doubts.append(.authority)
             if verdict == .testsPassed { verdict = .unableToVerify }
         }
-        let cleaned = returned?.cleanupConfirmed == true && finished
+        let cleaned = absent || (returned?.cleanupConfirmed == true && finished)
         supervisor.cleanup(identity, confirmed: cleaned, released: finished)
         report.fence = supervisor.fence(of: identity)
         lock.lock()
@@ -308,10 +322,12 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         // A run that may still be alive may still be reading the package, so its reference stays with it.
         if cleaned { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
         guard let record = returned, let raw else {
-            report.stage = .refused; report.refusal = ExecutionRefusal.adapter.code; report.refusalLabel = ExecutionRefusal.adapter.label
-            report.cleanupConfirmed = false
+            // The reservation is still the controller's to give back, as after any order refused before it began.
+            let refusal = absent ? ExecutionRefusal.adapterUnavailable : .adapter
+            report.stage = .refused; report.refusal = refusal.code; report.refusalLabel = refusal.label
+            report.cleanupConfirmed = absent ? nil : false
             publish(report)
-            throw ExecutionRefusal.adapter
+            throw refusal
         }
         let name = started.binding.backendAttemptID.uuidString.lowercased()
         report.stage = .finished; report.verdict = verdict; report.exitCode = record.exitCode
@@ -420,9 +436,11 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
 
     // MARK: The adapter's owner questions
 
+    /// The attempt a question is about. Called with the lock held; a question for it marks it as asked.
     private func running(_ binding: AdmissionBinding) throws -> Active {
-        guard let active, active.binding == binding else { throw ExecutionRefusal.notReserved }
-        return active
+        guard let asked = active, asked.binding == binding else { throw ExecutionRefusal.notReserved }
+        active?.asked = true
+        return asked
     }
 
     func currentExecution(for binding: AdmissionBinding) throws -> UnitRunAuthorization {

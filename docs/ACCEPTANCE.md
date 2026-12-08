@@ -94,8 +94,9 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core attempt, result and artifact contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
-| Execution adapter | `claude-config` `139fd6bc45b5f636f18ee4742d6ce024a5e32b89`, `scripts/PreparedArtifacts` (`UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker. |
-| Adapter binding | Not created. The Worker's execution seam mirrors the adapter's API, but nothing binds them; how a public project may depend on the private library is D-05. |
+| Execution adapter | `claude-config` `35f204344d50ea6f942666a16c09ed023ef80b0e`, `scripts/worker-unit-executor.py`, SHA-256 `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2` (contract `verifier-unit-executor-v1` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
+| Adapter binding | Constructed, never run against the real adapter. `UnitExecutorChild` conforms to the execution seam and is tested with the adapter's own recorded dialogues and a stand-in child. Nothing in the service constructs it. |
+| Adapter on the host | Not created. The pinned script is not in the active tooling checkout on any host, and no host has run its `prepare` step, so on a real Mac today the adapter is unavailable. |
 | Order contract | Not created. Core has no control operation that delivers an order's trusted artifact declaration and run envelope, so the paired route refuses `executePartition`. |
 | Relocation evidence | Not created. The prepared-product producer declares execution relocation unverified, and the adapter refuses a remote location. |
 | Adapter descriptors and enrolment | Not created. The adapter's private execution and admission descriptors and a one-simulator enrolment on the MacBook. |
@@ -235,7 +236,7 @@ Not yet possible on any host, and why:
 | Item | What is missing |
 |---|---|
 | Releasing a reservation after a service restart | The pinned lease backend has no operation that reconciles an earlier run's reservation. Until it has one, a restart with a reservation held leaves the Worker unavailable, by design. |
-| Stopping a real test process after a restart | The execution adapter does not report the process it started, and it is not bound to the Worker (D-05). |
+| Stopping a real test process after a restart | The execution adapter does not report the process it started. |
 | Expiry, replacement and a restarted Studio from a real controller | No controller route renews, invalidates or presents itself to the Worker. |
 
 Pending:

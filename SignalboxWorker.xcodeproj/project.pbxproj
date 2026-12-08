@@ -67,6 +67,12 @@
 		E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */; };
 		123F9593B690C40A5438592C /* PartitionExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */; };
 		EECE18E788E878336CAD50F4 /* PartitionExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */; };
+		A8C0D1E2F3A4B5C6D7E80C02 /* UnitExecutorChild.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */; };
+		A8C0D1E2F3A4B5C6D7E80C03 /* UnitExecutorChild.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */; };
+		A8C0D1E2F3A4B5C6D7E80C05 /* UnitExecutorChildTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v1-passed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v1-failed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v1-refused.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */; };
 		D99D889A827DE668C5E72222 /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
 		C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
 		644E4F56AE1FF8213D45BC1D /* ExecutionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */; };
@@ -181,6 +187,11 @@
 		AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/ArtifactView.swift; sourceTree = "<group>"; };
 		5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/ArtifactAdmissionTests.swift; sourceTree = "<group>"; };
 		551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/PartitionExecutor.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/UnitExecutorChild.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/UnitExecutorChildTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-passed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-passed.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-failed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-failed.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-refused.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-refused.jsonl"; sourceTree = "<group>"; };
 		64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/OwnedProcessRunner.swift; sourceTree = "<group>"; };
 		62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ExecutionFixture.swift; sourceTree = "<group>"; };
 		BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/AttemptDetailView.swift; sourceTree = "<group>"; };
@@ -242,6 +253,11 @@
 			children = (
 				73E469DD2EA2BD6965D47241 /* Assets.xcassets */,
 				551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */,
+				A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */,
+				A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */,
+				A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */,
+				A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */,
+				A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */,
 				64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */,
 				62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */,
 				BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */,
@@ -447,6 +463,9 @@
 			files = (
 				E9355BC383BBC4CEA20D2881 /* test-only.cer in Resources */,
 				31A2FE091B55F9629A7D1517 /* test-only.p12 in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v1-passed.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v1-failed.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v1-refused.jsonl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -458,6 +477,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				123F9593B690C40A5438592C /* PartitionExecutor.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80C02 /* UnitExecutorChild.swift in Sources */,
 				D99D889A827DE668C5E72222 /* OwnedProcessRunner.swift in Sources */,
 				644E4F56AE1FF8213D45BC1D /* ExecutionFixture.swift in Sources */,
 				1BB6E203D4ECA83D628629C6 /* AttemptDetailView.swift in Sources */,
@@ -499,6 +519,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6A39FDE3CC228C3A31DBED05 /* UnitExecutionTests.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80C05 /* UnitExecutorChildTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80808 /* ReceiptTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80908 /* RecoveryTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */,
@@ -518,6 +539,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EECE18E788E878336CAD50F4 /* PartitionExecutor.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E80C03 /* UnitExecutorChild.swift in Sources */,
 				C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80803 /* ResultCollector.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80806 /* ReceiptUploader.swift in Sources */,

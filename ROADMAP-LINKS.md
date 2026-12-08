@@ -63,7 +63,7 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
         "S-08"
       ],
       "remaining": [
-        "Bind the Worker's unit execution seam to the verifier's execution adapter and order it from the paired controller route. Needs the D-05 ruling, a Core contract that delivers an order's trusted artifact declaration and run envelope, and relocation evidence from the prepared-product producer.",
+        "Order a unit partition from the paired controller route: construct the executor and its pinned adapter child in the Worker service with this service's own process identity and chosen execution roots, and route an authenticated order to it. The seam is bound to the adapter as a pinned child process (D-05), so this needs a Core contract that delivers an order's trusted artifact declaration and run envelope, relocation evidence from the prepared-product producer (the adapter refuses a remote location without it), and, on each host, the pinned script active in the tooling checkout with its engine prepared.",
         "Bind the Worker's receipt transport seam to the paired controller connection. Needs a Core operation or stream that carries a receipt and its evidence, and a Control endpoint that takes it, validates the raw result and reports the gate's standing."
       ],
       "acceptance": {
@@ -81,9 +81,9 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
       ],
       "remaining": [
         "Release a simulator reservation left held by an earlier run of the Worker service. Needs a lifecycle-reconciliation operation in claude-config's pinned lease backend, which today answers every request as blocked while such a reservation is on record, and a reviewed re-pin of that script here (D-04).",
-        "Present the controller, renew an attempt and invalidate one from the paired controller route, and construct the supervisor with a chosen journal location in the service. Needs the same Core order contract and D-05 ruling as the execution binding.",
+        "Present the controller, renew an attempt and invalidate one from the paired controller route, and construct the supervisor with a chosen journal location in the service. Needs the same Core order contract as ordering a partition.",
         "Record the process the verifier's execution adapter started, so an attempt it leaves unconfirmed has something to stop. Needs the adapter to report its process group leader and start time through the owner seam.",
-        "Construct the pause, drain and stop owner in the Worker service and reach it from the menu over the authenticated local connection, calling it after each collection and upload, and let installing or resuming clear a recorded stop. Needs the supervisor and executor constructed in the service with a chosen journal location, which waits on the same Core order contract and D-05 ruling as the execution binding."
+        "Construct the pause, drain and stop owner in the Worker service and reach it from the menu over the authenticated local connection, calling it after each collection and upload, and let installing or resuming clear a recorded stop. Needs the supervisor and executor constructed in the service with a chosen journal location, which waits on the same Core order contract as ordering a partition."
       ],
       "acceptance": {
         "state": "pending",

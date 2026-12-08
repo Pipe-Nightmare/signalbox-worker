@@ -3,15 +3,18 @@
 The Worker decides whether one ordered unit partition may run, hands it to the verifier's
 execution adapter once, and reports the tests that ran and where the raw result lies.
 
-Construction only. No Xcode test has been started by this product, the adapter is not
-linked into it, and no controller can order a partition yet. See
-[acceptance](ACCEPTANCE.md) for what is still owed.
+Construction only. No Xcode test has been started by this product. The adapter is bound
+as a pinned child process, exercised only with recorded dialogues and a stand-in child;
+the real adapter has never been started by the Worker, no host has been prepared for it,
+and no controller can order a partition yet. See [acceptance](ACCEPTANCE.md) for what is
+still owed.
 
 ## What decides
 
 The test run itself belongs to the verifier's execution adapter in `claude-config`
-(`scripts/PreparedArtifacts`, `UnitExecutor`, contract `UNIT-EXECUTION.md`, commit
-`139fd6bc45b5f636f18ee4742d6ce024a5e32b89`). It owns the fixed `xcodebuild …
+(`scripts/PreparedArtifacts`, `UnitExecutor`, contract `UNIT-EXECUTION.md`), reached
+through its command-line front, pinned by exact digest (D-05; [the pinned adapter
+child](#the-pinned-adapter-child)). It owns the fixed `xcodebuild …
 test-without-building` invocation, the test process group and the result extraction.
 The Worker holds no command, argument list, test filter or build step, and nothing in it
 can make one.
@@ -29,6 +32,7 @@ answers to the adapter's three owner questions, and a second reading of what com
 | File | Role |
 |---|---|
 | `Services/WorkerService/PartitionExecutor.swift` | The owner: order checks, Core authority, the adapter seam, the reading of a result and the report the menu shows. |
+| `Services/WorkerService/UnitExecutorChild.swift` | The seam's production conformer: the pin, the one way the adapter is started, and the dialogue with it over its standard input and output. |
 | `Services/WorkerService/OwnedProcessRunner.swift` | Runs one fixed command in its own process group with a bounded, kept log. Its only production command stops the one reserved simulator. |
 | `Services/WorkerService/AdmissionCoordinator.swift` | `claim` and `finish`: the backend's current reply for a reservation, and giving it back after a run. |
 | `Services/WorkerService/ExecutionFixture.swift` | App-only recorded stand-ins and replays through the real executor. Not compiled into the helper. |
@@ -38,13 +42,16 @@ answers to the adapter's three owner questions, and a second reading of what com
 
 `UnitRunning`, `UnitRunOwner`, `UnitRunAuthorization` and `UnitRunRecord` mirror the
 adapter's public API one for one (`UnitExecutor.execute`, `UnitExecutionOwner`,
-`UnitExecutionAuthorization`, `UnitExecutionResult`). A binding to the real adapter is a
-thin conformance and nothing more.
+`UnitExecutionAuthorization`, `UnitExecutionResult`).
 
-That binding does not exist. The adapter is a private Swift library that finds its
-scripts from its own source location, so this public project cannot depend on it without
-a ruling on how ([DECISIONS.md](../DECISIONS.md) D-05). Three further things are missing
-before a real partition can run, none of them in this repository:
+The production conformer is `UnitExecutorChild`. The adapter is private Swift, so this
+public project does not link it: it starts the adapter's one pinned script as a child
+process, as it already does the lease script ([DECISIONS.md](../DECISIONS.md) D-05,
+ruled 2026-12-08). The project still builds alone.
+
+Nothing in the service constructs a `PartitionExecutor` or a `UnitExecutorChild`, so the
+service still orders no partition and the menu keeps saying "Execution disabled". Four
+things are missing before a real partition can run, none of them in this repository:
 
 - Core has no control operation that delivers an order's trusted parts (the artifact
   declaration and the run envelope), so the paired route still refuses
@@ -53,9 +60,67 @@ before a real partition can run, none of them in this repository:
   yet prove relocation.
 - The adapter needs its own private descriptors and a real one-simulator enrolment on the
   host.
+- The pinned script is not in the active tooling checkout on any host, and no host has
+  run its `prepare` step. Both are setup under the tooling repository's own approval.
 
-Until then nothing in the service constructs a `PartitionExecutor`, and the menu keeps
-saying "Execution disabled".
+## The pinned adapter child
+
+| | |
+|---|---|
+| File | `claude-config` `scripts/worker-unit-executor.py` |
+| SHA-256 | `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2` |
+| Revision | `35f204344d50ea6f942666a16c09ed023ef80b0e` |
+| Contract | `verifier-unit-executor-v1`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
+
+That one digest fixes the whole adapter: the script carries a table of the SHA-256 of
+every file its engine is built from and every helper it runs, and refuses to serve when
+one differs. **So a change to that script, or to any file its table names, is a new
+digest and needs a reviewed re-pin here** (`UnitExecutorPin` in `UnitExecutorChild.swift`,
+this table, and the recorded dialogues below), exactly as D-04 says of the lease script.
+Until then the Worker refuses the changed script and execution is unavailable.
+
+**Starting it.** `/usr/bin/python3 -B <tool root>/scripts/worker-unit-executor.py
+worker-service`, with only `PATH`, `LC_ALL=C` and `HOME`, a pipe on standard input and
+one on standard output, standard error discarded. The file's bytes are hashed first and
+nothing is started for any other digest. The service process starts it directly, never
+through a shell or a second helper, because the adapter takes its parent to be the owner
+of the attempt.
+
+**The dialogue.** One JSON object per line, in strict turns. `run` is one `execute` line
+carrying the binding, this service's own process identity and the two roots. Each of the
+three owner questions is one line from the adapter, answered by one line: the
+authorization (Core's policy and snapshot as the owner left them, since Core's reducer
+has no serialized form), the lease backend's reply line as text, or whether cleanup is
+confirmed. An owner method that throws, and an answer the contract cannot carry (no
+claim, a claim over 4,096 bytes or one that is not text, an answer over its bound), is
+sent as a refusal. The run ends with the adapter's record or its own refusal.
+
+The Worker reads as strictly as it writes. A line that is not exactly one of the
+contract's messages, a member the contract or the pinned Core does not have, a line over
+16,777,216 bytes, anything after a line's newline, anything waiting before the Worker
+speaks, or no line within the Worker's own wait (ten minutes; the contract names none)
+breaks the dialogue.
+
+**Three ways it gives no result**, kept apart:
+
+| | When | What follows |
+|---|---|---|
+| Unavailable | The script is absent or its bytes are not the pinned ones (the refusal names the digest found and the one expected), it cannot be started, or it leaves with exit 3 before writing anything: no engine prepared on this host, or a file its table names differs. | Nothing was started and no question was asked. Not a failed run: see below. The next order looks again, so a host prepared later needs no restart. |
+| Refused | The adapter's own `refused` line. | The seam's thrown error. The dialogue is intact and the same process takes the next order. |
+| Broken | Any break above, or the child leaving at any other time or with any other code. | Both pipes are closed and that child is never asked again; no second one is started for the life of the service, so two adapters never answer to one owner. |
+
+A broken dialogue is ended by closing the pipes and never by a signal. The adapter stops
+its own test process group when its owner leaves, and a signal would take that chance
+away. One process serves any number of runs, one at a time.
+
+**Unavailable is a state of the host.** When the runner reports that there was no adapter
+and this owner's own record agrees that none of its questions was asked, the order is
+refused as "Execution adapter unavailable". Core hears an attempt that gave no result and
+left nothing to clean, so this Worker is not quarantined; the package is no longer
+referenced; nothing is stopped or released, and the reservation stays the controller's to
+give back, as after any order refused before it began. The attempt's generation is spent.
+A runner that says "unavailable" after a question was asked is not believed, and the
+attempt is treated as any other adapter failure.
 
 ## Before a run
 
@@ -125,7 +190,8 @@ Core no longer held the attempt as current at the end.
 
 Core hears the same outcome. Cleanup is recorded as confirmed only when both the adapter
 and this owner's own release say so; otherwise Core quarantines this Worker and refuses
-its next order.
+its next order. The one exception is an adapter that was never there to ask
+([unavailable](#the-pinned-adapter-child)).
 
 ## What is kept
 
@@ -170,3 +236,12 @@ says so in what it exports (`xcodeInvoked: false`, `executionEnabled: false`).
 | `refused` | A simulator UI order refused before anything started. |
 
 `tools/export-worker-snapshots.sh` exports all five in both appearances.
+
+The adapter's own recorded dialogues are test resources, not app fixtures:
+`Resources/UnitExecutorFixtures/unit-executor-v1-{passed,failed,refused}.jsonl`, copied
+byte for byte from `claude-config`
+`scripts/PreparedArtifacts/Tests/PreparedArtifactsTests/Fixtures/unit-executor-v1/` at
+the pinned revision. `UnitExecutorChildTests` checks their digests, speaks each one
+through the real conformer with `/bin/sh` in the adapter's place, and compares every line
+the Worker wrote with the recorded owner's line. After a re-pin, copy them again and
+update the digests in that test.
