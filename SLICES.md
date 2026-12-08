@@ -1,6 +1,6 @@
 # Signalbox Worker — Slices
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-05 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness and one-simulator admission; the other eight slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+Build v1.0.0 — One trusted simulator worker. S-01 to S-06 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission and exact artifact admission; the other seven slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
 
 ## About this file
 
@@ -69,7 +69,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-03~~ | ~~Only the paired Studio can assign work~~ | A paired outbound connection accepts the pinned Studio and refuses unknown or revoked identities | S-02, signalbox-core:S-03 | 2026-12-06 | W1 |
 | ~~S-04~~ | ~~Readiness says why work cannot start~~ | The menu reports actual capability, contact age and a concrete eligibility blocker | S-03, signalbox-core:S-02, signalbox-core:S-03, signalbox-core:S-07 | 2026-12-08 | W1 |
 | ~~S-05~~ | ~~Competing jobs wait for the same simulator~~ | Two competing requests plus a local unmanaged simulator admit at most one laptop simulator | S-04, signalbox-core:S-03; claude-config authoritative local lease/admission adapter | 2026-12-08 | W1 |
-| S-06 | Only the exact artifact becomes runnable | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | | W1 |
+| ~~S-06~~ | ~~Only the exact artifact becomes runnable~~ | A transferred artifact enters the cache only after manifest, content and toolchain validation | S-05, signalbox-core:S-04 | 2026-12-08 | W1 |
 | S-07 | One unit partition runs without rebuilding | An admitted unit partition returns its actual executed tests and raw result location | S-06, signalbox-core:S-04, signalbox-core:S-05; claude-config test-without-building/result adapter | | W1 |
 | S-08 | A receipt retains the full test evidence | The Studio receives a current-attempt receipt with raw results, identities and bounded logs | S-07, signalbox-core:S-06 | | W1 |
 | S-09 | Lost authorization fences the owned attempt | An expired or superseded attempt stops only its owned process and cannot later satisfy a gate | S-08, signalbox-core:S-05 | | W1 |
@@ -77,26 +77,6 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-11 | A declared simulator UI partition uses its local gate | An opted-in simulator UI attempt waits behind the Worker UI gate before running | S-10, signalbox-core:S-04; accepted real unit from S-07 and paired whole gate from S-08; claude-config UI adapter proof | | W2 |
 | S-12 | Native states earn a consolidated first look | A labelled native capture set shows every Worker state in both appearances with acceptance still explicit | S-10, signalbox-core:S-07 | | W3 |
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
-
-### S-06 — Only the exact artifact becomes runnable
-
-**Feature** F-04 — Exact artifact and remote unit evidence, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `Services/WorkerService/ArtifactReceiver.swift`, `Services/WorkerService/ArtifactCache.swift`, `Tests/WorkerTests/ArtifactAdmissionTests.swift`, artifact diagnostics in `Apps/Worker/`.
-
-**Context** Follow [artifact admission](SPEC.md#immutable-artifact-admission) and reuse core S-04 manifest/eligibility checks. Control’s sender must supply the same declared package for paired acceptance; local fake chunks suffice for construction. Proposed Worker roots are injected beneath configured BuildDrive storage. Transfer, cache admission and collection are separate stages; no DerivedData/source checkout is transferred.
-Dependencies: S-05, signalbox-core:S-04. All named source paths are proposed unless an earlier landed slice creates them.
-
-**Tests** Swift Testing in the named test file, with S-01’s injected seams:
-- complete chunks with matching candidate/manifest/hash/toolchain atomically publish one immutable cache object;
-- corruption, truncation, incompatible runtime/architecture/Xcode build and undeclared paths are refused;
-- traversal, symlink escape and absolute dependency outside declared roots never escape the fake cache;
-- valid modes/symlinks/signatures remain intact; interruption does not expose partial objects;
-- active objects stay pinned and size/age cleanup visits only owned unreferenced objects; transfer/error/count labels cover en/es/de/fr/ja.
-
-**Demonstrate** Transfer a tiny declared fixture package, then a corrupt/path-escaping one; inspect admitted manifest/hash and native transfer/refusal states. Match real Studio/Worker content hashes later in S-07/S-13 acceptance.
-
-**Out of scope** Running tests S-07; no remote build, package resolution, credential transfer or global cache cleanup.
 
 ### S-07 — One unit partition runs without rebuilding
 

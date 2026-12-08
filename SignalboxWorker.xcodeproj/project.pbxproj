@@ -54,6 +54,13 @@
 		5F2CBAAA08A0A637DFAA638B /* admission-competing.json in Resources */ = {isa = PBXBuildFile; fileRef = 5747763DC9C0E0982873D841 /* admission-competing.json */; };
 		A402EC1EB03A57FCBFB0E814 /* admission-unknown.json in Resources */ = {isa = PBXBuildFile; fileRef = 6960CA074C44E56753691EDF /* admission-unknown.json */; };
 		5221480F75758ACD9A1E8915 /* admission-cancelled.json in Resources */ = {isa = PBXBuildFile; fileRef = 047EEF96C24873A44BF14DE3 /* admission-cancelled.json */; };
+		FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */; };
+		FD37E00E388CB7F25398AFE8 /* ArtifactCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */; };
+		3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */; };
+		CC75A0E5B2C5F668CCEE7CE6 /* ArtifactReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */; };
+		29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */; };
+		30E6EB638492AE05341E0757 /* ArtifactView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */; };
+		E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -137,6 +144,11 @@
 		5747763DC9C0E0982873D841 /* admission-competing.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-competing.json"; path = "Resources/Fixtures/admission-competing.json"; sourceTree = "<group>"; };
 		6960CA074C44E56753691EDF /* admission-unknown.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-unknown.json"; path = "Resources/Fixtures/admission-unknown.json"; sourceTree = "<group>"; };
 		047EEF96C24873A44BF14DE3 /* admission-cancelled.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "admission-cancelled.json"; path = "Resources/Fixtures/admission-cancelled.json"; sourceTree = "<group>"; };
+		3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ArtifactCache.swift; sourceTree = "<group>"; };
+		E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ArtifactReceiver.swift; sourceTree = "<group>"; };
+		EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ArtifactFixture.swift; sourceTree = "<group>"; };
+		AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/ArtifactView.swift; sourceTree = "<group>"; };
+		5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/ArtifactAdmissionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -181,6 +193,11 @@
 			isa = PBXGroup;
 			children = (
 				73E469DD2EA2BD6965D47241 /* Assets.xcassets */,
+				3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */,
+				E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */,
+				EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */,
+				AE060AC1B7FBB058632B0DA1 /* ArtifactView.swift */,
+				5F8D2571535D00BDA7CC2077 /* ArtifactAdmissionTests.swift */,
 				2AE8280CC3B09C217790C929 /* LeaseAdapter.swift */,
 				AC8A290819FD8E82B4441893 /* AdmissionCoordinator.swift */,
 				0611D460BE3170E0E923071B /* AdmissionFixture.swift */,
@@ -371,6 +388,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */,
+				3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */,
+				29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */,
+				30E6EB638492AE05341E0757 /* ArtifactView.swift in Sources */,
 				D1D4B998689048F073736F85 /* LeaseAdapter.swift in Sources */,
 				4ACDE507071A84876BAF7191 /* AdmissionCoordinator.swift in Sources */,
 				E83B251B0D46CB987A71B657 /* AdmissionFixture.swift in Sources */,
@@ -395,6 +416,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
 				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
@@ -407,6 +429,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FD37E00E388CB7F25398AFE8 /* ArtifactCache.swift in Sources */,
+				CC75A0E5B2C5F668CCEE7CE6 /* ArtifactReceiver.swift in Sources */,
 				811DB777B94935B2B19FA56E /* LeaseAdapter.swift in Sources */,
 				7990E2C39B0FA8CF11EE345D /* AdmissionCoordinator.swift in Sources */,
 				06AFEAA035F09B82C8F6FD71 /* HeartbeatPublisher.swift in Sources */,

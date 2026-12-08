@@ -18,6 +18,15 @@ for fixture in competing unknown cancelled; do
   done
 done
 
+# Each artifact fixture makes and removes its own cache beneath this existing owned scratch directory.
+scratch="${SIGNALBOX_WORKER_SCRATCH:-$HOME/BuildDrive/scratch}"
+mkdir -p "$scratch"
+for fixture in admitted receiving corrupt escape toolchain; do
+  for appearance in light dark; do
+    "$repo/tools/run-worker.sh" --built --artifact-fixture "$fixture" --artifact-scratch "$scratch" --appearance "$appearance" --capture "$out/artifact-$fixture-$appearance.png" --state "$out/artifact-$fixture-$appearance.json"
+  done
+done
+
 for fixture in capabilities power-loss missing-runtime stale unavailable lease-unknown; do
   for appearance in light dark; do
     "$repo/tools/run-worker.sh" --built --readiness-fixture "$fixture" --appearance "$appearance" --capture "$out/readiness-$fixture-$appearance.png" --state "$out/readiness-$fixture-$appearance.json"

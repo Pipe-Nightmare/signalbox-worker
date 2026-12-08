@@ -12,6 +12,8 @@ struct WorkerOptions: Equatable {
     var readinessFixture: String?
     var pairingFixture: String?
     var admissionFixture: String?
+    var artifactFixture: String?
+    var artifactScratch: String?
     var capture: String?
     var stateOutput: String?
     static func parse(_ arguments: [String]) throws -> Self {
@@ -24,6 +26,8 @@ struct WorkerOptions: Equatable {
             case "--readiness-observation": guard value == "local" else { throw Invalid.arguments }; result.readinessLocal = true
             case "--readiness-fixture": guard ReadinessFixture.names.contains(value) else { throw Invalid.arguments }; result.readinessFixture = value
             case "--admission-fixture": guard AdmissionFixture.names.contains(value) else { throw Invalid.arguments }; result.admissionFixture = value
+            case "--artifact-fixture": guard ArtifactPackageFixture.names.contains(value) else { throw Invalid.arguments }; result.artifactFixture = value
+            case "--artifact-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.artifactScratch = value
             case "--pairing-fixture": guard ["approved", "pending", "unpaired", "error"].contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ["active", "idle", "unknown", "long-title"].contains(value) else { throw Invalid.arguments }; result.fixture = value
             case "--language": guard WorkerStrings.languages.contains(value) else { throw Invalid.arguments }; result.language = value
@@ -36,6 +40,7 @@ struct WorkerOptions: Equatable {
         }
         guard result.readinessToolRoot == nil || result.readinessLocal else { throw Invalid.arguments }
         guard result.capture != nil || result.stateOutput == nil else { throw Invalid.arguments }
+        guard (result.artifactFixture == nil) == (result.artifactScratch == nil) else { throw Invalid.arguments }
         return result
     }
     func state() -> WorkerState {
@@ -71,6 +76,15 @@ struct WorkerOptions: Equatable {
             }
             return
         }
+        if let name = artifactFixture, let artifactScratch {
+            let replay = try ArtifactPackageFixture.run(name, scratch: URL(fileURLWithPath: artifactScratch))
+            try NativeArtifactCapture.png(replay: replay, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(replay).write(to: URL(fileURLWithPath: stateOutput))
+            }
+            return
+        }
         if let mode = pairingFixture {
             let record = try PairingFixture.run()
             var snapshot = record.snapshot
@@ -96,7 +110,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()
