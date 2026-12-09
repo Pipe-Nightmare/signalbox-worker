@@ -25,6 +25,7 @@ struct WorkerOptions: Equatable {
     var controlsFixture: String?
     var controlsScratch: String?
     var serviceFixture: String?
+    var settingsFixture: String?
     var reviewPlan = false
     var capture: String?
     var stateOutput: String?
@@ -51,6 +52,7 @@ struct WorkerOptions: Equatable {
             case "--controls-fixture": guard ControlsFixture.names.contains(value) else { throw Invalid.arguments }; result.controlsFixture = value
             case "--controls-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.controlsScratch = value
             case "--service-fixture": guard ServiceMenuFixture.names.contains(value) else { throw Invalid.arguments }; result.serviceFixture = value
+            case "--settings-fixture": guard SettingsFixture.names.contains(value) else { throw Invalid.arguments }; result.settingsFixture = value
             case "--review-plan": guard value == "tsv" else { throw Invalid.arguments }; result.reviewPlan = true
             case "--pairing-fixture": guard PairingFixture.modes.contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ReviewKind.menu.names.contains(value) else { throw Invalid.arguments }; result.fixture = value
@@ -94,8 +96,8 @@ struct WorkerOptions: Equatable {
     /// thread, so it observes in place; anything else passes an observation it made off it.
     @MainActor func export(local observed: NativeReadinessContact? = nil) throws {
         guard let capture else { return }
-        // The menu's own connection has to settle first; only `exportAll` can wait for it.
-        guard serviceFixture == nil else { throw Invalid.arguments }
+        // The menu's own connection has to settle first; only `exportAll` can wait for it. Settings reads the same one.
+        guard serviceFixture == nil, settingsFixture == nil else { throw Invalid.arguments }
         if let name = controlsFixture, let controlsScratch {
             let moment = try ControlsFixture.run(name, scratch: URL(fileURLWithPath: controlsScratch))
             try NativeControlsCapture.png(moment: moment, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
@@ -188,6 +190,15 @@ struct WorkerOptions: Equatable {
     }
     /// Every export, including the one that waits for the real menu's connection to read its stand-ins.
     @MainActor func exportAll() async throws {
+        if let capture, let name = settingsFixture {
+            let connection = try await SettingsFixture.connection(name)
+            try NativeSettingsCapture.png(connection: connection, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            if let stateOutput {
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(SettingsFixture.record(name, connection)).write(to: URL(fileURLWithPath: stateOutput))
+            }
+            return
+        }
         guard let capture, let name = serviceFixture else { try export(); return }
         let connection = try await ServiceMenuFixture.connection(name)
         try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name))
@@ -204,7 +215,7 @@ struct WorkerOptions: Equatable {
     @StateObject private var service = ServiceConnection()
     init() {
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
-        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--controls-fixture") || args.contains("--service-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--controls-fixture") || args.contains("--service-fixture") || args.contains("--settings-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()
@@ -234,7 +245,7 @@ struct WorkerOptions: Equatable {
         catch { fputs("Invalid fixture arguments\n", stderr); exit(2) }
         if options.reviewPlan { print(InterfaceReview.plan(), terminator: ""); exit(0) }
         if options.capture != nil {
-            if options.serviceFixture != nil {
+            if options.serviceFixture != nil || options.settingsFixture != nil {
                 let chosen = options
                 Task { @MainActor in
                     do { try await chosen.exportAll(); exit(0) }
@@ -257,6 +268,11 @@ struct WorkerOptions: Equatable {
                 Button(WorkerStrings.text("Quit", options.language)) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
             }.foregroundStyle(Palette.text.color).background(Palette.surface.color)
         }.menuBarExtraStyle(.window)
+        // This Mac's details (S-22), opened from the menu's Settings…. It reads the menu's own connection, so it opens
+        // no other connection and asks the service nothing on a timer of its own.
+        Settings {
+            WorkerSettingsView(connection: service, language: options.language)
+        }
     }
 }
 

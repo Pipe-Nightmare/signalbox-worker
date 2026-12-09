@@ -191,7 +191,7 @@ struct WorkerServiceMenu: View {
             begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
             approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
             revoke: { Task { await connection.pair("revoke") } },
-            createIdentity: { Task { await connection.pair("createIdentity") } }, inSetupStep: inSetupStep)
+            createIdentity: { Task { await connection.pair("createIdentity") } }, inSetupStep: inSetupStep, showsDetails: false)
     }
     /// What a setup step's button does: an action the menu already had, or the system's own Login Items, which asks
     /// the service for nothing. Pairing is requested from the address form, so its button is the form's.
@@ -237,22 +237,17 @@ struct WorkerServiceMenu: View {
             } else if connection.session != nil {
                 pairingView(inSetupStep: false)
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
-            // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines.
+            // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines. This
+            // Mac's facts, its session and key, the battery switch and Stop idle service are in Settings (S-22).
             ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
+                showsDetails: false,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
-            if let session = connection.session {
-                Text(text("Service session")).font(.caption).accessibilityHidden(true)
-                Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)
-                    .spoken(text("Service session") + ": " + session.sessionID.uuidString)
-            }
             // A missing service is installed from step 1; a configuration the app cannot find has no step.
             if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
             Button(text("Refresh service")) { Task { await connection.refresh() } }
-            if connection.session != nil {
-                Button(text("Stop idle service")) { Task { await connection.stop() } }
-            }
+            OpenSettingsButton(language: language)
             Text(text("Quitting closes only this menu")).font(.caption)
         }.padding(20).frame(width: 440, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)

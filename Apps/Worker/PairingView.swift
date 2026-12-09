@@ -11,6 +11,9 @@ struct PairingView: View {
     /// Inside the real menu's third setup step (S-19) the step's title already says a Mac is unpaired, so the status
     /// line is drawn only when it says something else, and the step's button is its one prominent control.
     var inSetupStep = false
+    /// Whether the panel draws this Mac's key fingerprint and, once paired, the controller and Unpair controller. The
+    /// real menu leaves them to the Settings window (S-22); the pairing pictures keep them.
+    var showsDetails = true
     @State private var host = ""
     @State private var port = "4433"
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
@@ -32,7 +35,7 @@ struct PairingView: View {
             if !inSetupStep || !SetupSteps.titleSays(snapshot.status) {
                 Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
             }
-            if let print = Self.fingerprintLines(snapshot, language: language) {
+            if showsDetails, let print = Self.fingerprintLines(snapshot, language: language) {
                 Text(print.label).font(.caption).accessibilityHidden(true)
                 Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
                     .spoken(print.label + ": " + print.value)
@@ -48,10 +51,13 @@ struct PairingView: View {
                 Button(text("Codes match — approve controller")) { approve(candidate.token) }.setupAction(inSetupStep)
                 Button(text("Cancel pairing")) { revoke() }
             } else if let controller = snapshot.controller {
-                Text(text("Controller")).font(.caption).accessibilityHidden(true)
-                Text(snapshot.address ?? controller.machine.installationID.uuidString).font(.caption).textSelection(.enabled)
-                    .spoken(text("Controller") + ": " + (snapshot.address ?? controller.machine.installationID.uuidString))
-                Button(text("Unpair controller")) { revoke() }
+                // In the real menu the status line above is all a paired Mac shows here; the rest is in Settings.
+                if showsDetails {
+                    Text(text("Controller")).font(.caption).accessibilityHidden(true)
+                    Text(snapshot.address ?? controller.machine.installationID.uuidString).font(.caption).textSelection(.enabled)
+                        .spoken(text("Controller") + ": " + (snapshot.address ?? controller.machine.installationID.uuidString))
+                    Button(text("Unpair controller")) { revoke() }
+                }
             } else if Self.offersIdentityAction(snapshot) {
                 // The status above already says the identity is required; the button is what to do about it.
                 Button(text("Create this Mac's identity")) { createIdentity() }

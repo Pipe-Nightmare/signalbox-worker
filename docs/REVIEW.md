@@ -35,8 +35,11 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-21 folded the real menu's blockers into one line that opens on what would clear
-each, and is in `~/BuildDrive/evidence/signalbox-worker/S-21-review-set/`. It supersedes the set made when S-20
+The current set was made when S-22 moved this Mac's details out of the real menu into a Settings window, and is in
+`~/BuildDrive/evidence/signalbox-worker/S-22-review-set/`; its `settings-…` pictures are that window. It supersedes
+the set made when S-21 folded the real menu's blockers into one line that opens on what would clear each,
+`~/BuildDrive/evidence/signalbox-worker/S-21-review-set/`, whose real menu still shows the session identifier,
+this Mac's facts and the battery switch, and has no Settings window; the set made when S-20
 made a paired Mac's one simulator place the largest thing in its menu,
 `~/BuildDrive/evidence/signalbox-worker/S-20-review-set/`, whose real menu still lists every blocker as a line under
 New work blocked; the set made when S-19 showed an
@@ -59,17 +62,17 @@ test fails if a fixture is added and left out.
 
 | Group | States | What they are drawn from |
 |---|---|---|
-| Idle | 4 | the real menu connected to a stand-in service, its simulator place free; the fixture menu; readiness; admission |
+| Idle | 5 | the real menu connected to a stand-in service, its simulator place free; the Settings window of that paired Mac; the fixture menu; readiness; admission |
 | Busy | 6 | the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
 | Paused | 1 | the controls, part-way through a recorded pause |
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 1 | readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
-| Setup failure | 11 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read, and paired with three blockers, its list open; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Setup failure | 12 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read, and paired with three blockers, its list open; the Settings window with no service; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
-| Pairing | 4 | identity made, unpaired, a request to compare, paired |
+| Pairing | 5 | the Settings window of a Mac with no Studio; identity made, unpaired, a request to compare, paired |
 | Finished work | 5 | an admitted artifact; a passing attempt; held receipts; the end of a pause |
 
 ### What is real in a picture, and what stands in
@@ -78,6 +81,10 @@ test fails if a fixture is added and left out.
   own `ServiceConnection`, after the connection has asked once. Only macOS's answer about the background
   service and the service's replies are stand-ins (`PreviewServiceRegistration`, `PreviewServiceTransport`).
   The session number, the pairing and the readiness shown are fixtures.
+- **`settings-…` (3 pictures) are the Settings window** (S-22): the product's own `WorkerSettingsView` over the
+  same connection a `service-…` picture draws, `connected`, `connected-unpaired` and `not-installed`, drawn as the
+  window's view and never as a window on screen. Copy, Stop idle service and Unpair controller are drawn, never
+  pressed.
 - **Pairing and readiness panels** are the two sections that menu shows, each drawn alone from its fixture.
 - **Admission, artifact, attempt, receipt, recovery and controls panels are built and tested but the installed
   menu does not show them yet.** Nothing in the service constructs their owners (the `remaining` items of F-04
@@ -92,10 +99,11 @@ test fails if a fixture is added and left out.
 
 - **The menu bar icon has one fixed form.** The specification asks for ready, busy, paused and unavailable
   forms. They are not built and no slice holds them, so the set has no icon pictures.
-- **There is no Settings window.** The specification describes one (pairing, eligibility, owned storage and
-  evidence locations, service status, diagnostics). It is not built and no slice holds it.
-- So the only documented size is the menu's: 440 points wide, with each picture's height in the index. There
-  is no settings size to document. Both gaps are recorded as unsliced construction under F-01.
+- **The Settings window shows no owned storage or evidence locations.** The specification lists them, but the
+  service chooses none yet, so there is nothing true to show. Since S-22 the window itself exists: see
+  `settings-connected`, `settings-unpaired` and `settings-not-installed`.
+- The documented sizes are the menu's and the Settings window's: each 440 points wide, with each picture's height
+  in the index. Both gaps are recorded as unsliced construction under F-01.
 
 ## What was changed after looking (S-12)
 
@@ -323,6 +331,39 @@ sentence and no button, since they set nothing.
 Not in any picture: pressing the line to open it, which a picture cannot show (a test presses it, as VoiceOver
 does); the real menu on a Mac; and the installed menu, which this slice did not change or look at.
 
+## This Mac's details in Settings (S-22)
+
+The real menu printed this Mac's details at the weight of everything else: the service session's identifier, this
+Mac's key fingerprint, Xcode with its build, each simulator runtime's raw identifier and build, the free storage,
+the battery switch, and the controls Unpair controller and Stop idle service. They are now in a **Settings window**,
+opened from **Settings…** in the menu (or ⌘, while the menu is open), and the menu no longer draws any of them. The window has four
+sections in order: **Pairing** (this Mac's name, the pairing status, its key fingerprint, the controller and Unpair
+controller once paired), **Service** (what the service is doing in the menu's own words, the session identifier,
+selectable with a **Copy** button, and Stop idle service), **Work** (Allow work on battery) and **This Mac**
+(architecture and macOS, Xcode with its build, each runtime by the name people know it by, such as
+`iOS 26.1 (23B74)`, with the raw identifier as its help text, and the free storage). Without a service the window
+says Unpaired, the service's own words with no session, and that this Mac's facts are unknown.
+
+The window reads the very connection the menu reads, so it opens no connection and asks the service nothing on a
+timer; its buttons make the requests the menu's buttons made. What it shows is what that connection last heard,
+from the menu's own five-second refresh or the window's own buttons. Owned storage and evidence locations are not shown, because the
+service chooses none yet (F-01's remaining work).
+
+Choices beyond the brief's words: the paired menu's **Controller line moves too**, not only Unpair controller,
+because with no address reported it printed the controller's installation identifier, which is a UUID; S-24's
+footer names the paired Studio in the menu again. The power blocker's **Allow work on battery** button stays in the
+open blocker list, since it is that blocker's remedy, while the switch is only in Settings. The readiness pictures
+keep this Mac's facts, as what one observation found, and now name runtimes the same way Settings does. An unpaired
+Mac's third setup step goes straight to the address form; the key is in Settings. Eligibility stays where it was,
+in the menu's status and blocker line; Settings does not repeat it.
+
+Three states were added: `settings-connected` (a paired Mac), `settings-unpaired` (an identity and no Studio) and
+`settings-not-installed` (no service). The real-menu pictures are the slimmer menu, each ending in Settings….
+
+Not in any picture: the window opening in front of other apps, which needs a screen (the menu brings the app
+forward before it asks for the window); the window on a real Mac; and the installed menu, which this slice did not
+change or look at.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -398,6 +439,19 @@ their blocker without listing it, only the blocked fixture is drawn open, the re
 with no button, and the blocked menu says its line and remedies in each language's own words. The list itself,
 hosted offscreen and pressed as an assistive client presses it, opens on the first press and its button sets battery
 work allowed once. `New work blocked` is gone, so the earlier checks for it now look for Can't take work.
+
+Since S-22 `SettingsTests` builds the Settings window from the real menu's stand-in connections and reads it as an
+assistive client does: a paired Mac shows the four sections in order with every value, Unpair controller, Copy and
+Stop idle service as buttons and the battery switch at the preference's value; a Mac with no Studio, or no identity,
+shows Pairing with nothing to unpair; a service not installed, awaiting approval or not found shows its own words,
+no session and no control. Runtime names are held for each platform, and every other shape of identifier is shown
+as it is; drawn, a runtime line's help is its raw identifier. Hosted offscreen and pressed as VoiceOver presses it,
+the window asks a recording stand-in for nothing until pressed, then Copy hands over the session identifier, the
+switch asks for battery work allowed, Stop idle service asks to stop if idle and Unpair controller asks to revoke,
+each once. `InterfaceStateTests` reads every real-menu state, dark and light: no UUID, fingerprint, Xcode version,
+runtime identifier or count, storage, session or key label anywhere VoiceOver is told, help included; no switch, no
+Unpair controller, Stop idle service or Copy; and a Settings… button, in each language's words. The `settings-…`
+states are drawn in both appearances and all five languages like every other state.
 
 ## Limits
 

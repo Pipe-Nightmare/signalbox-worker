@@ -16,7 +16,7 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
         "S-22"
       ],
       "remaining": [
-        "Give the menu bar icon its ready, busy, paused and unavailable forms, and show owned storage and evidence locations in the Settings window once the service chooses them. S-22 builds that window with pairing, eligibility, service status and diagnostics; no slice holds the icon forms or the locations."
+        "Give the menu bar icon its ready, busy, paused and unavailable forms, and show owned storage and evidence locations in the Settings window once the service chooses them. S-22 built that window with pairing, service status, the battery preference and this Mac's facts; no slice holds the icon forms or the locations."
       ],
       "acceptance": {
         "state": "pending",

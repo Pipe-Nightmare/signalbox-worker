@@ -11,6 +11,10 @@ struct ReadinessView: View {
     /// Whether the list of blockers starts open. The real menu starts it closed, on its one summary line (S-21); a
     /// capture draws it open so the reasons and what would clear them can be seen.
     var blockersExpanded = false
+    /// Whether the panel draws this Mac's facts and its battery standing. The real menu leaves both to the Settings
+    /// window (S-22); readiness pictures keep them, as what one observation found.
+    var showsDetails = true
+    /// The menu's battery preference, offered beside the power blocker; nil where nothing may be changed.
     var setBattery: ((Bool) -> Void)?
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     /// The occupancy line's symbol: the admission panel's own for a held place, a free one and an unknown one.
@@ -46,25 +50,15 @@ struct ReadinessView: View {
                         BlockerList(blockers: report.blockers, expanded: blockersExpanded, language: language,
                                     allowBattery: setBattery.map { set in { set(true) } })
                     }
-                    if let capabilities = report.capabilities {
-                        Text(capabilities.architecture + " · " + capabilities.operatingSystemVersion).font(.caption)
-                        Text("Xcode " + capabilities.xcodeVersion + " (" + capabilities.xcodeBuild + ")").font(.caption.monospaced())
-                        Text(text("Simulator runtimes") + ": " + String(capabilities.simulators.count)).font(.caption)
-                        ForEach(capabilities.simulators, id: \.runtimeIdentifier) { runtime in
-                            Text(runtime.runtimeIdentifier + " (" + runtime.runtimeBuild + ")").font(.caption.monospaced())
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text(text("Available storage") + ": " + String(capabilities.availableStorageBytes / 1_000_000_000) + " GB").font(.caption)
+                    if showsDetails, let capabilities = report.capabilities {
+                        MacFactsView(capabilities: capabilities, language: language)
                     }
                     if showsPlace {
                         PlaceLabel(words: text(report.lease == .occupied ? "Simulator capacity occupied" : report.lease == .available ? "Simulator capacity observed available" : "Occupancy unknown"),
                                    symbol: Self.occupancySymbol(report.lease), lease: report.lease).font(.caption)
                     }
-                    // Beside the power blocker the list offers Allow work on battery itself, so the switch is not
-                    // drawn a second time with the same words.
-                    if let setBattery, !report.blockers.contains(.externalPowerRequired) {
-                        Toggle(text("Allow work on battery"), isOn: Binding(get: { report.batteryAllowed }, set: setBattery))
-                    } else if setBattery == nil { Text(text(report.batteryAllowed ? "Battery work allowed" : "External power required")).font(.caption) }
+                    // The battery switch lives in Settings (S-22); the menu keeps only the list's button beside the power blocker.
+                    if showsDetails { Text(text(report.batteryAllowed ? "Battery work allowed" : "External power required")).font(.caption) }
                 }
                 if showsPlace {
                     ForEach(contact.source.values.resources.keys.sorted(), id: \.self) { key in

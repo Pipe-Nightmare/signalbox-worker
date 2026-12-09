@@ -34,13 +34,13 @@ enum ReviewFamily: String, CaseIterable, Sendable {
 
 /// One registry of fixtures and the launcher argument that draws from it.
 enum ReviewKind: String, CaseIterable, Sendable {
-    case menu, service, pairing, readiness, admission, artifact, execution, receipt, recovery, controls, drain
+    case menu, service, settings, pairing, readiness, admission, artifact, execution, receipt, recovery, controls, drain
     var option: String { self == .menu ? "--fixture" : "--" + rawValue + "-fixture" }
     /// The argument naming an owned scratch directory, for the replays that write and remove files.
     var scratchOption: String? {
         switch self {
         case .artifact, .execution, .receipt, .recovery, .controls, .drain: "--" + rawValue + "-scratch"
-        case .menu, .service, .pairing, .readiness, .admission: nil
+        case .menu, .service, .settings, .pairing, .readiness, .admission: nil
         }
     }
     var prefix: String { self == .menu ? "" : rawValue + "-" }
@@ -49,6 +49,7 @@ enum ReviewKind: String, CaseIterable, Sendable {
         switch self {
         case .menu: ["active", "idle", "unknown", "long-title"]
         case .service: ServiceMenuFixture.names
+        case .settings: SettingsFixture.names
         case .pairing: PairingFixture.modes
         case .readiness: ReadinessFixture.names
         case .admission: AdmissionFixture.names
@@ -63,7 +64,7 @@ enum ReviewKind: String, CaseIterable, Sendable {
     /// The words drawn on the picture that say it is not a real Worker.
     var labelKey: String {
         switch self {
-        case .menu, .service, .readiness: "Fixture preview"
+        case .menu, .service, .settings, .readiness: "Fixture preview"
         case .pairing: "Fixture — no real peer approval"
         case .admission: "Fixture — recorded backend replay"
         case .artifact: "Fixture — synthetic package"
@@ -95,6 +96,7 @@ enum InterfaceReview {
 
     static let states: [ReviewState] = [
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
+        .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac: its name, key and Studio with Unpair controller; the service and its session with Copy and Stop idle service; Allow work on battery; and this Mac's architecture, macOS, Xcode, simulator runtime and free storage."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
@@ -120,6 +122,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, and the place hatched and reading Unknown, never drawn as free."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-blocked", shows: "The real menu of a paired Mac with three blockers, drawn open: the one line Can't take work · 3 issues, then each blocker with the sentence saying what would clear it, and Allow work on battery beside the power blocker."),
+        .init(family: .setupFailure, kind: .settings, fixture: "not-installed", shows: "The Settings window on a Mac with no service: Unpaired with nothing to unpair, the service's own words and no session, and this Mac's facts unknown."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: Can't take work, Environment mismatch and what would clear it."),
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: Can't take work, with the reason and what would clear it."),
@@ -140,6 +143,7 @@ enum InterfaceReview {
         .init(family: .storagePermission, kind: .artifact, fixture: "corrupt", shows: "An artifact refused because its content does not match what was declared; nothing is cached."),
         .init(family: .storagePermission, kind: .artifact, fixture: "escape", shows: "An artifact refused because a link points outside the package; the refused path is named."),
         .init(family: .storagePermission, kind: .artifact, fixture: "toolchain", shows: "An artifact refused because it was built with a different Xcode."),
+        .init(family: .pairing, kind: .settings, fixture: "unpaired", shows: "The Settings window of a Mac with its identity made and no Studio: its name and key fingerprint, Unpaired, and no Unpair controller."),
         .init(family: .pairing, kind: .pairing, fixture: "identity", shows: "This Mac's identity has just been made: its key fingerprint, and the Studio address fields."),
         .init(family: .pairing, kind: .pairing, fixture: "unpaired", shows: "Unpaired with an identity: Request pairing stays off until a Studio address is typed."),
         .init(family: .pairing, kind: .pairing, fixture: "pending", shows: "A controller has asked to pair: the code to compare on both Macs, the controller's key fingerprint, and approve or cancel."),
@@ -265,6 +269,29 @@ enum ServiceMenuFixture {
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
         Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection), session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
+    }
+}
+/// The Settings window (S-22) over the same stand-ins as the real menu: a paired Mac, one with no Studio yet, and one
+/// with no service. Each is the menu's own connection after it has asked once, read by the window as the menu reads it.
+enum SettingsFixture {
+    static let names = ["connected", "unpaired", "not-installed"]
+    /// The real-menu fixture whose connection the window reads.
+    static func service(_ name: String) -> String? {
+        switch name {
+        case "connected": "connected"
+        case "unpaired": "connected-unpaired"
+        case "not-installed": "not-installed"
+        default: nil
+        }
+    }
+    @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
+        guard let service = service(name) else { throw WorkerOptions.Invalid.arguments }
+        return try await ServiceMenuFixture.connection(service)
+    }
+    @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> ServiceMenuFixture.Record {
+        ServiceMenuFixture.Record(fixture: name, label: "the Settings window over the real menu's stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected, copied or stopped",
+                                  registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection),
+                                  session: connection.session, pairing: connection.pairing, readiness: connection.readiness)
     }
 }
 @MainActor enum NativeServiceMenuCapture {

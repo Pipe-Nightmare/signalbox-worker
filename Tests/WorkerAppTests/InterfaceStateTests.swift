@@ -110,6 +110,8 @@ private func sections(_ kind: ReviewKind) -> [String] {
     case .menu: ["Signalbox Worker"]
     // Since S-18 the real menu opens on this Mac's name, or the app's own before the service has said it.
     case .service: ["Readiness"]
+    // The Settings window's four sections, in order (S-22).
+    case .settings: WorkerSettingsView.sections
     case .pairing: []
     case .readiness: ["Readiness"]
     case .admission: ["Simulator admission"]
@@ -249,12 +251,15 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
     @Test func theLauncherRefusesWhatItCannotDraw() async throws {
         let refused = [["--controls-fixture", "stopped", "--controls-scratch", scratch.root], ["--controls-fixture", "paused"], ["--controls-scratch", scratch.root],
                        ["--controls-fixture", "paused", "--controls-scratch", "relative"], ["--service-fixture", "installed"], ["--review-plan", "json"],
-                       ["--review-plan", "tsv", "--capture", "/dev/null"], ["--fixture", "busy"]]
+                       ["--review-plan", "tsv", "--capture", "/dev/null"], ["--fixture", "busy"], ["--settings-fixture", "connected-busy"]]
         for arguments in refused { #expect(throws: WorkerOptions.Invalid.self, "\(arguments)") { try WorkerOptions.parse(arguments) } }
         #expect(try WorkerOptions.parse(["--review-plan", "tsv"]).reviewPlan)
         #expect(try !WorkerOptions.parse(["--fixture", "idle"]).reviewPlan)
         // The real menu has to ask its connection first, so only the waiting export draws it.
         #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--service-fixture", "connected", "--capture", "/dev/null"]).export() }
+        #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--settings-fixture", "connected", "--capture", "/dev/null"]).export() }
+        await #expect(throws: WorkerOptions.Invalid.self) { _ = try await SettingsFixture.connection("connected-busy") }
+        #expect(SettingsFixture.names.compactMap(SettingsFixture.service).allSatisfy(ServiceMenuFixture.names.contains) && SettingsFixture.service("paired") == nil)
         try await WorkerOptions.parse(["--service-fixture", "connected"]).exportAll()
         try await WorkerOptions.parse(["--service-fixture", "connected", "--capture", "/dev/null"]).exportAll()
         try await WorkerOptions.parse(["--controls-fixture", "paused", "--controls-scratch", scratch.root, "--language", "de", "--appearance", "dark", "--capture", "/dev/null"]).exportAll()
@@ -408,13 +413,14 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         let lost = try await shown("service-unavailable"), connected = try await shown("service-connected")
         // Since S-19 the registration line and Install service give way to step 1 where there is one.
         #expect(!absent.has("Service not installed") && !absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
-        #expect(absent.buttons == ["Install the service", "Refresh service"], "\(absent.elements)")
-        #expect(lost.buttons == ["Install service", "Refresh service"] && lost.has("Service configuration unavailable") && lost.has("Unpaired"), "\(lost.elements)")
-        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Refresh service"], "\(approval.elements)")
+        #expect(absent.buttons == ["Install the service", "Refresh service", "Settings…"], "\(absent.elements)")
+        #expect(lost.buttons == ["Install service", "Refresh service", "Settings…"] && lost.has("Service configuration unavailable") && lost.has("Unpaired"), "\(lost.elements)")
+        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Refresh service", "Settings…"], "\(approval.elements)")
         // Since S-18 a connected service is the status's to say, not a line of its own.
         #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
-        #expect(connected.buttons == ["Unpair controller", "Refresh service", "Stop idle service"] && connected.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(connected.elements)")
-        #expect(connected.has("Service session: " + PreviewServiceTransport.session.sessionID.uuidString))
+        // Since S-22 Unpair controller, Stop idle service, the battery switch and the session are in Settings.
+        #expect(connected.buttons == ["Refresh service", "Settings…"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
+        #expect(!connected.mentions("Service session") && !connected.mentions(PreviewServiceTransport.session.sessionID.uuidString), "\(connected.texts)")
         let identity = try await shown("pairing-error"), unpaired = try await shown("pairing-unpaired"), pending = try await shown("pairing-pending"), approved = try await shown("pairing-approved")
         #expect(identity.has("Worker identity required") && identity.buttons == ["Create this Mac's identity"], "\(identity.elements)")
         #expect(unpaired.all("AXTextField").map(\.label) == ["Studio address", "Port"] && unpaired.button("Request pairing")?.enabled == false, "\(unpaired.elements)")
@@ -734,7 +740,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
     @Test func anUnpairedMacShowsSetupAsThreeSteps() async throws {
         let titles = SetupStep.allCases.map(\.key)
-        let menu: Set = ["Refresh service", "Stop idle service"]
+        let menu: Set = ["Refresh service", "Settings…"]
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
             // Each state lists the three titles in order straight after the caption, the current step's one button
@@ -773,11 +779,11 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                     .filter { $0.x > fill.minX + 5 && $0.x < fill.maxX - 5 && $0.y > fill.minY + 3 && $0.y < fill.maxY - 3 }
                 #expect(words.count >= 30, "\(stem) \(look): \(words.count) heldText pixels on the fill")
             }
-            // The third step shows this Mac's key (made afresh for each drawing), then keeps the address form and its
-            // button off until an address is typed.
+            // The third step goes straight to the address form, with its button off until an address is typed; this
+            // Mac's key is in Settings since S-22.
             let unpaired = try await draw(state("service-connected-unpaired"), dark: dark, in: scratch)
             let after = unpaired.elements.filter { $0.role != "AXImage" }.map(\.text).drop { $0 != titles[2] }.dropFirst().first
-            #expect(after?.hasPrefix("This Mac's key fingerprint: ") == true, "\(look): \(unpaired.texts)")
+            #expect(after == "Enter the Studio address to request pairing" && !unpaired.mentions("This Mac's key fingerprint"), "\(look): \(unpaired.texts)")
             #expect(unpaired.all("AXTextField").map(\.label) == ["Studio address", "Port"] && unpaired.button("Request pairing")?.enabled == false, "\(look): \(unpaired.elements)")
             #expect(unpaired.has("Enter the Studio address to request pairing"), "\(look): \(unpaired.texts)")
             // A paired Mac, and a configuration the app cannot find, show no steps.
@@ -948,6 +954,39 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         let none = NSHostingView(rootView: BlockerList(blockers: [], expanded: true, language: "en").frame(width: 440))
         none.frame = NSRect(x: 0, y: 0, width: 440, height: 200); none.layoutSubtreeIfNeeded()
         #expect(Reader.elements(none).map(\.text) == ["Can't take work"] && Reader.elements(none).allSatisfy { $0.role != "AXButton" }, "\(Reader.elements(none))")
+    }
+
+    @Test func theMenuLeavesThisMacsDetailsToSettings() async throws {
+        // What moved to the Settings window (S-22): the session identifier, this Mac's key, Xcode with its build, the
+        // runtime identifiers and their count, storage, the battery switch, Unpair controller and Stop idle service.
+        let uuid = #"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"#, key = #"[0-9a-fA-F]{64}"#
+        let moved = [uuid, key, #"Xcode \d"#, #"com\.apple\.CoreSimulator"#, "Available storage", "Simulator runtimes", "Service session", "This Mac's key fingerprint"]
+        for name in ServiceMenuFixture.names {
+            for dark in [false, true] {
+                let look = name + (dark ? " dark" : " light")
+                let drawn = try await draw(state("service-" + name), dark: dark, in: scratch)
+                // Every word given to VoiceOver, help included, not only what is drawn.
+                let said = drawn.elements.flatMap { [$0.label, $0.value, $0.help] }
+                for pattern in moved {
+                    #expect(!said.contains { $0.range(of: pattern, options: .regularExpression) != nil }, "\(look): \(pattern) in \(drawn.texts)")
+                }
+                #expect(drawn.all("AXCheckBox").isEmpty && drawn.buttons.isDisjoint(with: ["Unpair controller", "Stop idle service", "Copy"]), "\(look): \(drawn.elements)")
+                // Each shows the one way to them.
+                #expect(drawn.button("Settings…")?.enabled == true, "\(look): \(drawn.buttons)")
+            }
+        }
+        // The window holds them, under its four headings, with the controls that left the menu.
+        let settings = try await draw(state("settings-connected"), in: scratch)
+        #expect(settings.headings == ["Fixture preview"] + WorkerSettingsView.sections, "\(settings.headings)")
+        #expect(settings.has("Service session: " + PreviewServiceTransport.session.sessionID.uuidString) && settings.has("Xcode 26.1 (17B55)")
+                && settings.mentions("This Mac's key fingerprint: ") && settings.has("Available storage: 50 GB"), "\(settings.texts)")
+        #expect(settings.buttons == ["Unpair controller", "Copy", "Stop idle service"] && settings.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(settings.elements)")
+        // In every language the control is that language's words, never the English key.
+        for language in WorkerStrings.languages.dropFirst() {
+            let drawn = try await draw(state("service-connected"), language: language, in: scratch)
+            let words = WorkerStrings.text("Settings…", language)
+            #expect(words != "Settings…" && drawn.button(words) != nil && drawn.button("Settings…") == nil, "\(language): \(drawn.buttons)")
+        }
     }
 
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
