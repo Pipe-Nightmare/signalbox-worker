@@ -12,10 +12,11 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
       "title": "Native menu app and persistent per-user service",
       "slices": [
         "S-01",
-        "S-02"
+        "S-02",
+        "S-22"
       ],
       "remaining": [
-        "Give the menu bar icon its ready, busy, paused and unavailable forms and build the Settings window the specification describes (pairing, eligibility, owned storage and evidence locations, service status, diagnostics). Neither exists and no slice holds them, so the first-look set has no icon or settings pictures."
+        "Give the menu bar icon its ready, busy, paused and unavailable forms, and show owned storage and evidence locations in the Settings window once the service chooses them. S-22 builds that window with pairing, eligibility, service status and diagnostics; no slice holds the icon forms or the locations."
       ],
       "acceptance": {
         "state": "pending",
@@ -129,6 +130,27 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
       "acceptance": {
         "state": "pending",
         "evidence": "Greg looks at the Worker's capture set in both appearances beside the Studio app's and says the two read as one product."
+      }
+    },
+    {
+      "id": "F-09",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "A menu that leads with what this Mac is doing",
+      "slices": [
+        "S-18",
+        "S-19",
+        "S-20",
+        "S-21",
+        "S-22",
+        "S-23",
+        "S-24"
+      ],
+      "remaining": [
+        "Move the simulator place: fill it on acquire and drain it on release (Greg's brief of 2026-12-08, item 21, applied to the Worker). No slice holds it: a capture draws only the final frame, so it cannot be demonstrated headless, and only Greg's look can accept it."
+      ],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Greg opens the real menu on a Mac in its setup, paired idle, busy and blocked states and says it leads with what the Mac is doing."
       }
     }
   ],

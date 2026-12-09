@@ -87,6 +87,13 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
 | S-16 | The menu stands on the Studio's surface, text and hairline colours | Every Worker state captured dark is drawn on the Studio's near-black `#111315` in the Studio's text, caption and hairline colours, and captured light in its light values | signalbox-control:S-26 landed on its `origin/master`, with the colour sets it creates | | W3 |
 | S-17 | The simulator place and the states that stop work wear the status colours | In the capture set the simulator place sits on a filled yellow mark where a job holds it and on a hollow one where it is free, and unknown occupancy, stale contact and each blocker are drawn in the unconfirmed, stale and attention colours, every word and symbol unchanged | S-16 | | W3 |
+| S-18 | The menu opens on this Mac's name and one status | The real menu in its no-identity state opens on this Mac's eight-character name beside one status word and symbol, Setup, and no longer shows the lines Service connected or A local TLS identity is required before pairing | S-17 | | W3 |
+| S-19 | An unpaired Mac shows setup as three steps | The real menu of a Mac with no service, no identity or no controller shows Install the service, Create this Mac's identity and Pair with the Studio as three numbered steps, the finished ones ticked and only the current one offering its button | S-18 | | W3 |
+| S-20 | A paired Mac's one simulator place is the largest thing in its menu | In the real paired menu the one simulator place is the largest element: a filled yellow place with the last-known job's title when held, a hollow place reading Free when available, a hatched place reading Unknown when occupancy is unknown or conflicting | S-18 | | W3 |
+| S-21 | Blockers fold into one line that opens on what to do | A blocked real menu shows one line, Can't take work, with its count of issues; opened, it lists each blocker with one sentence saying what would clear it, and Allow work on battery beside the power blocker | S-18 | | W3 |
+| S-22 | A Settings window holds this Mac's details | Settings… in the menu opens a window holding pairing, service, battery and this Mac's facts, and the menu no longer shows the session identifier, key fingerprint, Xcode build, runtime identifiers, storage or the battery toggle | S-18, S-21 | | W3 |
+| S-23 | Ages appear only when contact is stale | A current real menu shows no seconds-ago line, and a stale one shows one line, Last heard 35 s ago, worded in each language's own order and plural | S-18 | | W3 |
+| S-24 | The menu is 290 points wide and ends in one footer | Every menu capture is 290 points wide and ends in one row naming the paired Studio, Settings… and Quit menu, with no Refresh service button and no Quitting closes only this menu caption | S-22, S-23 | | W3 |
 
 ### S-11 — A declared simulator UI partition uses its local gate
 
@@ -175,6 +182,151 @@ No string is added, so no locale work. Not testable: the real menu, which no cap
 **Demonstrate** `SIGNALBOX_WORKER_ARENA=<built arena> ./tools/export-worker-snapshots.sh --built <new folder under ~/BuildDrive/evidence>` writes every state, light and dark, with `index.html`, headless; admission competing, readiness capabilities, lease-unknown, stale and missing-runtime show the five cases. It replaces S-16's set: `docs/REVIEW.md` names the new folder, keeps S-16's and S-12's paths as superseded, records the two ratios above, and leaves the status pending and Greg's response as it stands.
 
 **Out of scope** No new fixture or review state: the admission captures already show the place held. No wording or symbol change beyond the occupancy line's added symbol; no colour on results, standings, controls or recovery lines; the menu bar icon stays F-01. A later change to the Studio's values is its own item.
+
+### S-18 — The menu opens on this Mac's name and one status
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`. Greg's ruling of 2026-12-09 ("Just cut it as slices") on the menu review of that day.
+
+**Owns** new `Apps/Worker/MenuStatus.swift` (a pure `MenuStatus.derive(registration:issue:session:pairing:readiness:)` and its header view); `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu`'s header only); `Apps/Worker/PairingView.swift` (drop the identity sentence and the name line, which moves to the header); `Apps/Worker/InterfaceReview.swift` (`ServiceMenuFixture` gains `connected-no-identity`, and `InterfaceReview.states` its entry); `Resources/Localizable.xcstrings`; new `Tests/WorkerAppTests/MenuStatusTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `SignalboxWorker.xcodeproj/project.pbxproj`; `docs/REVIEW.md`.
+
+**Context** [native application](SPEC.md#native-application-and-lifecycle); the review that produced this row is the menu screenshot Greg sent on 2026-12-09: 23 lines at one weight, the setup problem said three times, nothing about utilisation. Seven statuses, first match wins: Service problem (registration not `enabled`, or `connection.issue` set), Setup (no identity or no controller), Out of contact (source or controller contact stale or unavailable), Working (lease `occupied`), Can't take work (any blocker in `report.blockers` other than `capacityOccupied`, which an occupied place always raises), Eligible (lease `available`), Unconfirmed (anything else). Never "Ready": execution is disabled in this build, and `Execution disabled` stays on screen as one caption under the status, as CLAUDE.md requires. Each status is a word and a symbol, coloured through S-17's roles (attention for the first, fourth and Setup; stale; held filled for Working; free outline for Eligible; unconfirmed), never colour alone. The name is `PairingView.nameLine`'s value without its label, still selectable and given to VoiceOver through `View.spoken`. `connection.label` keeps its meaning for the record and the existing test; only what is drawn changes. Trap: new keys must exist in all five locales in the catalogue, or `WorkerStrings.text` silently falls back to the English key.
+Dependencies: S-17 landed, for the roles and because it holds the same files.
+
+**Tests** Swift Testing. In new `MenuStatusTests.swift`, `derive` over plain values:
+- each of the seven statuses from its smallest input, and the precedence: an unpaired Mac with stale contact and a blocker is Setup; a paired one with stale contact and a blocker is Out of contact;
+- lease `unknown` and `conflicting` with no blocker are Unconfirmed, never Eligible; lease `occupied` is Working with `capacityOccupied` or any other blocker present, and a blocker with lease `available` is Can't take work;
+- every status has a distinct symbol and a key present in en, es, de, fr and ja.
+In `InterfaceStateTests.swift`, through `draw`, dark and light:
+- `service-connected-no-identity` shows the fixture's eight-character name first, then `Setup`, then `Execution disabled`; neither `Service connected` nor the identity sentence appears;
+- `theRealMenuIsShownInEachStateItsServiceCanBeIn` gains the new fixture; its `connection.label` expectations stay as they are;
+- `everyStateFitsInAllFiveLanguages` passes with the new header.
+
+**Demonstrate** `SIGNALBOX_WORKER_ARENA=<built arena> ./tools/export-worker-snapshots.sh --built <new folder under ~/BuildDrive/evidence>`, headless; `service-connected-no-identity` is Greg's screenshot state, now opening on name and status. `docs/REVIEW.md` names the folder and leaves acceptance pending.
+
+**Out of scope** The setup steps (S-19), the simulator place (S-20), the blocker list (S-21), moving details to Settings (S-22), ages (S-23), width and footer (S-24). No motion.
+
+### S-19 — An unpaired Mac shows setup as three steps
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** new `Apps/Worker/SetupSteps.swift` (a pure step derivation and its view); `Apps/Worker/PairingView.swift` (its no-controller branches render inside step 3); `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu`: the registration line and the Install service button give way to step 1); `Apps/Worker/InterfaceReview.swift` (`ServiceMenuFixture` gains `connected-unpaired`: identity made, no controller); `Resources/Localizable.xcstrings`; new `Tests/WorkerAppTests/SetupStepsTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `SignalboxWorker.xcodeproj/project.pbxproj`.
+
+**Context** [native application](SPEC.md#native-application-and-lifecycle), [pairing](SPEC.md#pairing-and-transport). Steps follow states that exist, nothing new: 1 Install the service (`registration` `missing`, or `approvalRequired`, whose button is Open Login Items through `SMAppService.openSystemSettingsLoginItems()`); 2 Create this Mac's identity (`PairingView.offersIdentityAction`); 3 Pair with the Studio (identity, no controller: the existing address form, then the existing code comparison with its two buttons and the two-minute line, unchanged). Registration `unavailable` is S-18's Service problem, not a step. A paired Mac shows no steps. Only the current step carries a button, drawn as the one prominent control in hazard yellow with `heldText` on it (S-17's contrast trap: never `text` on `held`); later steps are dimmed words, finished ones ticked with a symbol and their words kept. Every action is the existing closure in `WorkerServiceMenu`; add no service operation. Enrolment with the lease backend is not a step: no documented step creates it (F-02's remaining work), and inventing one would show a button that does nothing.
+
+**Tests** Swift Testing. In new `SetupStepsTests.swift`:
+- `missing` gives step 1 current; `approvalRequired` gives step 1 current with the login-items action; `enabled` with no identity gives step 1 ticked and step 2 current; identity with no controller gives step 3 current; a candidate keeps step 3 current; a controller gives no steps;
+- exactly one step is current in every case, and `unavailable` gives none.
+In `InterfaceStateTests.swift`, through `draw` and `Reader`, dark and light:
+- `service-not-installed` has one button, Install the service; `service-connected-no-identity` one, Create this Mac's identity; `service-connected-unpaired` shows the address fields and Request pairing; each lists the three step titles in order;
+- `pairing-*` states still show the code, the controller fingerprint and both approval buttons;
+- step titles and the login-items label exist in all five locales.
+Not testable: that the login-items button opens System Settings, which a test must not do; the demonstration names it.
+
+**Demonstrate** The exporter as in S-18, headless: not-installed, approval-required, connected-no-identity and connected-unpaired show the three steps advancing.
+
+**Out of scope** Enrolment (F-02); the paired menu (S-20); the pairing protocol (B-05).
+
+### S-20 — A paired Mac's one simulator place is the largest thing in its menu
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`. Greg's brief of 2026-12-08: utilisation is the subject of the screen.
+
+**Owns** new `Apps/Worker/SimulatorPlaceView.swift`; `Apps/Worker/Palette.swift` (the hatch for unknown, beside S-17's place mark); `Apps/Worker/ReadinessView.swift` (drop the occupancy caption and the Last-known work lines the place now carries); `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu` places it under the header when paired); `Apps/Worker/InterfaceReview.swift` (`ServiceMenuFixture` gains `connected-busy` and `connected-lease-unknown`); `Resources/Localizable.xcstrings`; new `Tests/WorkerAppTests/SimulatorPlaceTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `SignalboxWorker.xcodeproj/project.pbxproj`.
+
+**Context** [readiness](SPEC.md#readiness-and-live-state), [global admission](SPEC.md#global-admission-and-owned-resources). There is one simulator, globally (CLAUDE.md "Boundaries"): never a count "of N" and never a build slot, since the Worker never compiles. My first mock-up on 2026-12-09 drew "3 of 4 simulators" and "1 of 2 build slots"; both were wrong. Occupancy is `report.lease` (`LeasePresentation`: `occupied`, `available`, `unknown`, `conflicting`), mapped as S-17 mapped it: held, free outline, unconfirmed, unconfirmed. The title is the last-known work from `contact.source.values.resources[...].jobKey`, verbatim and selectable, given to VoiceOver through `View.spoken`; when contact is not current it reads Last known, never as live. No running time: nothing reports when the hold began, and an invented clock is a lie. Unknown is hatched and says Unknown, never drawn hollow (the repo's rule that unknown is never free). The place is at least 56 points tall, the only large shape in the menu, its word and symbol inside it. Held fills `held` with words in `heldText`. Trap: `draw` and `Drawn` are private to `InterfaceStateTests.swift`; reuse S-16's pixel tolerance.
+
+**Tests** Swift Testing. In new `SimulatorPlaceTests.swift`:
+- each lease value maps to its role and word; `conflicting` reads Unknown;
+- a title from a stale contact carries Last known; no title with lease `occupied` still reads Held, not Free.
+In `InterfaceStateTests.swift`, through `draw`, dark and light:
+- `service-connected-busy`: the place's centre is mostly `held` and its title is the fixture's job; `service-connected`: the place's edge is free outline and its centre surface; `service-connected-lease-unknown`: its centre is neither surface nor `held`, and Unknown is drawn;
+- the place is the tallest element in each paired state (frames read through the drawn view);
+- `Occupancy unknown` and `Last-known work` no longer appear in the real menu; readiness-kind captures keep their own lines;
+- new words in all five locales.
+
+**Demonstrate** The exporter as in S-18, headless: connected, connected-busy and connected-lease-unknown show the three places.
+
+**Out of scope** Motion on the place (filling on acquire, draining on release) is F-09's remaining work: a capture draws only the final frame, so no slice can demonstrate it headless. No waiting-ticket display; admission captures keep theirs.
+
+### S-21 — Blockers fold into one line that opens on what to do
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** new `Apps/Worker/BlockerAdvice.swift` (an exhaustive switch from `ReadinessBlocker` to one remedy key); `Apps/Worker/ReadinessView.swift` (the blocker lines and New work blocked become one disclosure); `Apps/Worker/InterfaceReview.swift` (`ServiceMenuFixture` gains `connected-blocked`, the screenshot's two blockers plus `externalPowerRequired`, drawn open); `Resources/Localizable.xcstrings`; new `Tests/WorkerAppTests/BlockerAdviceTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `SignalboxWorker.xcodeproj/project.pbxproj`.
+
+**Context** [readiness](SPEC.md#readiness-and-live-state). Blockers are Core's `ReadinessBlocker` (signalbox-core `Sources/SignalboxCore/Readiness.swift`, nineteen cases); their labels live in `Services/WorkerService/ReadinessCollector.swift` and stay as they are. Each remedy is one sentence of what would clear it, and only what is true: `leaseUnavailable` says this Mac is not yet enrolled with the lease service and that no step in the app does this yet (F-02's remaining work); `paused` and `draining` say who stopped work; `capacityOccupied` says the simulator is in use. Only `externalPowerRequired` gets a button, Allow work on battery, calling the existing `setBattery(true)`; add no other action. The summary line is attention-coloured with a symbol and replaces New work blocked; its count uses the plural pattern of `AttemptDetailView.count`. The disclosure starts closed in the menu and takes an `expanded` parameter so a capture can draw it open. `Execution disabled` stays as S-18 left it.
+
+**Tests** Swift Testing. In new `BlockerAdviceTests.swift`:
+- every `ReadinessBlocker.allCases` has a remedy key, present in en, es, de, fr and ja, so a blocker Core adds fails here rather than showing an empty line;
+- only `externalPowerRequired` offers an action;
+- `%lld issues` has one form for one and another for several in English, contains its number in every locale, and has no plural categories in Japanese (as `countsFollowEachLanguagesOwnRule` checks).
+In `InterfaceStateTests.swift`, through `draw` and `Reader`:
+- `service-connected-blocked` drawn open: the summary, then each blocker's label followed by its remedy, then one button, Allow work on battery;
+- drawn closed: the summary line only, with no blocker label in the accessibility tree;
+- `New work blocked` no longer appears in the real menu; `eachStateKeepsItsTitleStageOccupancyContactAndFailure` is updated for that word only.
+
+**Demonstrate** The exporter as in S-18, headless: `service-connected-blocked` open, with the remedies.
+
+**Out of scope** Fixing any blocker's cause; the battery toggle's permanent home is S-22's Settings window.
+
+### S-22 — A Settings window holds this Mac's details
+
+**Feature** F-09 — A menu that leads with what this Mac is doing; and F-01 — Native menu app and persistent per-user service, whose Settings window it builds. Both mapped in `ROADMAP-LINKS.md`.
+
+**Owns** new `Apps/Worker/WorkerSettingsView.swift`; `Apps/Worker/WorkerApp.swift` (a `Settings` scene and the menu's Settings… item); `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu` loses the session identifier and Stop idle service); `Apps/Worker/PairingView.swift` (the fingerprint and the paired branch's Controller and Unpair move); `Apps/Worker/ReadinessView.swift` (the capabilities block and the battery toggle move); `Apps/Worker/InterfaceReview.swift` (a `settings` review kind and its states); `Resources/Localizable.xcstrings`; new `Tests/WorkerAppTests/SettingsTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `SignalboxWorker.xcodeproj/project.pbxproj`; `docs/REVIEW.md` (its "There is no Settings window" gap).
+
+**Context** [native application](SPEC.md#native-application-and-lifecycle): Settings exposes pairing, eligibility, owned storage and evidence locations, service status and diagnostics. Sections: Pairing (name, fingerprint, controller, Unpair controller), Service (status, session identifier selectable with a Copy button, Stop idle service), Work (Allow work on battery), This Mac (architecture, macOS, Xcode with its build, each runtime humanised as `iOS 27.0 (24A434)` with the raw identifier as help text, available storage). Storage and evidence locations are not shown: the service chooses none yet (CLAUDE.md), so they stay F-01's remaining work. Every value comes from `ServiceConnection` as today; the window reads the same `@StateObject` the menu does, so it adds no connection or poll. Trap: a menu-bar app without a Dock icon opens its Settings window behind the frontmost app; use `@Environment(\.openSettings)` (macOS 14) and activate the app, and check that API against the SDK rather than recalling it. The exporter draws whatever `--review-plan` lists, so a new kind needs no exporter change; captures render the view, never a window (the build Macs are headless).
+
+**Tests** Swift Testing. In new `SettingsTests.swift`, building the view from `ServiceMenuFixture` connections:
+- `connected` shows the four sections in order with their values, and Unpair controller and Stop idle service as buttons;
+- a runtime identifier renders humanised and keeps the raw identifier as help;
+- an unpaired connection shows Pairing without Unpair; a disconnected one shows Service with its registration words and no session.
+In `InterfaceStateTests.swift`, through `draw` and `Reader`:
+- no real-menu state shows a UUID, a fingerprint, `Xcode`, `com.apple.CoreSimulator`, `Available storage` or the battery toggle; each shows a Settings… control;
+- `settings-*` states are drawn in both appearances and all five languages, and `theReviewSetNamesEveryFixtureOnceAndClaimsNoApproval` covers them.
+Not testable here: the window opening in front, which needs a screen; Greg's look covers it.
+
+**Demonstrate** The exporter as in S-18, headless: `settings-connected` and `settings-unpaired` beside the slimmer real menu. `docs/REVIEW.md` replaces the no-Settings gap with the folder.
+
+**Out of scope** Storage and evidence locations and the menu bar icon's four forms (F-01's remaining work); Pause new work and Resume (F-05's remaining work); the footer layout (S-24).
+
+### S-23 — Ages appear only when contact is stale
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Apps/Worker/ReadinessView.swift` (the contact lines); `Apps/Worker/InterfaceReview.swift` (`ServiceMenuFixture` gains `connected-stale`); `Resources/Localizable.xcstrings`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; `Tests/WorkerTests/ReadinessTests.swift` (its label list near line 434, for the keys this removes and adds only).
+
+**Context** [readiness](SPEC.md#readiness-and-live-state). Today a current observation prints Current observation, Observation age: 0 seconds ago, and a controller line, every time, built by concatenating `text("Observation age") + ": " + n + " " + text("seconds ago")`: English word order, no plural, wrong in ja and de. Keep the thresholds `ReadinessView` already uses (stale at 30 s, unavailable at 60 s, for source and controller alike). Current: no age line; S-18's status already says the Mac is in contact. Stale or unavailable: one line, the older of the two contacts, as a whole format key, `Last heard %lld s ago`, with plural variations per locale, in the stale colour with a symbol. The spec asks the menu to name the latest contact, so a current age is kept as help text on the status, not dropped. Unknown contact keeps its existing words; it is not stale and is never shown as current. `Full reconciliation required` stays as it is.
+
+**Tests** Swift Testing. In `InterfaceStateTests.swift`, through `draw` and `Reader`:
+- `service-connected` shows no line containing `seconds ago`, `s ago` or `Observation age`, and its status carries the current age as help;
+- `service-connected-stale` shows exactly one `Last heard 35 s ago` line, in stale; `readiness-unavailable` shows its line for an age over 60 s;
+- `Last heard %lld s ago` contains its number in every locale for 0, 1, 2, 5 and 21, differs between 1 and 2 in English, and has no plural categories in Japanese;
+- no source under `Apps/Worker/` concatenates a translated word with `": "` and a number (a source scan from `#filePath`, as S-16's).
+In `ReadinessTests.swift`: the label list drops the removed keys and names the new one, nothing else.
+
+**Demonstrate** The exporter as in S-18, headless: connected (no age) beside connected-stale (one line).
+
+**Out of scope** The controller's address line (S-24's footer); any change to the thresholds or to how contact is measured.
+
+### S-24 — The menu is 290 points wide and ends in one footer
+
+**Feature** F-09 — A menu that leads with what this Mac is doing, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu`: width, the footer, and removal of Refresh service and the Quitting caption); `Apps/Worker/WorkerMenu.swift` (width); `Apps/Worker/WorkerApp.swift` (the scene's own `Divider` and Quit button move into the view's footer); `Apps/Worker/PairingView.swift` (`NativePairingCapture.render` takes a width, defaulting to today's 440 for the non-menu kinds); `Resources/Localizable.xcstrings`; `Tests/WorkerAppTests/InterfaceStateTests.swift`.
+
+**Context** [native application](SPEC.md#native-application-and-lifecycle): closing or quitting the menu must not stop the service, so the button reads Quit menu, with help text saying the service keeps running, and the caption goes. Refresh service goes because `WorkerServiceMenu`'s `.task` already refreshes every 5 seconds. The footer is one row: the paired controller's address (or Not paired), Settings… from S-22, and Quit menu, keeping the `q` shortcut. The spec requires the menu to name the paired controller, which is why the address stays here after S-22 moves the rest. `render` hard-codes 440 points in its frame and 880 pixels in its bitmap; both must follow the width. Trap: German and French are the longest; at 290 points a line that fitted at 440 may now clip, and `everyStateFitsInAllFiveLanguages` is what catches it, so let text wrap rather than shrink the font.
+
+**Tests** Swift Testing. In `InterfaceStateTests.swift`, through `draw` and `Reader`:
+- every `service-*` and `menu-*` capture is 290 points wide (580 pixels); other kinds stay 440;
+- every real-menu state ends with the footer: the controller's address or Not paired, then Settings…, then Quit menu, and no element follows Quit menu;
+- no real-menu state has a Refresh service button or the text `Quitting closes only this menu`;
+- `everyStateFitsInAllFiveLanguages` and `increasedContrastAndLargerTextKeepTheSameWordsInTheSameOrder` pass at the new width;
+- Quit menu and Not paired exist in all five locales, and the old Quit key is removed from the catalogue only if nothing else uses it.
+Not testable: that quitting leaves the service running, which `ServiceLifecycleTests` already holds; the real menu's window chrome, which no capture draws.
+
+**Demonstrate** The exporter as in S-18, headless: the whole review set at its new width. `docs/REVIEW.md` names the folder as the menu hierarchy's set and leaves acceptance pending.
+
+**Out of scope** The menu bar icon's forms (F-01); motion (F-09's remaining work).
 
 ## Parked
 
