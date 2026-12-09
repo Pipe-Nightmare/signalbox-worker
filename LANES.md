@@ -6,6 +6,8 @@ Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 
 
 One palette slice, S-16, was added to W3 on 2026-12-09 under a new eighth feature, F-08: the Studio app's palette in the Worker's menu (D-06). It waits for `signalbox-control:S-26`, which is planned and not built. F-08 also has unsliced construction that waits on D-07, named in ROADMAP-LINKS.md. How S-16 takes the shared files is in the S-16 palette record below.
 
+D-07 was ruled on 2026-12-09 and one further slice, S-17, was added to W3 under F-08 the same day: the Studio's status colours on the Worker's one simulator place and on the states that stop work. It waits for S-16. `signalbox-control:S-26` has landed, so S-16 can start; F-08 has no unsliced construction left. How S-17 takes the shared files is in the S-16 palette record below.
+
 ## Assignment and order
 
 | Lane | Slices | Role | Eligible handoff |
@@ -15,6 +17,7 @@ One palette slice, S-16, was added to W3 on 2026-12-09 under a new eighth featur
 | W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
 | W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement; S-12 landed 2026-12-08 |
 | W3 — palette | S-16 | The Studio app's colours in the native views W3 already holds | `signalbox-control:S-26` landed on its `origin/master`; a W0 integration owner named as the S-16 palette record says |
+| W3 — status colours | S-17 | The Studio's status colours on the simulator place and the states that stop work (D-07) | S-16 landed on `origin/master`; the same W0 route as S-16, in the S-16 palette record |
 
 One active worker per lane; each implementation item uses its own owned branch/worktree. The normal order is W0 foundation → W1 → W2/W3 → W0 rollout. W1 is serial because its dependencies and app/service wiring overlap. W0 does not execute S-13 early merely because its lane was used first. No worker is authorized to start another lane’s slice by this document.
 
@@ -62,6 +65,8 @@ S-16 needs six W0 files, for colour or membership only: `SignalboxWorker.xcodepr
 It takes the six the way the S-12 worker and the adapter binding did. If its worker is the only worker live in the repository, that worker holds W0 for the slice, applies the edits itself, serially, and lists the shared paths it touched and its immutable base in docs/NATIVE-FOUNDATION.md. If another worker is live, whoever dispatches S-16 names a W0 integration owner first, as the S-12 record requires, and S-16's edits to the six go through that owner as the integration request described under "Shared-file handoff and conditional overlap". W2 has no path in common with S-16.
 
 `signalbox-control` is read and never edited: the two repositories share no code, and this one keeps its own colour sets. S-16 is not eligible until `signalbox-control:S-26` has landed. This record implies no build, no capture and no acceptance.
+
+Added 2026-12-09, when D-07 was ruled and S-17 was cut. `signalbox-control:S-26` landed that day at `0b61300` with eleven roles, not the ten its brief listed: the eleventh, `heldText`, is what is written on the held colour, and it is what S-17 draws its held symbol in. S-17 takes the shared files the same way as S-16. It needs two of the six W0 files, `Apps/Worker/WorkerMenu.swift` (its `Occupancy unknown` line only) and `docs/REVIEW.md`, and lists them in docs/NATIVE-FOUNDATION.md. It adds no Swift file, so it leaves the project file alone, and like S-16 it leaves the string catalogue, the exporter and `InterfaceReview.states` alone. Its other paths are W3's: S-16's `Palette.swift` and `PaletteTests.swift`, `ReadinessView.swift`, `AdmissionView.swift` and `InterfaceStateTests.swift`. S-17 runs after S-16 in the same lane, never beside it, because both change the same views and tests.
 
 ## Cross-repository gates
 
