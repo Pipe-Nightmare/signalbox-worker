@@ -25,10 +25,8 @@ struct PairingView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // This Mac's name is not repeated here: since S-18 it heads the real menu, beside the status.
             Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
-            if let line = Self.nameLine(snapshot, language: language) {
-                Text(line).font(.callout.monospaced()).textSelection(.enabled).spoken(line)
-            }
             if let print = Self.fingerprintLines(snapshot, language: language) {
                 Text(print.label).font(.caption).accessibilityHidden(true)
                 Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
@@ -50,7 +48,7 @@ struct PairingView: View {
                     .spoken(text("Controller") + ": " + (snapshot.address ?? controller.machine.installationID.uuidString))
                 Button(text("Unpair controller")) { revoke() }
             } else if Self.offersIdentityAction(snapshot) {
-                Text(text("A local TLS identity is required before pairing")).font(.callout)
+                // The status above already says the identity is required; the button is what to do about it.
                 Button(text("Create this Mac's identity")) { createIdentity() }
             } else {
                 Text(text("Enter the Studio address to request pairing")).font(.callout)
@@ -68,6 +66,8 @@ struct PairingView: View {
     static func png(snapshot: PairingSnapshot, language: String, dark: Bool) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 14) {
             Text(WorkerStrings.text("Fixture — no real peer approval", language)).font(.headline).accessibilityAddTraits(.isHeader)
+            // The real menu is headed with this Mac's name (S-18), so the pairing panel is drawn under it here too.
+            if let name = MacName(pairing: snapshot, language: language) { name }
             PairingView(snapshot: snapshot, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)

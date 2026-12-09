@@ -185,13 +185,12 @@ struct WorkerServiceMenu: View {
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image("SignalboxLogo").resizable().scaledToFit()
-                    .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
-                    .accessibilityHidden(true)
-                Text(text("Signalbox Worker")).font(.headline).accessibilityAddTraits(.isHeader)
+            // This Mac's name and its one status lead (S-18); "Execution disabled" is the caption under them.
+            MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language)
+            // What is wrong with the service, when something is; a connected service is the status's to say.
+            if connection.issue != nil || connection.session == nil {
+                Text(text(connection.label)).accessibilityLabel(text(connection.label))
             }
-            Text(text(connection.label)).accessibilityLabel(text(connection.label))
             if connection.session != nil {
                 PairingView(snapshot: connection.pairing, language: language,
                     begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
@@ -201,7 +200,6 @@ struct WorkerServiceMenu: View {
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
             ReadinessView(contact: connection.readiness, language: language,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
-            Label(text("Execution disabled"), systemImage: "hand.raised")
             if let session = connection.session {
                 Text(text("Service session")).font(.caption).accessibilityHidden(true)
                 Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)

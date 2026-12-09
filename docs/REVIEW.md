@@ -35,11 +35,14 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-17 gave the simulator place and the states that stop work the Studio's status
-colours, and is in `~/BuildDrive/evidence/signalbox-worker/S-17-review-set/`. It supersedes the set made when
-S-16 gave the menu the Studio app's palette, `~/BuildDrive/evidence/signalbox-worker/S-16-review-set/`, which
-draws no state in a status colour, and the set made when S-12 landed,
-`~/.claude/runs/signalbox-worker/S-12/first-look/`, which predates the palette. Greg has looked at none of them.
+The current set was made when S-18 made the real menu open on this Mac's name and one status, and is in
+`~/BuildDrive/evidence/signalbox-worker/S-18-review-set/`. It supersedes the set made when S-17 gave the
+simulator place and the states that stop work the Studio's status colours,
+`~/BuildDrive/evidence/signalbox-worker/S-17-review-set/`, whose real menu still opens on the app's name and
+the line Service connected; the set made when S-16 gave the menu the Studio app's palette,
+`~/BuildDrive/evidence/signalbox-worker/S-16-review-set/`, which draws no state in a status colour; and the set
+made when S-12 landed, `~/.claude/runs/signalbox-worker/S-12/first-look/`, which predates the palette. Greg has
+looked at none of them.
 
 ## The states
 
@@ -55,7 +58,7 @@ test fails if a fixture is added and left out.
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 1 | readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
-| Setup failure | 7 | the real menu with no service and with its configuration missing; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Setup failure | 8 | the real menu with no service, with its configuration missing, and connected with no link identity; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
@@ -197,6 +200,35 @@ whether a stale report's place should look different is not decided here.
 
 Not in any picture: the real menu, and whether the mark reads at a glance. Only Greg's look shows those.
 
+## The menu's one status (S-18)
+
+Greg's review of the real menu on 2026-12-09 found 23 lines at one weight, the setup problem said three times
+and nothing about whether the Mac was working. The real menu now opens on one line: this Mac's eight-character
+name, the one the Studio shows for it, beside one status word and its symbol, with `Execution disabled` as the
+caption under them. Before the service has said the name, the app's own name stands in. The name can still be
+selected, and VoiceOver reads it with its label, as "This Mac's name" and the eight characters. The line
+`Service connected` is gone (a connected service is the status's to say), and so is the sentence about a local
+TLS identity under the identity status, whose button stays. The name is no longer drawn inside the pairing panel;
+the pairing pictures draw it above the panel, as the real menu is headed with it.
+When the service is not installed, awaits approval, cannot be found or reports a problem, the line saying which
+is drawn under the caption.
+
+There are seven statuses and the first that matches wins: **Service problem** (the service is not registered and
+enabled, or the connection reports an issue), **Setup** (no identity, or no controller), **Out of contact** (this
+Mac's observation or the Studio's last word is 30 seconds old or more), **Working** (the simulator place is held),
+**Can't take work** (a blocker other than the held place's own), **Eligible** (the place is free and the
+observation current) and **Unconfirmed** (anything else, including a service that has not answered yet). There
+is no "Ready": nothing runs in this build. Each has its own symbol, so colour never carries it alone. Service
+problem, Setup and Can't take work are in the attention colour, Out of contact in stale; Working, Eligible and
+Unconfirmed are drawn as the simulator place is, on its small square, held, free or unconfirmed. The setup
+steps, the larger place, the blocker list, Settings, ages and the width are later slices (S-19 to S-24).
+
+The new state `service-connected-no-identity` is the state of Greg's screenshot: the real menu connected to a
+stand-in service on a Mac with no link identity. It opens on the name and Setup.
+
+Not in any picture: the real menu itself on a Mac, and the installed menu, which this slice did not change or
+look at. Only Greg's look at the real menu shows whether it now leads with what the Mac is doing.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -227,6 +259,14 @@ beside `Occupancy unknown` in the lease-unknown readiness panel and the idle fix
 stale` in stale, `New work blocked` and each blocker in attention, and none of the status colours in a failed
 attempt, its receipt, a quarantined recovery, a refused artifact or the paused controls. A source scan holds the
 status roles to the palette and the three views that draw the place, contact and blockers.
+
+Since S-18 `MenuStatusTests` derives each of the seven statuses from plain values, with the order they win in,
+and holds each to its own symbol and to a word in all five languages. `InterfaceStateTests` reads the real menu's
+first lines: the no-identity state opens on the name, then Setup in the attention colour, then `Execution
+disabled`, and says neither `Service connected` nor the identity sentence; the connected state opens on the name
+and Eligible; the three states with no service open on the app's name, Service problem and the caption, then the
+problem. In every language the real menu's status is in that language's word. The source scan counts the status
+header among the views that draw the place.
 
 ## Limits
 

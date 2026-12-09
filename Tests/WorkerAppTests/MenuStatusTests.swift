@@ -1,0 +1,157 @@
+import AppKit
+import Foundation
+import SignalboxCore
+import Testing
+@testable import SignalboxWorker
+
+// The one status the real menu opens on (S-18): derived from plain values, the first match winning, each with its
+// own word in every language and its own symbol, so the colour never carries it alone.
+
+private let source = ReadinessFixture.source
+/// A readiness contact as the menu's receiver holds it: a report received at ten seconds, read `age` later, with
+/// the Studio last heard from `controller` before the report was sent.
+private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = [], age: UInt64 = 2_000_000_000,
+                     controller: UInt64? = 0) -> NativeReadinessContact {
+    let report = ReadinessReport(lease: lease, advice: blockers.isEmpty ? .ready : .blocked, blockers: blockers)
+    let publication = ReadinessPublication(report: report, event: .init(source: source, generation: UUID(), sequence: 1,
+        receivedAtNanoseconds: 10_000_000_000, kind: .full, values: ReadinessFixture.values()), controllerContactAgeNanoseconds: controller)
+    var receiver = NativeReadinessReceiver(source: source)
+    receiver.receive(publication, at: 10_000_000_000)
+    return receiver.contact(clock: FixedMonotonicClock(nanoseconds: 10_000_000_000 + age))
+}
+
+@MainActor struct MenuStatusTests {
+    private let session = PreviewServiceTransport.session
+    private let paired: PairingSnapshot, noIdentity: PairingSnapshot, noController: PairingSnapshot
+    init() throws {
+        paired = try PairingFixture.record(mode: "approved").snapshot
+        noIdentity = try PairingFixture.record(mode: "error").snapshot
+        noController = try PairingFixture.record(mode: "unpaired").snapshot
+    }
+    /// The status of a connected, paired Mac unless told otherwise.
+    private func status(registration: ServiceRegistration = .enabled, issue: String? = nil, session: ServiceSessionSnapshot?? = .none,
+                        pairing: PairingSnapshot? = nil, readiness: NativeReadinessContact?) -> MenuStatus {
+        MenuStatus.derive(registration: registration, issue: issue, session: session ?? self.session, pairing: pairing ?? paired, readiness: readiness)
+    }
+
+    @Test func theFixturesAreTheMacsTheyClaimToBe() throws {
+        #expect(paired.identityFingerprint != nil && paired.controller != nil)
+        #expect(noIdentity.identityFingerprint == nil && noIdentity.controller == nil && noIdentity.workerName?.count == 8)
+        #expect(noController.identityFingerprint != nil && noController.controller == nil)
+        // The baseline every other test changes one thing in.
+        #expect(contact(lease: .available).source.status == .current && contact(lease: .available, age: 35_000_000_000).source.status == .stale)
+        #expect(contact(lease: .available, age: 65_000_000_000).source.status == .unavailable)
+        #expect(status(readiness: contact(lease: .available)) == .eligible)
+        // An observation with nothing in it is current too, for the place.
+        let empty = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(contact(lease: .available).source)) as? [String: Any])
+        var nothing = empty; nothing["status"] = "empty"
+        let source = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: nothing))
+        #expect(status(readiness: NativeReadinessContact(report: contact(lease: .available).report, source: source)) == .eligible)
+    }
+
+    @Test func eachStatusFromItsSmallestInput() {
+        let eligible = contact(lease: .available)
+        // Service problem: the system's registration is not enabled, or the connection reports an issue.
+        for registration in [ServiceRegistration.missing, .approvalRequired, .unavailable] {
+            #expect(status(registration: registration, readiness: eligible) == .serviceProblem, "\(registration)")
+        }
+        #expect(status(issue: "Service connection unavailable", readiness: eligible) == .serviceProblem)
+        // Setup: no identity, or an identity and no controller.
+        #expect(status(pairing: noIdentity, readiness: eligible) == .setup)
+        #expect(status(pairing: noController, readiness: eligible) == .setup)
+        // Out of contact: this Mac's observation is stale or lost, or the Studio's last word is 30 seconds old.
+        #expect(status(readiness: contact(lease: .available, age: 35_000_000_000)) == .outOfContact)
+        #expect(status(readiness: contact(lease: .available, age: 65_000_000_000)) == .outOfContact)
+        #expect(status(readiness: contact(lease: .available, controller: 28_000_000_000)) == .outOfContact)
+        #expect(status(readiness: contact(lease: .available, controller: 27_000_000_000)) == .eligible)
+        // Working, Can't take work, Eligible.
+        #expect(status(readiness: contact(lease: .occupied, blockers: [.capacityOccupied])) == .working)
+        #expect(status(readiness: contact(lease: .available, blockers: [.externalPowerRequired])) == .cannotTakeWork)
+        #expect(status(readiness: eligible) == .eligible)
+        // Unconfirmed: nothing observed, a report with no lease known, or contact nobody has heard of.
+        #expect(status(readiness: nil) == .unconfirmed)
+        #expect(status(readiness: NativeReadinessContact(report: nil, source: eligible.source)) == .unconfirmed)
+        #expect(status(readiness: contact(lease: .unknown)) == .unconfirmed)
+    }
+
+    @Test func theFirstMatchWins() {
+        let staleAndBlocked = contact(lease: .available, blockers: [.storageLow], age: 35_000_000_000)
+        // An unpaired Mac with stale contact and a blocker is in Setup; a paired one is out of contact.
+        #expect(status(pairing: noIdentity, readiness: staleAndBlocked) == .setup)
+        #expect(status(pairing: noController, readiness: staleAndBlocked) == .setup)
+        #expect(status(readiness: staleAndBlocked) == .outOfContact)
+        // A service problem comes before everything, even with the issue set on an otherwise paired, eligible Mac.
+        #expect(status(registration: .missing, pairing: noIdentity, readiness: staleAndBlocked) == .serviceProblem)
+        #expect(status(issue: "Service stop failed", readiness: contact(lease: .occupied, blockers: [.capacityOccupied])) == .serviceProblem)
+        // A held place that has gone stale is out of contact, not Working.
+        #expect(status(readiness: contact(lease: .occupied, blockers: [.capacityOccupied], age: 35_000_000_000)) == .outOfContact)
+    }
+
+    @Test func thePlaceDecidesBetweenWorkingEligibleAndUnconfirmed() {
+        // Unknown and conflicting occupancy is never Eligible, with or without a blocker beside it.
+        for lease in [LeasePresentation.unknown, .conflicting] {
+            #expect(status(readiness: contact(lease: lease)) == .unconfirmed, "\(lease)")
+            #expect(status(readiness: contact(lease: lease, blockers: [.leaseUnavailable])) == .cannotTakeWork, "\(lease)")
+        }
+        // An occupied place is Working with its own blocker, with another beside it, and with none.
+        #expect(status(readiness: contact(lease: .occupied, blockers: [.capacityOccupied, .externalPowerRequired])) == .working)
+        #expect(status(readiness: contact(lease: .occupied, blockers: [.paused])) == .working)
+        #expect(status(readiness: contact(lease: .occupied)) == .working)
+        // Any blocker but the occupied place's own stops a free one.
+        for blocker in ReadinessBlocker.allCases where blocker != .capacityOccupied {
+            #expect(status(readiness: contact(lease: .available, blockers: [blocker])) == .cannotTakeWork, "\(blocker)")
+        }
+        #expect(status(readiness: contact(lease: .available, blockers: [.capacityOccupied])) == .eligible)
+    }
+
+    @Test func aServiceThatHasNotAnsweredIsNeverTakenForSetup() {
+        // Registered, no issue, no session yet: the pairing is the disconnected placeholder, so nothing about setup
+        // is known.
+        let placeholder = PairingSnapshot(status: "Unpaired")
+        #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: nil, pairing: placeholder, readiness: nil) == .unconfirmed)
+        #expect(MenuStatus.derive(registration: .enabled, issue: "Service connection unavailable", session: nil, pairing: placeholder, readiness: nil) == .serviceProblem)
+    }
+
+    @Test func everyStatusHasItsOwnWordSymbolAndColour() {
+        let statuses = MenuStatus.allCases
+        #expect(statuses == [.serviceProblem, .setup, .outOfContact, .working, .cannotTakeWork, .eligible, .unconfirmed])
+        #expect(Set(statuses.map(\.symbol)).count == statuses.count && Set(statuses.map(\.key)).count == statuses.count)
+        #expect(!statuses.map(\.key).contains("Ready"))
+        for status in statuses {
+            #expect(NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil) != nil, "\(status.symbol)")
+            #expect(WorkerStrings.text(status.key, "en") == status.key, "\(status)")
+            var words: Set<String> = []
+            for language in WorkerStrings.languages.dropFirst() {
+                let word = WorkerStrings.text(status.key, language)
+                #expect(word != status.key, "\(status.key) has no \(language) word")
+                words.insert(word)
+            }
+            #expect(words.count >= 3, "\(status.key): \(words)")
+        }
+        // The colours follow S-17's roles; the three about the place are drawn as the place.
+        #expect(statuses.map { Palette.status($0) } == [.attention, .attention, .stale, .held, .attention, .freeOutline, .unconfirmed])
+        #expect(statuses.map(\.place) == [nil, nil, nil, .occupied, nil, .available, .unknown])
+        #expect(MenuStatus.working.symbol == AdmissionView.symbol(.admitted) && MenuStatus.eligible.symbol == AdmissionView.symbol(.released))
+        // The words a status is written in can be read on the surface; the held one is written in text beside its fill.
+        for status in statuses {
+            let role = status.place.map { Palette.placeWords($0) } ?? Palette.status(status)
+            for dark in [false, true] {
+                guard let ink = role.value(dark: dark), let ground = Palette.surface.value(dark: dark) else { Issue.record("\(role)"); continue }
+                #expect(ink.contrast(with: ground) >= Palette.minimumContrast, "\(status) \(dark ? "dark" : "light")")
+            }
+        }
+    }
+
+    @Test func anEligiblePlaceNeedsACurrentObservation() throws {
+        // Contact a full reconciliation is owed for is not current, so a free place is not claimed from it.
+        let eligible = contact(lease: .available)
+        let data = try JSONEncoder().encode(eligible.source)
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["snapshotRequired"] = true
+        let owed = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: owed)) == .unconfirmed)
+        object["snapshotRequired"] = false; object["status"] = "partial"
+        let partial = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: partial)) == .unconfirmed)
+    }
+}

@@ -98,7 +98,8 @@ private struct Drawn {
 private func sections(_ kind: ReviewKind) -> [String] {
     switch kind {
     case .menu: ["Signalbox Worker"]
-    case .service: ["Signalbox Worker", "Readiness"]
+    // Since S-18 the real menu opens on this Mac's name, or the app's own before the service has said it.
+    case .service: ["Readiness"]
     case .pairing: []
     case .readiness: ["Readiness"]
     case .admission: ["Simulator admission"]
@@ -270,17 +271,23 @@ private struct Box {
     }
 
     @Test func theRealMenuIsShownInEachStateItsServiceCanBeIn() async throws {
-        let expected: [(String, ServiceRegistration, String)] = [("not-installed", .missing, "Service not installed"), ("approval-required", .approvalRequired, "Service approval required"),
-                                                                 ("unavailable", .unavailable, "Service configuration unavailable"), ("connected", .enabled, "Service connected")]
+        let expected: [(String, ServiceRegistration, String, MenuStatus, String)] = [
+            ("not-installed", .missing, "Service not installed", .serviceProblem, "Unpaired"),
+            ("approval-required", .approvalRequired, "Service approval required", .serviceProblem, "Unpaired"),
+            ("unavailable", .unavailable, "Service configuration unavailable", .serviceProblem, "Unpaired"),
+            ("connected", .enabled, "Service connected", .eligible, "Paired controller"),
+            ("connected-no-identity", .enabled, "Service connected", .setup, "Worker identity required")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
-        for (name, registration, status) in expected {
+        for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
             let record = ServiceMenuFixture.record(name, connection)
             #expect(record.fixture == name && record.registration == registration && record.status == status, "\(name)")
+            #expect(record.menuStatus == shown && MenuStatus.of(connection) == shown, "\(name): \(record.menuStatus)")
             #expect(!record.executionEnabled && !record.serviceRegistered && record.readiness?.executionEnabled != true)
-            #expect((record.session != nil) == (name == "connected") && (record.readiness != nil) == (name == "connected"))
-            #expect(record.pairing.status == (name == "connected" ? "Paired controller" : "Unpaired"))
-            #expect(try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: JSONEncoder().encode(record)).status == status)
+            #expect((record.session != nil) == (registration == .enabled) && (record.readiness != nil) == (registration == .enabled))
+            #expect(record.pairing.status == pairing, "\(name): \(record.pairing.status)")
+            let decoded = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: JSONEncoder().encode(record))
+            #expect(decoded.status == status && decoded.menuStatus == shown)
         }
         // The stand-ins refuse everything a real system or service could be asked to change.
         let transport = PreviewServiceTransport(pairing: .init(status: "Unpaired"))
@@ -375,7 +382,8 @@ private struct Box {
         #expect(absent.has("Service not installed") && absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
         #expect(absent.buttons == ["Install service", "Refresh service"] && lost.buttons == absent.buttons && lost.has("Service configuration unavailable"))
         #expect(approval.has("Service approval required") && approval.buttons == ["Refresh service"], "\(approval.elements)")
-        #expect(connected.has("Service connected") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
+        // Since S-18 a connected service is the status's to say, not a line of its own.
+        #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
         #expect(connected.buttons == ["Unpair controller", "Refresh service", "Stop idle service"] && connected.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(connected.elements)")
         #expect(connected.has("Service session: " + PreviewServiceTransport.session.sessionID.uuidString))
         let identity = try await shown("pairing-error"), unpaired = try await shown("pairing-unpaired"), pending = try await shown("pairing-pending"), approved = try await shown("pairing-approved")
@@ -410,6 +418,11 @@ private struct Box {
                 #expect(drawn.image.pixelsWide == 880 && drawn.fits && !drawn.has(state.kind.labelKey), "\(state.stem) \(language)")
                 for section in sections(state.kind) {
                     #expect(drawn.headings.contains(WorkerStrings.text(section, language)), "\(state.stem) \(language): \(drawn.headings)")
+                }
+                // The real menu's one status is written in this language, never in the English key.
+                if state.kind == .service {
+                    let shown = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: drawn.record).menuStatus
+                    #expect(drawn.has(WorkerStrings.text(shown.key, language)) && !drawn.has(shown.key), "\(state.stem) \(language): \(drawn.texts)")
                 }
             }
         }
@@ -470,7 +483,8 @@ private struct Box {
         box.snapshot.identityFingerprint = String(repeating: "b", count: 64)
         try await settle()
         let after = seen()
-        #expect(after.contains { $0.text == "This Mac's name: 0ther-mac" } && after.contains { $0.text == "This Mac's key fingerprint: " + String(repeating: "b", count: 64) }, "\(after)")
+        // The name heads the real menu since S-18, so the pairing panel no longer repeats it.
+        #expect(!after.contains { $0.text.contains("0ther-mac") } && after.contains { $0.text == "This Mac's key fingerprint: " + String(repeating: "b", count: 64) }, "\(after)")
         #expect(after.first { $0.role == "AXTextField" && $0.label == "Studio address" }?.value == "studio.local", "\(after)")
         #expect(after.first { $0.label == "Request pairing" }?.enabled == true && field.stringValue == "studio.local")
     }
@@ -652,14 +666,49 @@ private struct Box {
         }
     }
 
+    @Test func theRealMenuOpensOnThisMacsNameAndOneStatus() async throws {
+        let name = try #require(PairingFixture.worker.name as String?)
+        #expect(name.count == 8, "\(name)")
+        let line = try #require(PairingView.nameLine(try PairingFixture.record(mode: "error").snapshot, language: "en"))
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            // Greg's screenshot state: connected, no link identity. It opens on the name, then Setup, then the
+            // caption that this build runs nothing; the old status line and the identity sentence are gone.
+            let setup = try await draw(state("service-connected-no-identity"), dark: dark, in: scratch)
+            let said = setup.elements.filter { $0.role != "AXImage" }.map(\.text)
+            #expect(Array(said.prefix(4)) == ["Fixture preview", line, "Setup", "Execution disabled"], "\(look): \(said)")
+            #expect(!setup.has("Service connected") && !setup.mentions("A local TLS identity is required before pairing"), "\(look): \(setup.texts)")
+            #expect(setup.texts.filter { $0.contains(name) }.count == 1 && setup.texts.filter { $0 == "Execution disabled" }.count == 1, "\(look): \(setup.texts)")
+            #expect(setup.has("Worker identity required") && setup.buttons.contains("Create this Mac's identity"), "\(look): \(setup.elements)")
+            let word = try #require(lines(setup, "Setup").first)
+            #expect(try inked(setup, word, .attention, dark: dark) >= 20, "\(look): Setup is not in attention")
+            #expect(try inked(setup, try #require(lines(setup, "Execution disabled").first), .attention, dark: dark) == 0, "\(look)")
+
+            // Paired and eligible: the name, then Eligible, drawn as a free place.
+            let connected = try await draw(state("service-connected"), dark: dark, in: scratch)
+            let shown = connected.elements.filter { $0.role != "AXImage" }.map(\.text)
+            #expect(Array(shown.prefix(4)) == ["Fixture preview", line, "Eligible", "Execution disabled"], "\(look): \(shown)")
+            #expect(try inked(connected, try #require(lines(connected, "Eligible").first), .attention, dark: dark) == 0, "\(look)")
+
+            // With no service the name is not known yet: the app's own name stands in, then the problem and what it is.
+            for (stem, problem) in [("service-not-installed", "Service not installed"), ("service-approval-required", "Service approval required"),
+                                    ("service-unavailable", "Service configuration unavailable")] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let order = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
+                #expect(Array(order.prefix(5)) == ["Fixture preview", "Signalbox Worker", "Service problem", "Execution disabled", problem], "\(stem) \(look): \(order)")
+                #expect(try inked(drawn, try #require(lines(drawn, "Service problem").first), .attention, dark: dark) >= 20, "\(stem) \(look)")
+            }
+        }
+    }
+
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
         // A source scan: the status roles and their mappings are named only in the palette and the three views
         // that draw the place, contact and blockers, so every result and record stays neutral.
         let views = repository.appendingPathComponent("Apps/Worker")
         let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
-        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift"]
+        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift", "MenuStatus.swift"]
         #expect(owners.isSubset(of: files), "\(files)")
-        let status = #"\bPalette\s*\.\s*(held|heldText|freeOutline|unconfirmed|waste|attention|stale|place|placeWords|placeSymbol|blocker|contact|admission)\b"#
+        let status = #"\bPalette\s*\.\s*(held|heldText|freeOutline|unconfirmed|waste|attention|stale|place|placeWords|placeSymbol|blocker|contact|admission|status)\b"#
         let named = #"\.(held|heldText|freeOutline|unconfirmed|waste|attention|stale)\s*\.\s*color\b"#
         for file in files where !owners.contains(file) {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)

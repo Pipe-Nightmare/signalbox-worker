@@ -115,6 +115,7 @@ enum InterfaceReview {
         .init(family: .offline, kind: .receipt, fixture: "interrupted", shows: "The receipt could not be sent: the upload was interrupted and the evidence is kept on this Mac."),
         .init(family: .setupFailure, kind: .service, fixture: "not-installed", shows: "The real menu on a Mac with no service: Service not installed, Unpaired, readiness unknown and an Install service button."),
         .init(family: .setupFailure, kind: .service, fixture: "unavailable", shows: "The real menu when the app cannot find its own service configuration."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-no-identity", shows: "The real menu connected to a stand-in service on a Mac with no link identity yet: it opens on the name of this Mac and Setup, with the button that makes the identity."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: new work blocked, Environment mismatch."),
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: new work blocked, with the reason."),
@@ -162,8 +163,8 @@ enum InterfaceReview {
     func register() throws { throw XPCServiceTransport.Failure.unavailable }
     func unregister() async throws { throw XPCServiceTransport.Failure.unavailable }
 }
-/// A stand-in for the service's answers over the local connection: one idle session, the fixture's approved
-/// pairing and the fixture's eligible readiness. It never stops anything and has no connection to close.
+/// A stand-in for the service's answers over the local connection: one idle session, the fixture's pairing it is
+/// given and the fixture's eligible readiness. It never stops anything and has no connection to close.
 final class PreviewServiceTransport: ServiceTransport {
     static let session = ServiceSessionSnapshot(sessionID: UUID(uuidString: "00000000-0000-0000-0000-0000005E5510")!, processID: 0, activeWorkID: nil, stopping: false)
     let pairing: PairingSnapshot
@@ -181,7 +182,7 @@ final class PreviewServiceTransport: ServiceTransport {
 /// The menu a person really opens, in the states its service can be in. The menu and its connection are the
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
-    static let names = ["not-installed", "approval-required", "unavailable", "connected"]
+    static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -189,6 +190,8 @@ enum ServiceMenuFixture {
         var serviceRegistered = false
         let registration: ServiceRegistration
         let status: String
+        /// The one status the menu opens on (S-18). `status` is the connection's own line, kept for the record.
+        let menuStatus: MenuStatus
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot
         let readiness: NativeReadinessContact?
@@ -198,7 +201,7 @@ enum ServiceMenuFixture {
         case "not-installed": .missing
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
-        case "connected": .enabled
+        case "connected", "connected-no-identity": .enabled
         default: nil
         }
     }
@@ -206,12 +209,15 @@ enum ServiceMenuFixture {
     @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
         guard let registration = registration(name) else { throw WorkerOptions.Invalid.arguments }
         let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration),
-                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot))
+                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: pairing(name)).snapshot))
         await connection.refresh()
         return connection
     }
+    /// The pairing fixture the stand-in service answers with: paired, or, for the menu Greg reviewed on 2026-12-09,
+    /// a Mac before its identity is made.
+    static func pairing(_ name: String) -> String { name == "connected-no-identity" ? "error" : "approved" }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
-        Record(fixture: name, registration: connection.registration, status: connection.label, session: connection.session,
+        Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection), session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
     }
 }

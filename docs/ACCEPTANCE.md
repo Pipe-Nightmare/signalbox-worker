@@ -183,7 +183,7 @@ Dependency identities for this checklist:
 Pending:
 
 - [ ] The Studio's pending row for this Mac shows the same eight characters the
-      Worker's menu shows as **This Mac's name**.
+      Worker's menu opens on as **This Mac's name**.
 - [ ] After the Worker's service is restarted, and after the Mac is restarted, the
       name is unchanged and the Studio still accepts the approved Worker.
 - [ ] The Studio accepts this Mac's readiness report on the paired link, which it

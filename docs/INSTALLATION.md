@@ -82,7 +82,7 @@ Choosing the action again returns the same fingerprint and writes nothing, becau
 
 When dialling, the Worker requests only this exact certificate label, checks the returned label, then resolves the associated identity. A missing, locked or inaccessible identity reports **Worker identity required** without prompting or falling back to another credential. There is no credential discovery or automatic import. No real Mac has made its identity yet: whether macOS shows any prompt when a person chooses the action is pending in [acceptance](ACCEPTANCE.md).
 
-The pairing menu shows **This Mac's name**: the first eight characters, in lower case, of this installation's identifier. The Studio shows the same eight for this Mac, so a person can tell which pending request is theirs. It is a label for matching two screens, never a credential.
+The menu opens on **This Mac's name** (since S-18, at its top beside the menu's status; VoiceOver reads it with that label): the first eight characters, in lower case, of this installation's identifier. The Studio shows the same eight for this Mac, so a person can tell which pending request is theirs. It is a label for matching two screens, never a credential.
 
 The first connection to an address on the local network makes macOS ask this Mac's user to allow **Signalbox Worker** to find devices on the local network. The app and its service both carry the reason shown in that dialog (`NSLocalNetworkUsageDescription`), and the app carries it in en/es/de/fr/ja. A person must allow it at this Mac; nothing here answers it. That dialog has not been observed on a real host, and neither has which of the two texts macOS shows for a service inside an app.
 
