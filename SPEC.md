@@ -60,7 +60,7 @@ Simulator UI partitions remain disabled until a real remote unit partition is ac
 
 ## Review and acceptance
 
-Use native system controls/type/SF Symbols, calm semantic states, keyboard navigation, VoiceOver, system text sizing, Reduce Motion, increased contrast and light/dark appearance. Status needs text/symbols as well as colour. String catalogs cover en/es/de/fr/ja, accessibility names and plural forms. Source work titles retain their original text.
+Use native system controls/type/SF Symbols, calm semantic states, keyboard navigation, VoiceOver, system text sizing, Reduce Motion, increased contrast and light/dark appearance. Status needs text/symbols as well as colour. Colours are the Studio app's named roles with the Studio's values, kept in this repository's own asset catalogue ([D-06](DECISIONS.md)); views use those roles in place of inline system colours, and system controls keep their system chrome. String catalogs cover en/es/de/fr/ja, accessibility names and plural forms. Source work titles retain their original text.
 
 Establish a documented native launcher and headless snapshot exporter during implementation. Fixtures must be visibly labelled. Export idle, busy, paused/draining, setup failure, disconnected/stale, failed attempt, long titles and storage/permission states in both appearances. Inspect/refine one consolidated evidence set before Greg’s first look. Actual composition needs native renders; model tests do not accept visuals. No physical display or unlocked Studio window is a prerequisite for headless fixture evidence.
 

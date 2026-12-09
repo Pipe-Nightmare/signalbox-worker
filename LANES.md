@@ -4,6 +4,8 @@ Lanes assign file ownership; they do not waive dependencies or imply that every 
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and are taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
 
+One palette slice, S-16, was added to W3 on 2026-12-09 under a new eighth feature, F-08: the Studio app's palette in the Worker's menu (D-06). It waits for `signalbox-control:S-26`, which is planned and not built. F-08 also has unsliced construction that waits on D-07, named in ROADMAP-LINKS.md. How S-16 takes the shared files is in the S-16 palette record below.
+
 ## Assignment and order
 
 | Lane | Slices | Role | Eligible handoff |
@@ -12,6 +14,7 @@ Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 
 | W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-08, S-15, S-14, S-09 and S-10 landed 2026-12-08; the W1 chain is complete |
 | W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
 | W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement; S-12 landed 2026-12-08 |
+| W3 — palette | S-16 | The Studio app's colours in the native views W3 already holds | `signalbox-control:S-26` landed on its `origin/master`; a W0 integration owner named as the S-16 palette record says |
 
 One active worker per lane; each implementation item uses its own owned branch/worktree. The normal order is W0 foundation → W1 → W2/W3 → W0 rollout. W1 is serial because its dependencies and app/service wiring overlap. W0 does not execute S-13 early merely because its lane was used first. No worker is authorized to start another lane’s slice by this document.
 
@@ -26,6 +29,7 @@ All paths are proposed until their slices create them. Read each slice’s **Own
 | W1 until S-10 handoff | `PairingStore.swift`, `ControllerConnection.swift`, `LinkIdentity.swift`, `PairingFixture.swift`, `ReadinessCollector.swift`, `HeartbeatPublisher.swift`, `AdmissionCoordinator.swift`, `AdmissionFixture.swift`, `LeaseAdapter.swift`, `ArtifactReceiver.swift`, `ArtifactCache.swift`, `ArtifactFixture.swift`, `PartitionExecutor.swift`, `OwnedProcessRunner.swift`, `ExecutionFixture.swift`, `ResultCollector.swift`, `ReceiptUploader.swift`, `AuthoritySupervisor.swift`, `RecoveryJournal.swift`, `DrainController.swift` under `Services/WorkerService/`; `Apps/Worker/PairingView.swift`, `ReadinessView.swift`, `AdmissionView.swift`, `ArtifactView.swift`, `AttemptDetailView.swift`, `WorkerControls.swift`; their named S-03–S-10 test files and `LinkIdentityTests.swift` in `Tests/WorkerTests/` |
 | W2 | `Services/WorkerService/SimulatorUIExecutor.swift`; `Tests/WorkerTests/SimulatorUIAdmissionTests.swift`. Frozen executor/admission/service wiring may be changed only by W0 integration after a reviewed handoff. |
 | W3 after S-10 handoff | Native layout/accessibility refinements in `Apps/Worker/` excluding the frozen entry/composition; `Tests/WorkerAppTests/InterfaceStateTests.swift`; slice-specific native capture output and review notes. W1’s named view files transfer to W3 only after S-10 lands. Shared catalogues, exporter and snapshot registry remain W0-owned. |
+| W3 for S-16 | New `Apps/Worker/Palette.swift`, `Tests/WorkerAppTests/PaletteTests.swift` and `Resources/Palette/studio-palette.json`; the new palette colour sets under `Resources/Assets.xcassets/`, which no row allocated before (`AppIcon`, `SignalboxLogo` and `SignalboxMenuBar` are not W3's and do not change); colour only in the native views W3 holds. The W0 files S-16 needs are listed in the S-16 palette record. |
 
 W1 may change its own leaf files and named tests in sequence. Its broad `Apps/Worker/` references do not convey ownership of app entry points or project configuration. S-12’s broad UI/refinement ownership does not convey ownership of the service executor, shared catalogue, project or entry points. W0 integrates changes to those files; this clarifies existing scope without changing a brief.
 
@@ -48,6 +52,16 @@ S-12 landed on 2026-12-08, built on base `3944c41f605453183273be04d6579c61e2cea2
 ### Adapter binding handoff record
 
 The execution seam's binding to the verifier's adapter (F-04, D-05) landed on 2026-12-08, built on base `4ad7490ad1a6a5a0c91e9c0f0912db0c3d03f856`. It was no slice: it delivered the first half of F-04's first `remaining` entry directly. Its worker was the only worker in the repository and applied the W0 integration itself; the shared paths it touched are listed in docs/NATIVE-FOUNDATION.md. W2 and W3 were idle. The frozen execution interface changed in one additive way: `ExecutionRefusal` gained `adapterUnavailable`, with its label, for an adapter that was never there to ask. No W0 integration owner is recorded for later work; whoever dispatches the next item assigns one before any shared file is edited.
+
+### S-16 palette record
+
+Recorded 2026-12-09, when S-16 was cut. Nothing is built and this is not a handoff of landed work. The S-12 record leaves the native views with W3 for a revision raised as a new item. S-16 is such an item, though it comes from the list of interface improvements Greg accepted on 2026-12-08 (D-06) and not from his first look, which he has not taken. W3 holds it.
+
+S-16 needs six W0 files, for colour or membership only: `SignalboxWorker.xcodeproj/project.pbxproj` (membership of the two new Swift files and of the test bundle's palette record), `Apps/Worker/WorkerApp.swift` (the menu scene's own divider and Quit row), `Apps/Worker/WorkerMenu.swift`, `Apps/Worker/ServiceConnection.swift` (`WorkerServiceMenu` only), `Apps/Worker/InterfaceReview.swift` (its two capture wrappers only) and `docs/REVIEW.md`. It leaves the other hub files alone: `Resources/Localizable.xcstrings`, because it adds no string; `tools/export-worker-snapshots.sh`, which already draws both appearances; and the snapshot registry `InterfaceReview.states`, because it adds no fixture.
+
+It takes the six the way the S-12 worker and the adapter binding did. If its worker is the only worker live in the repository, that worker holds W0 for the slice, applies the edits itself, serially, and lists the shared paths it touched and its immutable base in docs/NATIVE-FOUNDATION.md. If another worker is live, whoever dispatches S-16 names a W0 integration owner first, as the S-12 record requires, and S-16's edits to the six go through that owner as the integration request described under "Shared-file handoff and conditional overlap". W2 has no path in common with S-16.
+
+`signalbox-control` is read and never edited: the two repositories share no code, and this one keeps its own colour sets. S-16 is not eligible until `signalbox-control:S-26` has landed. This record implies no build, no capture and no acceptance.
 
 ## Cross-repository gates
 

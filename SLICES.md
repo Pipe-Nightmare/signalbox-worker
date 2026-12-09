@@ -4,6 +4,8 @@ Build v1.0.0 — One trusted simulator worker. S-01 to S-10 establish the tested
 
 Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices. Both landed on 2026-12-08. S-15: the hello names this Mac, and `signalbox-control:S-20` builds against the endpoint contract in docs/INSTALLATION.md. S-14: the menu action **Create this Mac's identity** makes this Mac's own key and certificate and the menu then shows the key's fingerprint; no real Mac has made one yet. ISSUES.md B-04 should also be fixed before a person sits at a real Mac to pair.
 
+One palette slice, S-16, was added on 2026-12-09 under a new feature, F-08. Greg accepted a list of 38 interface improvements on 2026-12-08, and item 38, the Studio app's palette in the Worker's menu, is this repository's (D-06). The milestone was already cut, so this is the case S-14 and S-15 were: a new roadmap row that had no slice. S-16 waits for `signalbox-control:S-26`, which is planned and not built, so that the Worker copies colours that have landed; until then no slice of this feature can start. Whether the Worker's states should also take the status colours is owed a ruling (D-07) and is not cut: ROADMAP-LINKS.md names it as F-08's remaining work.
+
 ## About this file
 
 `/cut-slices` writes it, one milestone at a time. `/do-slice` builds one row; `/work-slices`
@@ -81,6 +83,7 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 | S-13 | Signed hosts drain and recover safely | The real paired hosts complete the recorded lifecycle and failure checklist without weakening local verification | S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; qualified paired Control and claude-config adapter acceptance | | W0 |
 | ~~S-14~~ | ~~This Mac makes its own link identity~~ | After the create action the pairing menu shows this Mac's public-key fingerprint instead of the identity-required state | S-03 | 2026-12-08 | W1 |
 | ~~S-15~~ | ~~A pairing request names this Mac~~ | The menu shows the eight-character name that this Mac's hello and its readiness report both carry | S-03, S-04 | 2026-12-08 | W1 |
+| S-16 | The menu stands on the Studio's surface, text and hairline colours | Every Worker state captured dark is drawn on the Studio's near-black `#111315` in the Studio's text, caption and hairline colours, and captured light in its light values | signalbox-control:S-26 landed on its `origin/master`, with the colour sets it creates | | W3 |
 
 ### S-11 — A declared simulator UI partition uses its local gate
 
@@ -121,6 +124,30 @@ Dependencies: S-02, S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-11, S-12; 
 **Demonstrate** Follow the signed two-host checklist and record exact host/toolchain/core/Control/adapter/candidate/artifact/attempt IDs, results and cleanup. Verify one-slot competition including unmanaged local use, live freshness, pause/drain/disable and safe local fallback. Report each missing host or human acceptance as pending.
 
 **Out of scope** No scheduled benchmarks, new machines, public release/upload or performance/16 GB feasibility claim without separate measured evidence.
+
+### S-16 — The menu stands on the Studio's surface, text and hairline colours
+
+**Feature** F-08 — The Studio app's palette in the Worker's menu, mapped in `ROADMAP-LINKS.md`. Item 38 of the list in `signalbox-control` D-07; D-06 here.
+
+**Owns** new `Apps/Worker/Palette.swift`, colour sets in `Resources/Assets.xcassets`, `Resources/Palette/studio-palette.json` (test bundle only) and `Tests/WorkerAppTests/PaletteTests.swift`; `Tests/WorkerAppTests/InterfaceStateTests.swift`; colour only in the ten existing files under `Apps/Worker/` (in `ServiceConnection.swift` only `WorkerServiceMenu`, in `InterfaceReview.swift` only its two capture wrappers, in `WorkerApp.swift` only the menu scene); `SignalboxWorker.xcodeproj/project.pbxproj`; `docs/REVIEW.md`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [review](SPEC.md#review-and-acceptance); D-06. Start once S-26 is struck in `signalbox-control`. Read its landed `Apps/Control/Palette.swift` and colour sets with `git show`, at one commit, and copy the role names, set names and every value and variant into this repository's own sets; share no code and edit nothing there. The roles that landed are the set (its brief lists ten). The documented values live in `studio-palette.json`: each role's dark and light sRGB value and the Studio commit read. Convert only what is drawn today: `Color(nsColor: .windowBackgroundColor)` (twelve sites) becomes surface, `.secondary` (eleven) becomes secondary text, primary text becomes text, and the eight `Divider()`s take hairline. Add no new meaning: no state is coloured today and none gains a colour, so the status roles stay defined, tested and unused until D-07 is ruled. System controls keep their chrome and accent; add no `AccentColor` set, though the build setting names one. The scene's own divider and Quit row sit outside both menus' backgrounds: put the surface under them, moving nothing. Traps: `Color("name")` with no set draws nothing and fails no test, so resolve through `NSColor(named:)`; `NativePairingCapture.render` writes a device-RGB bitmap, so measure whether an sRGB value comes back pixel-exact before asserting it, and state any tolerance; `draw` and `Drawn` are private to `InterfaceStateTests.swift`. Hub files: the S-16 palette record in `LANES.md`.
+Dependencies: signalbox-control:S-26 landed. Paths marked new do not exist yet; every other path here exists.
+
+**Tests** Swift Testing. In new `PaletteTests.swift`:
+- every recorded role resolves from the catalogue, dark and light, to exactly its recorded value, and the catalogue holds no palette set the record lacks;
+- dark surface is exactly `#111315` and dark held `#FFD400`, whatever the record says;
+- a name with no colour set resolves to nothing, never a system colour, and `Palette` has no such role;
+- text on surface meets a 4.5 contrast ratio in both appearances; secondary text's ratio is written into `docs/REVIEW.md`, not forced.
+In `InterfaceStateTests.swift`, through its `draw`:
+- every state in `InterfaceReview.states`, dark and light, has the surface colour at its four corners;
+- no file under `Apps/Worker/` names `windowBackgroundColor`, `.secondary` or a system colour (a source scan from `#filePath`, the first in this target);
+- the file's existing assertions pass untouched: no word, symbol or heading was traded for colour.
+No string is added, so no locale work. Not testable: the real menu's window and Quit row, which no capture draws; that is Greg's look.
+
+**Demonstrate** `SIGNALBOX_WORKER_ARENA=<built arena> ./tools/export-worker-snapshots.sh --built <new folder under ~/BuildDrive/evidence>` writes every state, light and dark, with `index.html`, headless. It replaces S-12's first-look set, which predates the palette and which Greg has not looked at: `docs/REVIEW.md` names the new folder, keeps the old path as superseded and leaves the status pending and his response as it stands.
+
+**Out of scope** Status colours on the Worker's states: F-08's remaining work, waiting on D-07. Adopting a later change to the Studio's values is its own item. No appearance setting, type scale, layout change or motion; no icon forms or Settings window (F-01); no change to wording, symbols, the string catalogue or the exporter.
 
 ## Parked
 

@@ -116,6 +116,21 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
         "state": "pending",
         "evidence": "Native light/dark state captures inspected and explicitly accepted by Greg; signed two-host lifecycle, drain/disable and local-only fallback accepted separately."
       }
+    },
+    {
+      "id": "F-08",
+      "milestone": "v1.0.0 — One trusted simulator worker",
+      "title": "The Studio app's palette in the Worker's menu",
+      "slices": [
+        "S-16"
+      ],
+      "remaining": [
+        "Give the Worker's simulator place and its states the Studio's status colours (held, free outline, unconfirmed, stale, needs-attention), if D-07 says to. No slice holds it: D-07's three answers are three different pieces of work, and one of them is none."
+      ],
+      "acceptance": {
+        "state": "pending",
+        "evidence": "Greg looks at the Worker's capture set in both appearances beside the Studio app's and says the two read as one product."
+      }
     }
   ],
   "slice_only": {}
