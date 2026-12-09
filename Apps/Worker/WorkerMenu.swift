@@ -32,35 +32,35 @@ struct WorkerMenu: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(text("Signalbox Worker")).font(.headline).accessibilityAddTraits(.isHeader)
-                    Text(text("Fixture preview")).font(.caption).foregroundStyle(.secondary)
+                    Text(text("Fixture preview")).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 }
                 Spacer()
                 Label(text("Unpaired"), systemImage: "link.badge.plus").font(.callout)
             }
-            Divider()
+            Hairline()
             Text(text(state.statusKey)).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if state.jobs.isEmpty {
                 Text(text(state.statusKey == "Idle" ? "No fixture jobs" : "Observation unknown"))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.secondaryText.color)
             }
             ForEach(Array(state.jobs.enumerated()), id: \.offset) { _, job in
                 VStack(alignment: .leading, spacing: 7) {
-                    if let repo = job.repository { Text(repo).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                    if let repo = job.repository { Text(repo).font(.caption.monospaced()).foregroundStyle(Palette.secondaryText.color) }
                     let title = job.title ?? job.knownLabel ?? text("Unknown")
                     Text(title).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled).spoken(title)
                     Label(text(WorkerStrings.stage(job.stageKey)), systemImage: "testtube.2").font(.callout)
                 }
             }
-            Divider()
+            Hairline()
             Label(text("Contact unknown"), systemImage: "clock").font(.callout)
             Label(text("Occupancy unknown"), systemImage: "questionmark.circle").font(.callout)
             Label(text("Execution disabled"), systemImage: "hand.raised").font(.callout)
-            Text(text("No service installed by this preview")).font(.caption).foregroundStyle(.secondary)
+            Text(text("No service installed by this preview")).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20).frame(width: 440, alignment: .leading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .foregroundStyle(Palette.text.color).background(Palette.surface.color)
     }
 }
 @MainActor enum NativeWorkerCapture {

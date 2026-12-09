@@ -121,6 +121,51 @@ private struct PairingHost: View {
 }
 @MainActor private func textFields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(textFields) }
 
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+/// How far, in steps of 255 in any channel, a drawn pixel may sit from the palette value it was drawn in.
+/// Measured, not assumed: the export renders into a device-RGB bitmap, and on this build Mac a palette value read
+/// back from the picture's own bytes in the picture's own colour space comes back within this.
+private let pixelTolerance = 1
+private func steps(_ one: Palette.Value, _ other: Palette.Value) -> Int {
+    [abs(one.red - other.red), abs(one.green - other.green), abs(one.blue - other.blue)].map { Int(($0 * 255).rounded()) }.max() ?? 0
+}
+/// One pixel of a drawn picture as sRGB, from the picture's own bytes in its own colour space.
+private func pixel(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> Palette.Value {
+    try #require(image.bitsPerSample == 8 && image.samplesPerPixel >= 3 && !image.isPlanar)
+    let data = try #require(image.bitmapData)
+    let offset = y * image.bytesPerRow + x * image.samplesPerPixel
+    var parts = [CGFloat(data[offset]) / 255, CGFloat(data[offset + 1]) / 255, CGFloat(data[offset + 2]) / 255, 1]
+    let colour = try #require(NSColor(colorSpace: image.colorSpace, components: &parts, count: 4).usingColorSpace(.sRGB))
+    return Palette.Value(red: Double(colour.redComponent), green: Double(colour.greenComponent), blue: Double(colour.blueComponent))
+}
+/// A palette role's value as the picture's own colour space stores it, in bytes.
+private func stored(_ role: Palette, dark: Bool, in image: NSBitmapImageRep) throws -> [Double] {
+    let wanted = try #require(role.value(dark: dark))
+    let colour = try #require(NSColor(srgbRed: wanted.red, green: wanted.green, blue: wanted.blue, alpha: 1).usingColorSpace(image.colorSpace))
+    return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Double($0) * 255 }
+}
+/// Where in a picture a palette role was drawn on the surface: each pixel within the tolerance of the role mixed
+/// with the surface, covering at least `coverage` of the pixel. A coverage of 1 is the role itself. Captions need
+/// less: their strokes are thinner than two pixels and never cover one whole, so a caption's brightest pixels
+/// stop a few steps short of its colour (measured: `#969CA4` drawn for `#9BA1A8`, dark). The mix keeps the
+/// role's own tint, so text in the text colour, which is neutral, is not taken for a caption.
+private func pixels(_ image: NSBitmapImageRep, of role: Palette, dark: Bool, coverage: Double = 1) throws -> [(x: Int, y: Int)] {
+    let target = try stored(role, dark: dark, in: image), ground = try stored(.surface, dark: dark, in: image)
+    let span = (0..<3).map { target[$0] - ground[$0] }, length = span.reduce(0) { $0 + $1 * $1 }
+    let data = try #require(image.bitmapData)
+    var found: [(x: Int, y: Int)] = []
+    for y in 0..<image.pixelsHigh {
+        for x in 0..<image.pixelsWide {
+            let offset = y * image.bytesPerRow + x * image.samplesPerPixel
+            let seen = (0..<3).map { Double(data[offset + $0]) }
+            let covered = coverage >= 1 ? 1 : min(1, (0..<3).reduce(0) { $0 + (seen[$1] - ground[$1]) * span[$1] } / length)
+            guard covered >= coverage else { continue }
+            if (0..<3).allSatisfy({ abs(seen[$0] - (ground[$0] + covered * span[$0])) <= Double(pixelTolerance) + 0.5 }) { found.append((x, y)) }
+        }
+    }
+    return found
+}
+
 @Suite(.serialized) @MainActor struct InterfaceStateTests {
     private let scratch: Scratch
     init() throws { scratch = try Scratch() }
@@ -433,5 +478,57 @@ private struct PairingHost: View {
         // A place that was given back is not drawn as one still waited for, nor as one still held.
         #expect(AdmissionView.symbol(.released) == "lock.open" && AdmissionView.symbol(.waiting) == "hourglass" && AdmissionView.symbol(.admitted) == "lock.fill")
         for symbol in symbols { #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)") }
+    }
+
+    @Test func everyStateStandsOnTheStudiosSurfaceInBothAppearances() async throws {
+        for state in InterfaceReview.states {
+            for dark in [false, true] {
+                let drawn = try await draw(state, dark: dark, in: scratch)
+                let surface = try #require(Palette.surface.value(dark: dark))
+                let right = drawn.image.pixelsWide - 1, bottom = drawn.image.pixelsHigh - 1
+                for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
+                    let seen = try pixel(drawn.image, x, y)
+                    #expect(steps(seen, surface) <= pixelTolerance,
+                            "\(state.stem) \(dark ? "dark" : "light") corner \(x),\(y) is \(seen.hex), not \(surface.hex) (\(steps(seen, surface)) steps)")
+                }
+            }
+        }
+    }
+
+    @Test func theMenuWritesInTheStudiosTextCaptionAndHairlineColours() async throws {
+        // The fixture menu and an admitted artifact each have a heading, captions and a divider.
+        for stem in ["active", "artifact-admitted"] {
+            for dark in [false, true] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let name = stem + (dark ? " dark" : " light")
+                let text = try pixels(drawn.image, of: .text, dark: dark), caption = try pixels(drawn.image, of: .secondaryText, dark: dark, coverage: 0.6)
+                #expect(text.count >= 200, "\(name): \(text.count) pixels in the text colour")
+                #expect(caption.count >= 20, "\(name): \(caption.count) pixels in the caption colour")
+                // A divider is a whole row in the hairline colour across the panel, inside its 20-point margins.
+                let hairline = try pixels(drawn.image, of: .hairline, dark: dark)
+                let rows = Dictionary(grouping: hairline, by: \.y).filter { _, row in Set(row.map(\.x)).isSuperset(of: 60..<820) }
+                #expect(!rows.isEmpty, "\(name): no row drawn in the hairline colour")
+            }
+        }
+    }
+
+    @Test func noViewNamesASystemColour() throws {
+        // A source scan: the views draw their surface, text, captions and dividers only through the palette.
+        let views = repository.appendingPathComponent("Apps/Worker")
+        let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
+        #expect(files.contains("Palette.swift") && files.contains("WorkerMenu.swift") && files.count > 10, "\(files)")
+        let forbidden = [#"windowBackgroundColor"#, #"\.secondary\b"#, #"\.primary\b"#, #"\.tertiary\b"#, #"\.quaternary\b"#, #"\bColor\("#,
+                         #"\bColor\."#, #"NSColor"#, #"\.foregroundColor\("#, #"\bDivider\(\)"#,
+                         #"\.(red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray|black|white|accentColor)\b"#]
+        for file in files where file != "Palette.swift" {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            for pattern in forbidden {
+                #expect(source.range(of: pattern, options: .regularExpression) == nil, "\(file) names \(pattern)")
+            }
+        }
+        // The palette itself reads only the catalogue; the one colour it names is clear, which draws nothing.
+        let palette = try String(contentsOf: views.appendingPathComponent("Palette.swift"), encoding: .utf8)
+        #expect(palette.range(of: #"(windowBackground|label|separator|controlBackground|text|control)Color\b"#, options: .regularExpression) == nil)
+        #expect(palette.range(of: #"\.(red|orange|yellow|green|blue|gray|black|white|accentColor|secondary|primary)\b"#, options: .regularExpression) == nil)
     }
 }

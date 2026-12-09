@@ -20,7 +20,7 @@ struct ArtifactView: View {
     }
     private func row(_ key: String, _ value: String, monospaced: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(text(key)).font(.caption).foregroundStyle(.secondary)
+            Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
             Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }.spoken(text(key) + ": " + value)
@@ -35,7 +35,7 @@ struct ArtifactView: View {
             }
             if let label = status.refusalLabel {
                 Label(text(label), systemImage: "exclamationmark.triangle").font(.callout)
-                if let code = status.refusal { Text(code).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                if let code = status.refusal { Text(code).font(.caption.monospaced()).foregroundStyle(Palette.secondaryText.color) }
                 if let path = status.refusalPath { row("Refused path", path, monospaced: true) }
             }
             if let candidate = status.candidateTree { row("Candidate", candidate, monospaced: true) }
@@ -43,7 +43,7 @@ struct ArtifactView: View {
             if let partition = status.partitionID { row("Partition", partition) }
             if let digest = status.manifestDigest { row("Manifest hash", digest, monospaced: true) }
             if let digest = status.provenanceDigest { row("Provenance hash", digest, monospaced: true) }
-            Divider()
+            Hairline()
             Label(text("Cached artifacts") + ": " + String(cache.objects.count), systemImage: "shippingbox")
             Label(text("Pinned artifacts") + ": " + String(cache.pinned.count), systemImage: "pin")
             Label(text("Cache bytes") + ": " + String(cache.bytes), systemImage: "internaldrive")
@@ -59,7 +59,7 @@ struct ArtifactView: View {
             Label(WorkerStrings.text("Executable files", language) + ": " + String(replay.executableFiles), systemImage: "terminal")
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)

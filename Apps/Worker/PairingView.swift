@@ -71,7 +71,7 @@ struct PairingView: View {
             PairingView(snapshot: snapshot, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try render(view)

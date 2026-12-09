@@ -31,7 +31,7 @@ struct AttemptDetailView: View {
     }
     private func row(_ key: String, _ value: String, monospaced: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(text(key)).font(.caption).foregroundStyle(.secondary)
+            Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
             Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }.spoken(text(key) + ": " + value)
@@ -108,7 +108,7 @@ struct AttemptDetailView: View {
             }
             if let label = report.refusalLabel {
                 Label(text(label), systemImage: "exclamationmark.triangle").font(.callout)
-                if let code = report.refusal { Text(code).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                if let code = report.refusal { Text(code).font(.caption.monospaced()).foregroundStyle(Palette.secondaryText.color) }
             }
             if report.stage == .finished {
                 Label(text("Tests executed") + ": " + String(report.tests.count), systemImage: "list.number")
@@ -132,7 +132,7 @@ struct AttemptDetailView: View {
                 Label(text(cleanup ? "Cleanup confirmed" : "Cleanup not confirmed"), systemImage: cleanup ? "checkmark.shield" : "exclamationmark.shield")
             }
             if let attempt = report.attempt {
-                Divider()
+                Hairline()
                 row("Partition", attempt.partitionID)
                 row("Attempt generation", String(attempt.generation), monospaced: true)
             }
@@ -142,7 +142,7 @@ struct AttemptDetailView: View {
                 if let digest = report.manifestDigest { row("Manifest hash", digest, monospaced: true) }
             }
             if let receipt {
-                Divider()
+                Hairline()
                 Text(text("Evidence receipt")).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(Array(Self.evidence(receipt, upload, language: language).enumerated()), id: \.offset) { _, line in
                     Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
@@ -161,7 +161,7 @@ struct AttemptDetailView: View {
             Label(WorkerStrings.text("Pinned artifacts", language) + ": " + String(replay.cachePinned), systemImage: "pin")
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)
@@ -175,7 +175,7 @@ struct AttemptDetailView: View {
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.upload)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)
@@ -239,12 +239,12 @@ struct RecoveryView: View {
             Text(WorkerStrings.text("Fixture — recorded recovery, no process stopped and no Studio contacted", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.uploads.last)
-            Divider()
+            Hairline()
             RecoveryView(report: replay.recovery, language: language)
             if let refusal = replay.nextOrder { Label(WorkerStrings.text("Order refused", language) + ": " + refusal, systemImage: "xmark.octagon").font(.callout) }
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)

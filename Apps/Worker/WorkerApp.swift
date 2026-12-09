@@ -247,10 +247,14 @@ struct WorkerOptions: Equatable {
     }
     var body: some Scene {
         MenuBarExtra("Signalbox Worker", image: "SignalboxMenuBar") {
-            if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
-            else { WorkerServiceMenu(connection: service, language: options.language) }
-            Divider()
-            Button(WorkerStrings.text("Quit", options.language)) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+            // The stack is the one the window would make of these three on its own, so nothing moves; it is
+            // written out so the divider and the Quit row stand on the surface as the menu above them does.
+            VStack {
+                if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
+                else { WorkerServiceMenu(connection: service, language: options.language) }
+                Hairline()
+                Button(WorkerStrings.text("Quit", options.language)) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+            }.foregroundStyle(Palette.text.color).background(Palette.surface.color)
         }.menuBarExtraStyle(.window)
     }
 }

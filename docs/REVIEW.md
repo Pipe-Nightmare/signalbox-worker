@@ -35,7 +35,9 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The set made when S-12 landed is in `/Users/greg/.claude/runs/signalbox-worker/S-12/first-look/`.
+The current set was made when S-16 gave the menu the Studio app's palette, and is in
+`~/BuildDrive/evidence/signalbox-worker/S-16-review-set/`. It supersedes the set made when S-12 landed,
+`~/.claude/runs/signalbox-worker/S-12/first-look/`, which predates the palette. Greg has looked at neither.
 
 ## The states
 
@@ -123,6 +125,30 @@ These are observations, not decisions. None was changed.
   holds only that no words are lost, the panel gets no shorter and nothing runs past its 440-point width; it
   does not show how the panel looks at that size, or whether the text grew.
 
+## The Studio's palette (S-16)
+
+Greg asked for the Studio app's colours in the Worker's menu, so the two look like one product (D-06). Every
+panel now stands on the Studio's surface, near-black `#111315` in dark and `#F6F6F3` in light, and writes in
+its text, caption and hairline colours, copied from `signalbox-control` S-26 into this repository's own colour
+sets (`Apps/Worker/Palette.swift`). Where the menu drew the window background, primary and secondary label
+colours and system dividers, it now draws those four roles; nothing else changed. No word, symbol, heading,
+layout or string moved, and no state is coloured: the Studio's status colours are in the catalogue and unused
+until S-17 (D-07). Buttons, the switch and the fields keep the system's own chrome and accent.
+
+How readable each is on the surface, as a contrast ratio (WCAG 2; 4.5 to 1 is the usual floor for text):
+
+| Role | Dark | Light |
+|---|---|---|
+| Text | 16.8 to 1 | 17.2 to 1 |
+| Captions (secondary text) | 7.1 to 1 | 5.9 to 1 |
+| Hairline (a divider, not text) | 1.4 to 1 | 1.3 to 1 |
+
+Text is held to 4.5 to 1 by a test. The caption ratios are written here, not forced; a test fails if they
+change and this table does not.
+
+Not in any picture: the real menu's own window, and the divider and Quit row under the menu, which now stand
+on the same surface. Only Greg's look at the real menu shows them.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -135,8 +161,16 @@ idle; a typed Studio address survives the menu's refresh; counts follow each lan
 Japanese has none.
 
 Not tested, and why: Reduce Motion (nothing in the views animates, and SwiftUI offers no way to set it on a
-hosted view); keyboard focus order (it needs a key window on screen); contrast ratios (the increased-contrast
-check only requires the same words in the same order).
+hosted view); keyboard focus order (it needs a key window on screen). Contrast is held for the palette's
+colours, not for each picture: `PaletteTests` holds text on the surface to 4.5 to 1 in both appearances, and the
+increased-contrast check only requires the same words in the same order.
+
+Since S-16, `InterfaceStateTests` also reads every state's four corner pixels in both appearances and requires
+the Studio's surface there, finds the text, caption and hairline colours drawn in two panels, and scans the
+views' source for any system colour. A pixel counts as a palette colour within one step in 255 per channel:
+the export draws into a device-RGB bitmap, and that is how close the colour reads back from it. Captions are
+found by their tint rather than their exact value, because their strokes never cover a whole pixel: the
+brightest caption pixel in the dark fixture menu is `#969CA4`, drawn for `#9BA1A8`.
 
 ## Limits
 

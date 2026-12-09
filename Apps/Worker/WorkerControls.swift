@@ -81,7 +81,7 @@ struct WorkerControlsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Button { perform(control) } label: { Label(text(control.label), systemImage: Self.symbol(control)) }
                         .accessibilityLabel(text(control.label)).accessibilityHint(text(control.hint)).help(text(control.hint))
-                    Text(text(control.hint)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(text(control.hint)).font(.caption).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
                         .accessibilityHidden(true)
                 }
             }
@@ -101,14 +101,14 @@ struct WorkerControlsView: View {
             Text(WorkerStrings.text("Fixture — recorded pause and drain, no service or process stopped", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             WorkerControlsView(status: replay.status, language: language)
-            Divider()
+            Hairline()
             AttemptDetailView(report: replay.report, language: language, receipt: replay.receipt, upload: replay.uploads.last)
             ForEach(Array(replay.reservations.enumerated()), id: \.offset) { _, state in
                 Label(WorkerStrings.text(state.label, language), systemImage: AdmissionView.symbol(state)).font(.callout)
             }
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)

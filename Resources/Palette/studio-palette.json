@@ -1,0 +1,80 @@
+{
+  "source": {
+    "repository": "signalbox-control",
+    "slice": "S-26",
+    "commit": "0b6130076e9199a1a07bf8b28080a673e00c2293",
+    "read": [
+      "Apps/Control/Palette.swift",
+      "Resources/Assets.xcassets/Palette*.colorset/Contents.json"
+    ]
+  },
+  "colorSpace": "sRGB",
+  "roles": [
+    {
+      "role": "surface",
+      "set": "PaletteSurface",
+      "dark": "#111315",
+      "light": "#F6F6F3"
+    },
+    {
+      "role": "hairline",
+      "set": "PaletteHairline",
+      "dark": "#2B2F34",
+      "light": "#D8D9D5"
+    },
+    {
+      "role": "text",
+      "set": "PaletteText",
+      "dark": "#F2F3F5",
+      "light": "#111315"
+    },
+    {
+      "role": "secondaryText",
+      "set": "PaletteSecondaryText",
+      "dark": "#9BA1A8",
+      "light": "#5A6068"
+    },
+    {
+      "role": "held",
+      "set": "PaletteHeld",
+      "dark": "#FFD400",
+      "light": "#EBBB00"
+    },
+    {
+      "role": "heldText",
+      "set": "PaletteHeldText",
+      "dark": "#111315",
+      "light": "#111315"
+    },
+    {
+      "role": "freeOutline",
+      "set": "PaletteFreeOutline",
+      "dark": "#6B727A",
+      "light": "#7C838B"
+    },
+    {
+      "role": "unconfirmed",
+      "set": "PaletteUnconfirmed",
+      "dark": "#B18CFF",
+      "light": "#6B4FD8"
+    },
+    {
+      "role": "waste",
+      "set": "PaletteWaste",
+      "dark": "#FF6B3D",
+      "light": "#C2410C"
+    },
+    {
+      "role": "attention",
+      "set": "PaletteAttention",
+      "dark": "#FF5C7A",
+      "light": "#C81E4A"
+    },
+    {
+      "role": "stale",
+      "set": "PaletteStale",
+      "dark": "#7F9BB5",
+      "light": "#4E6680"
+    }
+  ]
+}

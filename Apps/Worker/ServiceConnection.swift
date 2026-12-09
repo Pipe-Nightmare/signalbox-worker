@@ -216,7 +216,7 @@ struct WorkerServiceMenu: View {
             }
             Text(text("Quitting closes only this menu")).font(.caption)
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .task {
                 while !Task.isCancelled {
                     await connection.refresh()

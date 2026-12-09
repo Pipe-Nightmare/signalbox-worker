@@ -98,6 +98,9 @@
 		A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */; };
 		A8C0D1E2F3A4B5C6D7E80B02 /* InterfaceReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80B01 /* InterfaceReview.swift */; };
 		A8C0D1E2F3A4B5C6D7E80B04 /* InterfaceStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80B03 /* InterfaceStateTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E81002 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81001 /* Palette.swift */; };
+		A8C0D1E2F3A4B5C6D7E81004 /* PaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81003 /* PaletteTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E81006 /* studio-palette.json in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81005 /* studio-palette.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -213,6 +216,9 @@
 		A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/DrainTests.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80B01 /* InterfaceReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/InterfaceReview.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80B03 /* InterfaceStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerAppTests/InterfaceStateTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E81001 /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/Palette.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E81003 /* PaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerAppTests/PaletteTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E81005 /* studio-palette.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; name = "studio-palette.json"; path = "Resources/Palette/studio-palette.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -281,6 +287,9 @@
 				A8C0D1E2F3A4B5C6D7E80A08 /* DrainTests.swift */,
 				A8C0D1E2F3A4B5C6D7E80B01 /* InterfaceReview.swift */,
 				A8C0D1E2F3A4B5C6D7E80B03 /* InterfaceStateTests.swift */,
+				A8C0D1E2F3A4B5C6D7E81001 /* Palette.swift */,
+				A8C0D1E2F3A4B5C6D7E81003 /* PaletteTests.swift */,
+				A8C0D1E2F3A4B5C6D7E81005 /* studio-palette.json */,
 				3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */,
 				E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */,
 				EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */,
@@ -473,6 +482,7 @@
 				A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v1-passed.jsonl in Resources */,
 				A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v1-failed.jsonl in Resources */,
 				A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v1-refused.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E81006 /* studio-palette.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -497,6 +507,7 @@
 				A8C0D1E2F3A4B5C6D7E80A05 /* DrainFixture.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A07 /* WorkerControls.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80B02 /* InterfaceReview.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E81002 /* Palette.swift in Sources */,
 				FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */,
 				3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */,
 				29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */,
@@ -533,6 +544,7 @@
 				A8C0D1E2F3A4B5C6D7E80D05 /* LifetimeLockTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80A09 /* DrainTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80B04 /* InterfaceStateTests.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E81004 /* PaletteTests.swift in Sources */,
 				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
 				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,

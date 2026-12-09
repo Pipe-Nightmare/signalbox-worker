@@ -29,7 +29,7 @@ struct AdmissionView: View {
             }
             Label(text("Simulators reserved") + ": " + String(snapshot.reserved), systemImage: "lock")
             Label(text("Requests waiting") + ": " + String(snapshot.waiting), systemImage: "clock")
-            if snapshot.records.isEmpty { Text(text("No reservations")).foregroundStyle(.secondary) }
+            if snapshot.records.isEmpty { Text(text("No reservations")).foregroundStyle(Palette.secondaryText.color) }
             ForEach(Array(snapshot.records.enumerated()), id: \.offset) { _, record in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.label).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
@@ -43,7 +43,7 @@ struct AdmissionView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(record.diagnostics, id: \.self) { detail in
-                        Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(detail).font(.caption).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -57,7 +57,7 @@ struct AdmissionView: View {
             AdmissionView(snapshot: replay.snapshot, language: language)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)
