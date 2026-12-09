@@ -1,0 +1,19 @@
+ISSUES.md
+  s_9b5c61c9afceca::t_49f80910483b83 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2335fd8f04baf2782b556db56e22557b7111298",
+  "prompts": {},
+  "sessions": {
+    "s_9b5c61c9afceca": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_715b5344-0b4c-435a-9f44-165789a4c932",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "Greg Raine <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
