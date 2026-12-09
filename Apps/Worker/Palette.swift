@@ -72,6 +72,10 @@ extension Palette {
     static func placeSymbol(_ lease: LeasePresentation) -> Palette {
         switch place(lease) { case .held: .heldText; case .unconfirmed: .unconfirmed; default: .text }
     }
+    /// Inside the menu's large place (S-20) its word is written as its symbol is; the caption naming it and the
+    /// work in it are in `heldText` on the held fill, and otherwise on the surface in the caption and text colours.
+    static func placeCaption(_ lease: LeasePresentation) -> Palette { place(lease) == .held ? .heldText : .secondaryText }
+    static func placeWork(_ lease: LeasePresentation) -> Palette { place(lease) == .held ? .heldText : .text }
     /// Every blocker stops new and waiting work (`AdmissionCoordinator.handle`), so each takes attention. The
     /// switch names every case, so a blocker Core adds has to be given its colour here before this builds.
     static func blocker(_ blocker: ReadinessBlocker) -> Palette {
@@ -126,6 +130,43 @@ struct PlaceLabel: View {
         } else {
             shape.strokeBorder(Palette.place(lease).color, lineWidth: Self.edge)
         }
+    }
+}
+
+/// The ground of the menu's large simulator place (S-20), the Studio tile at full size: the held fill; the free
+/// outline with the surface inside; or, for a place nothing confirms, an unconfirmed edge hatched across inside, so
+/// unknown is never drawn hollow as free is.
+struct PlaceGround: View {
+    let lease: LeasePresentation
+    static let corner: CGFloat = 8, edge: CGFloat = 1.5
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
+        switch Palette.place(lease) {
+        case .held:
+            shape.fill(Palette.held.color)
+        case .freeOutline:
+            shape.strokeBorder(Palette.freeOutline.color, lineWidth: Self.edge)
+        default:
+            ZStack {
+                Hatch().stroke(Palette.unconfirmed.color, lineWidth: Hatch.line).clipShape(shape)
+                shape.strokeBorder(Palette.unconfirmed.color, lineWidth: Self.edge)
+            }
+        }
+    }
+}
+
+/// Parallel lines rising to the right at 45 degrees, `spacing` points apart, across the whole rectangle.
+struct Hatch: Shape {
+    static let spacing: CGFloat = 8, line: CGFloat = 1.5
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        var x = rect.minX - rect.height
+        while x < rect.maxX {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+            x += Self.spacing
+        }
+        return path
     }
 }
 

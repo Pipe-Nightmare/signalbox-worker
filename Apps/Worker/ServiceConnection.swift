@@ -206,6 +206,10 @@ struct WorkerServiceMenu: View {
             // This Mac's name and its one status lead (S-18); "Execution disabled" is the caption under them.
             MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language)
             let steps = SetupSteps.of(connection)
+            // A paired Mac's one simulator place, the largest thing in its menu, straight under the status (S-20).
+            if steps == nil && connection.session != nil {
+                SimulatorPlaceView(place: .of(connection.readiness), language: language)
+            }
             // What is wrong with the service, when something is; a connected service is the status's to say, and a
             // service still to install or allow is step 1's (S-19).
             if connection.issue != nil || (connection.session == nil && steps == nil) {
@@ -231,7 +235,8 @@ struct WorkerServiceMenu: View {
             } else if connection.session != nil {
                 pairingView(inSetupStep: false)
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
-            ReadinessView(contact: connection.readiness, language: language,
+            // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines.
+            ReadinessView(contact: connection.readiness, language: language, showsPlace: false,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
             if let session = connection.session {
                 Text(text("Service session")).font(.caption).accessibilityHidden(true)

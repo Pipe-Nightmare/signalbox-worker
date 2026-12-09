@@ -35,8 +35,10 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-19 showed an unpaired Mac's setup as three numbered steps, and is in
-`~/BuildDrive/evidence/signalbox-worker/S-19-review-set/`. It supersedes the set made when S-18 made the real
+The current set was made when S-20 made a paired Mac's one simulator place the largest thing in its menu, and is
+in `~/BuildDrive/evidence/signalbox-worker/S-20-review-set/`. It supersedes the set made when S-19 showed an
+unpaired Mac's setup as three numbered steps, `~/BuildDrive/evidence/signalbox-worker/S-19-review-set/`, whose
+paired real menu still says occupancy and the last-known work as lines among the readiness details; the set made when S-18 made the real
 menu open on this Mac's name and one status, `~/BuildDrive/evidence/signalbox-worker/S-18-review-set/`, whose
 unpaired real menu still says its setup problem in a line of its own; the set made when S-17 gave the
 simulator place and the states that stop work the Studio's status colours,
@@ -54,13 +56,13 @@ test fails if a fixture is added and left out.
 
 | Group | States | What they are drawn from |
 |---|---|---|
-| Idle | 4 | the real menu connected to a stand-in service; the fixture menu; readiness; admission |
-| Busy | 5 | the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
+| Idle | 4 | the real menu connected to a stand-in service, its simulator place free; the fixture menu; readiness; admission |
+| Busy | 6 | the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
 | Paused | 1 | the controls, part-way through a recorded pause |
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 1 | readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
-| Setup failure | 9 | the real menu with no service, with its configuration missing, connected with no link identity, and connected with an identity and no Studio; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Setup failure | 10 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
@@ -266,6 +268,34 @@ pictures, which draw the pairing panel on its own, have no steps and are unchang
 Not in any picture: that Open Login Items opens System Settings, which no test or export may do; the real menu
 on a Mac; and the installed menu, which this slice did not change or look at.
 
+## The one simulator place (S-20)
+
+Greg's brief of 2026-12-08 made utilisation the subject of the screen. A paired Mac's real menu now draws its one
+simulator place straight under the status, as wide as the menu and at least 56 points tall, the largest thing in
+it, with its symbol, the word Simulator and one word inside it. **Held**: filled in the held yellow, its words in
+`heldText`, with the job holding it under the word, verbatim and selectable. **Free**: only its edge, in the free
+outline, the surface inside. **Unknown**, for a lease nothing confirms or one in conflict: an unconfirmed edge
+hatched across inside, its words on a plate of the surface, so it is never drawn hollow as a free place is.
+There is one simulator, so the place is never a count of several, and never a build slot, since the Worker never
+compiles. It shows no running time: nothing reports when a hold began.
+
+The work it names is the last-known work the service reports for the simulator. Only a current observation of a
+held place names it as live; a place a current observation finds free names none; anywhere else, held or free
+through a contact gap or a place nothing confirms, it reads `Last known:` and the work, so the last-known work
+stays on screen through a contact gap as [the specification](../SPEC.md#readiness-and-live-state) asks. Because
+the place carries them, the real menu's readiness no longer draws the occupancy line or `Last-known work` lines;
+the readiness pictures, which draw that panel on its own, keep both. A Mac still in setup has no place, and its
+menu does not draw those two lines either.
+
+The status the menu opens on still draws its small mark beside Working, Eligible and Unconfirmed, as S-18 left
+it. Two states were added: `service-connected-busy`, a paired Mac whose simulator is held by a supplied job
+(Working), and `service-connected-lease-unknown`, a paired Mac whose lease cannot be read (Can't take work, the
+place hatched). With `service-connected` they show the three places. Motion on the place, filling on acquire and
+draining on release, is F-09's remaining work: a picture draws only the final frame.
+
+Not in any picture: whether the place reads at a glance, the real menu on a Mac, and the installed menu, which
+this slice did not change or look at.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -316,6 +346,18 @@ off until an address is typed), each title's standing as VoiceOver hears it, non
 and the button found in the pictures as the held fill with `heldText` words on it, the held colour nowhere else.
 The paired and unavailable menus show no steps, and the pending pairing panel keeps its code, the controller's
 key and both buttons. `MenuStatusTests` now holds a service still to install or allow as Setup.
+
+Since S-20 `SimulatorPlaceTests` derives the place from plain values: each lease gives its role, word and symbol,
+a conflict reads Unknown and is hatched, and a held place with no job named still reads Held; the job is named as
+live only from a current observation of a held place, as the last known through a contact gap or where nothing
+confirms the place, and not at all for a place found free; only the simulator's own record is read; the place's
+words are in all five languages. `InterfaceStateTests` reads the three paired states, dark and light: the word
+Simulator and the place's word straight after the caption; the place found by its own colour below the status, at
+least 56 points tall, as wide as the menu and taller than any line, button or field, with its words inside it; a
+band of its inside that is the surface when free, the fill when held (the job there, in `heldText`) and hatched in
+unconfirmed when unknown (its word in unconfirmed and the last-known work as the last known); and no occupancy or
+`Last-known work` line in the real menu, while the readiness pictures keep theirs and a Mac in setup draws no
+place. The source scan counts the place's view among those that draw the place.
 
 ## Limits
 

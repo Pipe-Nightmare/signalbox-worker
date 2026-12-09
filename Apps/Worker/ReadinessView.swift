@@ -5,6 +5,9 @@ import SignalboxCore
 struct ReadinessView: View {
     let contact: NativeReadinessContact?
     var language = "en"
+    /// Whether the panel draws the occupancy line and the last-known work. The real menu of a paired Mac draws them
+    /// as its one simulator place (S-20), and no longer as lines here; readiness pictures keep their own.
+    var showsPlace = true
     var setBattery: ((Bool) -> Void)?
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     /// The occupancy line's symbol: the admission panel's own for a held place, a free one and an unknown one.
@@ -48,15 +51,19 @@ struct ReadinessView: View {
                         }
                         Text(text("Available storage") + ": " + String(capabilities.availableStorageBytes / 1_000_000_000) + " GB").font(.caption)
                     }
-                    PlaceLabel(words: text(report.lease == .occupied ? "Simulator capacity occupied" : report.lease == .available ? "Simulator capacity observed available" : "Occupancy unknown"),
-                               symbol: Self.occupancySymbol(report.lease), lease: report.lease).font(.caption)
+                    if showsPlace {
+                        PlaceLabel(words: text(report.lease == .occupied ? "Simulator capacity occupied" : report.lease == .available ? "Simulator capacity observed available" : "Occupancy unknown"),
+                                   symbol: Self.occupancySymbol(report.lease), lease: report.lease).font(.caption)
+                    }
                     if let setBattery {
                         Toggle(text("Allow work on battery"), isOn: Binding(get: { report.batteryAllowed }, set: setBattery))
                     } else { Text(text(report.batteryAllowed ? "Battery work allowed" : "External power required")).font(.caption) }
                 }
-                ForEach(contact.source.values.resources.keys.sorted(), id: \.self) { key in
-                    if let title = contact.source.values.resources[key]?.jobKey {
-                        Text(text("Last-known work") + ": " + title).fixedSize(horizontal: false, vertical: true)
+                if showsPlace {
+                    ForEach(contact.source.values.resources.keys.sorted(), id: \.self) { key in
+                        if let title = contact.source.values.resources[key]?.jobKey {
+                            Text(text("Last-known work") + ": " + title).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             } else { Text(text("Observation unknown")) }

@@ -196,6 +196,15 @@ private struct Box {
     var isTheMark: Bool { abs(width - height) <= 3 && abs(width - Int(PlaceLabel.side * 2)) <= 3 }
 }
 
+/// The readiness panel's occupancy captions drawn in a picture, leaving out the line a held place's blocker draws in
+/// the same words as the held caption.
+private func occupancyLines(_ drawn: Drawn) -> [String] {
+    let captions = ["Simulator capacity occupied", "Simulator capacity observed available", "Occupancy unknown"]
+    var said = drawn.texts.filter { captions.contains($0) }
+    if let blocker = said.firstIndex(of: ReadinessBlocker.capacityOccupied.label) { said.remove(at: blocker) }
+    return said
+}
+
 @Suite(.serialized) @MainActor struct InterfaceStateTests {
     private let scratch: Scratch
     init() throws { scratch = try Scratch() }
@@ -278,7 +287,10 @@ private struct Box {
             ("unavailable", .unavailable, "Service configuration unavailable", .serviceProblem, "Unpaired"),
             ("connected", .enabled, "Service connected", .eligible, "Paired controller"),
             ("connected-no-identity", .enabled, "Service connected", .setup, "Worker identity required"),
-            ("connected-unpaired", .enabled, "Service connected", .setup, "Unpaired")]
+            ("connected-unpaired", .enabled, "Service connected", .setup, "Unpaired"),
+            // A paired Mac at work, and one whose lease cannot be read (S-20).
+            ("connected-busy", .enabled, "Service connected", .working, "Paired controller"),
+            ("connected-lease-unknown", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -769,19 +781,88 @@ private struct Box {
         }
     }
 
+    @Test func aPairedMacsOneSimulatorPlaceIsTheLargestThingInItsMenu() async throws {
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            let surface = try #require(Palette.surface.value(dark: dark))
+            // Each paired state draws its place straight under the status: the caption naming it, then its one word.
+            for (stem, lease) in [("service-connected", LeasePresentation.available), ("service-connected-busy", .occupied), ("service-connected-lease-unknown", .unknown)] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let word = SimulatorPlace(lease: lease, title: nil, current: true).key
+                let said = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
+                let caption = try #require(said.firstIndex(of: "Execution disabled"), "\(stem): \(said)")
+                #expect(Array(said.dropFirst(caption + 1).prefix(2)) == ["Simulator", word], "\(stem) \(look): \(said)")
+                // The place is found by its own colour below the status, whose small mark is drawn in the same roles.
+                let header = rows(try #require(lines(drawn, "Execution disabled").first), in: drawn).upperBound
+                let found = try pixels(drawn.image, of: Palette.place(lease), dark: dark).filter { $0.y >= header }
+                let place = try #require(Box(found), "\(stem) \(look): no place drawn in \(Palette.place(lease))")
+                #expect(place.height >= Int(SimulatorPlaceView.minimumHeight * 2) - 2 && place.width >= 700, "\(stem) \(look): \(place.width)x\(place.height)")
+                // It is the tallest thing in the menu: no line, button or field is as tall.
+                let shown = drawn.elements.filter { ["AXStaticText", "AXHeading", "AXButton", "AXTextField", "AXCheckBox", "AXImage"].contains($0.role) }
+                let tallest = try #require(shown.max { $0.frame.height < $1.frame.height })
+                #expect(Int(tallest.frame.height * 2) < place.height, "\(stem) \(look): \(tallest) is \(tallest.frame.height) pt, the place \(place.height) px")
+                // Its words are inside it.
+                for line in [try #require(lines(drawn, "Simulator").first), try #require(lines(drawn, word).last)] {
+                    let band = rows(line, in: drawn)
+                    #expect(band.lowerBound >= place.minY && band.upperBound <= place.maxY + 1, "\(stem) \(look): \(line.text) rows \(band), place \(place.minY)-\(place.maxY)")
+                }
+                // A band across the top of its inside, clear of its edge and its words: the surface in a free place,
+                // hatched in an unknown one, the fill in a held one.
+                var band: [Palette.Value] = []
+                for y in (place.minY + 4)..<(place.minY + 13) { for x in (place.minX + 24)..<(place.maxX - 24) { band.append(try pixel(drawn.image, x, y)) } }
+                let ground = Double(band.filter { steps($0, surface) <= pixelTolerance }.count) / Double(band.count)
+                switch lease {
+                case .available:
+                    #expect(ground >= 0.95 && found.count >= 2 * place.width, "\(stem) \(look): \(ground) of the inside is the surface, edge \(found.count)")
+                    #expect(try pixels(drawn.image, of: .held, dark: dark).isEmpty, "\(stem) \(look): a free place is never filled")
+                case .occupied:
+                    #expect(Double(found.count) >= 0.6 * Double(place.width * place.height) && ground == 0, "\(stem) \(look): held \(found.count) in \(place.width)x\(place.height)")
+                    // The job holding it, verbatim, in heldText on the fill.
+                    let work = try #require(lines(drawn, ServiceMenuFixture.busyWork).first, "\(stem): \(drawn.texts)")
+                    let workRows = rows(work, in: drawn)
+                    #expect(workRows.lowerBound >= place.minY && workRows.upperBound <= place.maxY + 1, "\(stem) \(look)")
+                    let written = try pixels(drawn.image, of: .heldText, on: .held, dark: dark, coverage: 0.6)
+                        .filter { workRows.contains($0.y) && $0.x > place.minX + 5 && $0.x < place.maxX - 5 }
+                    #expect(written.count >= 50, "\(stem) \(look): \(written.count) heldText pixels in the work line")
+                    #expect(!drawn.mentions("Last known"), "\(stem) \(look): a current hold is not the last known")
+                default:
+                    let hatch = try pixels(drawn.image, of: .unconfirmed, dark: dark, coverage: 0.6)
+                        .filter { $0.y >= place.minY + 4 && $0.y < place.minY + 13 && $0.x >= place.minX + 24 && $0.x < place.maxX - 24 }
+                    #expect(ground <= 0.85 && Double(hatch.count) >= 0.1 * Double(band.count), "\(stem) \(look): \(ground) surface, \(hatch.count) of \(band.count) hatched")
+                    #expect(try pixels(drawn.image, of: .held, dark: dark).isEmpty && pixels(drawn.image, of: .freeOutline, dark: dark).count < 10, "\(stem) \(look): unknown is never held or free")
+                    // Its word is in the unconfirmed colour, and the work it last knew is said as the last known.
+                    #expect(try inked(drawn, try #require(lines(drawn, word).last), .unconfirmed, dark: dark) >= 20, "\(stem) \(look)")
+                    #expect(drawn.has("Last known: Supplied work — retain during contact gaps"), "\(stem) \(look): \(drawn.texts)")
+                }
+                // The place carries occupancy and the work, so the menu's readiness no longer repeats them. A held place
+                // still raises its blocker, whose line reads as the old occupancy caption did; that line is S-21's.
+                #expect(!drawn.mentions("Last-known work") && occupancyLines(drawn).isEmpty, "\(stem) \(look): \(drawn.texts)")
+            }
+            // A Mac still in setup has no place; the readiness pictures keep their own occupancy and work lines.
+            for stem in ["service-not-installed", "service-connected-no-identity", "service-connected-unpaired", "service-unavailable"] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                #expect(!drawn.has("Simulator") && !drawn.mentions("Last-known work") && occupancyLines(drawn).isEmpty, "\(stem) \(look): \(drawn.texts)")
+            }
+            let ready = try await draw(state("readiness-capabilities"), dark: dark, in: scratch), stale = try await draw(state("readiness-stale"), dark: dark, in: scratch)
+            #expect(occupancyLines(ready) == ["Simulator capacity observed available"] && stale.mentions("Last-known work: ") && !ready.has("Simulator"), "\(look)")
+        }
+    }
+
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
         // A source scan: the status roles and their mappings are named only in the palette and the three views
         // that draw the place, contact and blockers, so every result and record stays neutral.
         let views = repository.appendingPathComponent("Apps/Worker")
         let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
         // S-19's setup steps draw their one prominent control in the held fill with heldText on it.
-        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift", "MenuStatus.swift", "SetupSteps.swift"]
+        // S-20's large simulator place draws the place's roles on its own ground.
+        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift", "MenuStatus.swift", "SetupSteps.swift",
+                           "SimulatorPlaceView.swift"]
         #expect(owners.isSubset(of: files), "\(files)")
         let status = #"\bPalette\s*\.\s*(held|heldText|freeOutline|unconfirmed|waste|attention|stale|place|placeWords|placeSymbol|blocker|contact|admission|status)\b"#
         let named = #"\.(held|heldText|freeOutline|unconfirmed|waste|attention|stale)\s*\.\s*color\b"#
         for file in files where !owners.contains(file) {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
-            for pattern in [status, named, #"\bPlaceLabel\b"#] {
+            for pattern in [status, named, #"\bPlaceLabel\b"#, #"\bPlaceGround\b"#, #"\bHatch\b"#] {
                 #expect(source.range(of: pattern, options: .regularExpression) == nil, "\(file) names \(pattern)")
             }
         }
@@ -789,7 +870,7 @@ private struct Box {
         // step's control in the held fill.
         for file in owners.subtracting(["Palette.swift"]) {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
-            let draws = file == "SetupSteps.swift" ? #"\bPalette\.held\.color\b"# : #"\bPlaceLabel\("#
+            let draws = file == "SetupSteps.swift" ? #"\bPalette\.held\.color\b"# : file == "SimulatorPlaceView.swift" ? #"\bPlaceGround\("# : #"\bPlaceLabel\("#
             #expect(source.range(of: draws, options: .regularExpression) != nil, "\(file)")
         }
     }

@@ -94,10 +94,11 @@ enum InterfaceReview {
     static let acceptance = "pending"
 
     static let states: [ReviewState] = [
-        .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle."),
+        .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
+        .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
         .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
         .init(family: .busy, kind: .admission, fixture: "competing", shows: "Two requests for the one simulator: the local job holds it and the controller's earlier reservation is released."),
@@ -117,6 +118,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "unavailable", shows: "The real menu when the app cannot find its own service configuration."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-no-identity", shows: "The real menu connected to a stand-in service on a Mac with no link identity yet: it opens on the name of this Mac and Setup, the first step ticked and the second current, its button making the identity."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, and the place hatched and reading Unknown, never drawn as free."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: new work blocked, Environment mismatch."),
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: new work blocked, with the reason."),
@@ -165,12 +167,16 @@ enum InterfaceReview {
     func unregister() async throws { throw XPCServiceTransport.Failure.unavailable }
 }
 /// A stand-in for the service's answers over the local connection: one idle session, the fixture's pairing it is
-/// given and the fixture's eligible readiness. It never stops anything and has no connection to close.
+/// given and the readiness it is given, the fixture's eligible one unless told otherwise. It never stops anything
+/// and has no connection to close.
 final class PreviewServiceTransport: ServiceTransport {
     static let session = ServiceSessionSnapshot(sessionID: UUID(uuidString: "00000000-0000-0000-0000-0000005E5510")!, processID: 0, activeWorkID: nil, stopping: false)
     let pairing: PairingSnapshot
-    init(pairing: PairingSnapshot) { self.pairing = pairing }
-    func readiness(action: String, payload: Data) async throws -> ReadinessPublication { ReadinessFixture.publication("capabilities") }
+    let publication: ReadinessPublication
+    init(pairing: PairingSnapshot, readiness: ReadinessPublication = ReadinessFixture.publication("capabilities")) {
+        self.pairing = pairing; self.publication = readiness
+    }
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication { publication }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
         guard action == "snapshot" else { throw XPCServiceTransport.Failure.unavailable }
         return pairing
@@ -183,7 +189,8 @@ final class PreviewServiceTransport: ServiceTransport {
 /// The menu a person really opens, in the states its service can be in. The menu and its connection are the
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
-    static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired"]
+    static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
+                        "connected-busy", "connected-lease-unknown"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -202,7 +209,7 @@ enum ServiceMenuFixture {
         case "not-installed": .missing
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
-        case "connected", "connected-no-identity", "connected-unpaired": .enabled
+        case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown": .enabled
         default: nil
         }
     }
@@ -210,7 +217,8 @@ enum ServiceMenuFixture {
     @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
         guard let registration = registration(name) else { throw WorkerOptions.Invalid.arguments }
         let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration),
-                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: pairing(name)).snapshot))
+                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: pairing(name)).snapshot,
+                                                                              readiness: readiness(name)))
         await connection.refresh()
         return connection
     }
@@ -221,6 +229,26 @@ enum ServiceMenuFixture {
         case "connected-no-identity": "error"
         case "connected-unpaired": "unpaired"
         default: "approved"
+        }
+    }
+    /// The job the busy menu's simulator is held by, as a service would report it (S-20). A supplied title, never translated.
+    static let busyWork = "Supplied job — unit partition 1 of 2"
+    /// The readiness the stand-in service answers with: eligible and free; for a paired Mac at work, the one simulator
+    /// held by `busyWork`; or, as the lease-unknown readiness fixture, a lease that cannot be read (S-20).
+    static func readiness(_ name: String) -> ReadinessPublication {
+        switch name {
+        case "connected-busy":
+            let held = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+                leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 1, source: "authoritative-fixture")))
+                .collect(policy: ReadinessFixture.policy, batteryAllowed: false)
+            let base = ReadinessFixture.publication("capabilities")
+            let values = SnapshotValues(resources: ["simulator": .init(identity: .init(machine: ReadinessFixture.source.machine, poolKind: "simulator",
+                localResourceID: "fixture-held-slot"), jobKey: busyWork)])
+            return .init(report: held, event: .init(source: base.event.source, generation: base.event.generation, sequence: base.event.sequence,
+                observedAtNanoseconds: base.event.observedAtNanoseconds, receivedAtNanoseconds: base.event.receivedAtNanoseconds, kind: .full, values: values),
+                controllerContactAgeNanoseconds: 0)
+        case "connected-lease-unknown": return ReadinessFixture.publication("lease-unknown")
+        default: return ReadinessFixture.publication("capabilities")
         }
     }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
