@@ -183,20 +183,53 @@ struct WorkerServiceMenu: View {
     @ObservedObject var connection: ServiceConnection
     var language: String
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    /// The menu's own pairing panel, with the actions it always had.
+    private func pairingView(inSetupStep: Bool) -> PairingView {
+        PairingView(snapshot: connection.pairing, language: language,
+            begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
+            approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
+            revoke: { Task { await connection.pair("revoke") } },
+            createIdentity: { Task { await connection.pair("createIdentity") } }, inSetupStep: inSetupStep)
+    }
+    /// What a setup step's button does: an action the menu already had, or the system's own Login Items, which asks
+    /// the service for nothing. Pairing is requested from the address form, so its button is the form's.
+    private func perform(_ action: SetupSteps.Action) {
+        switch action {
+        case .install: Task { await connection.install() }
+        case .openLoginItems: SMAppService.openSystemSettingsLoginItems()
+        case .createIdentity: Task { await connection.pair("createIdentity") }
+        case .pair: break
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // This Mac's name and its one status lead (S-18); "Execution disabled" is the caption under them.
             MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language)
-            // What is wrong with the service, when something is; a connected service is the status's to say.
-            if connection.issue != nil || connection.session == nil {
+            let steps = SetupSteps.of(connection)
+            // What is wrong with the service, when something is; a connected service is the status's to say, and a
+            // service still to install or allow is step 1's (S-19).
+            if connection.issue != nil || (connection.session == nil && steps == nil) {
                 Text(text(connection.label)).accessibilityLabel(text(connection.label))
             }
-            if connection.session != nil {
-                PairingView(snapshot: connection.pairing, language: language,
-                    begin: { address in Task { await connection.pair("begin", payload: (try? JSONEncoder().encode(address)) ?? Data()) } },
-                    approve: { token in Task { await connection.pair("approve", payload: (try? JSONEncoder().encode(token)) ?? Data()) } },
-                    revoke: { Task { await connection.pair("revoke") } },
-                    createIdentity: { Task { await connection.pair("createIdentity") } })
+            if let steps {
+                // An unpaired Mac's setup as three steps (S-19); only the current one offers its button.
+                SetupStepsView(steps: steps, language: language, perform: { perform(steps.action) }) {
+                    switch steps.action {
+                    case .openLoginItems:
+                        Button(text(steps.action.key)) { perform(.openLoginItems) }.setupAction(true)
+                    case .createIdentity:
+                        // A failure the service reports is still said; the status the title already says is not.
+                        if !SetupSteps.titleSays(connection.pairing.status) {
+                            Label(text(connection.pairing.status), systemImage: "link.badge.plus")
+                        }
+                    case .pair:
+                        pairingView(inSetupStep: true)
+                    case .install:
+                        EmptyView()
+                    }
+                }
+            } else if connection.session != nil {
+                pairingView(inSetupStep: false)
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
             ReadinessView(contact: connection.readiness, language: language,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
@@ -205,7 +238,8 @@ struct WorkerServiceMenu: View {
                 Text(session.sessionID.uuidString).font(.caption.monospaced()).textSelection(.enabled)
                     .spoken(text("Service session") + ": " + session.sessionID.uuidString)
             }
-            if connection.registration == .missing || connection.registration == .unavailable {
+            // A missing service is installed from step 1; a configuration the app cannot find has no step.
+            if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
             Button(text("Refresh service")) { Task { await connection.refresh() } }

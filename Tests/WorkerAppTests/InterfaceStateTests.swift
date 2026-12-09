@@ -272,11 +272,13 @@ private struct Box {
 
     @Test func theRealMenuIsShownInEachStateItsServiceCanBeIn() async throws {
         let expected: [(String, ServiceRegistration, String, MenuStatus, String)] = [
-            ("not-installed", .missing, "Service not installed", .serviceProblem, "Unpaired"),
-            ("approval-required", .approvalRequired, "Service approval required", .serviceProblem, "Unpaired"),
+            // A service still to install or allow is setup step 1 since S-19, not a service problem.
+            ("not-installed", .missing, "Service not installed", .setup, "Unpaired"),
+            ("approval-required", .approvalRequired, "Service approval required", .setup, "Unpaired"),
             ("unavailable", .unavailable, "Service configuration unavailable", .serviceProblem, "Unpaired"),
             ("connected", .enabled, "Service connected", .eligible, "Paired controller"),
-            ("connected-no-identity", .enabled, "Service connected", .setup, "Worker identity required")]
+            ("connected-no-identity", .enabled, "Service connected", .setup, "Worker identity required"),
+            ("connected-unpaired", .enabled, "Service connected", .setup, "Unpaired")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -379,9 +381,11 @@ private struct Box {
         #expect(lease.has("New work blocked") && lease.has(ReadinessBlocker.leaseUnavailable.label) && lease.has("Occupancy unknown"), "\(lease.texts)")
         let absent = try await shown("service-not-installed"), approval = try await shown("service-approval-required")
         let lost = try await shown("service-unavailable"), connected = try await shown("service-connected")
-        #expect(absent.has("Service not installed") && absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
-        #expect(absent.buttons == ["Install service", "Refresh service"] && lost.buttons == absent.buttons && lost.has("Service configuration unavailable"))
-        #expect(approval.has("Service approval required") && approval.buttons == ["Refresh service"], "\(approval.elements)")
+        // Since S-19 the registration line and Install service give way to step 1 where there is one.
+        #expect(!absent.has("Service not installed") && !absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
+        #expect(absent.buttons == ["Install the service", "Refresh service"], "\(absent.elements)")
+        #expect(lost.buttons == ["Install service", "Refresh service"] && lost.has("Service configuration unavailable") && lost.has("Unpaired"), "\(lost.elements)")
+        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Refresh service"], "\(approval.elements)")
         // Since S-18 a connected service is the status's to say, not a line of its own.
         #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
         #expect(connected.buttons == ["Unpair controller", "Refresh service", "Stop idle service"] && connected.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(connected.elements)")
@@ -679,7 +683,8 @@ private struct Box {
             #expect(Array(said.prefix(4)) == ["Fixture preview", line, "Setup", "Execution disabled"], "\(look): \(said)")
             #expect(!setup.has("Service connected") && !setup.mentions("A local TLS identity is required before pairing"), "\(look): \(setup.texts)")
             #expect(setup.texts.filter { $0.contains(name) }.count == 1 && setup.texts.filter { $0 == "Execution disabled" }.count == 1, "\(look): \(setup.texts)")
-            #expect(setup.has("Worker identity required") && setup.buttons.contains("Create this Mac's identity"), "\(look): \(setup.elements)")
+            // Since S-19 the identity step's title is its button, so the status it already says is not repeated.
+            #expect(!setup.has("Worker identity required") && setup.buttons.contains("Create this Mac's identity"), "\(look): \(setup.elements)")
             let word = try #require(lines(setup, "Setup").first)
             #expect(try inked(setup, word, .attention, dark: dark) >= 20, "\(look): Setup is not in attention")
             #expect(try inked(setup, try #require(lines(setup, "Execution disabled").first), .attention, dark: dark) == 0, "\(look)")
@@ -690,14 +695,77 @@ private struct Box {
             #expect(Array(shown.prefix(4)) == ["Fixture preview", line, "Eligible", "Execution disabled"], "\(look): \(shown)")
             #expect(try inked(connected, try #require(lines(connected, "Eligible").first), .attention, dark: dark) == 0, "\(look)")
 
-            // With no service the name is not known yet: the app's own name stands in, then the problem and what it is.
-            for (stem, problem) in [("service-not-installed", "Service not installed"), ("service-approval-required", "Service approval required"),
-                                    ("service-unavailable", "Service configuration unavailable")] {
+            // With no service the name is not known yet: the app's own name stands in. A service still to install or
+            // allow is Setup and its first step (S-19); a configuration the app cannot find is the problem, said.
+            for (stem, shown, next) in [("service-not-installed", "Setup", "Install the service"), ("service-approval-required", "Setup", "Install the service"),
+                                        ("service-unavailable", "Service problem", "Service configuration unavailable")] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let order = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
-                #expect(Array(order.prefix(5)) == ["Fixture preview", "Signalbox Worker", "Service problem", "Execution disabled", problem], "\(stem) \(look): \(order)")
-                #expect(try inked(drawn, try #require(lines(drawn, "Service problem").first), .attention, dark: dark) >= 20, "\(stem) \(look)")
+                #expect(Array(order.prefix(5)) == ["Fixture preview", "Signalbox Worker", shown, "Execution disabled", next], "\(stem) \(look): \(order)")
+                #expect(try inked(drawn, try #require(lines(drawn, shown).first), .attention, dark: dark) >= 20, "\(stem) \(look)")
             }
+        }
+    }
+
+    @Test func anUnpairedMacShowsSetupAsThreeSteps() async throws {
+        let titles = SetupStep.allCases.map(\.key)
+        let menu: Set = ["Refresh service", "Stop idle service"]
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            // Each state lists the three titles in order straight after the caption, the current step's one button
+            // (the title itself where the words are the same) and its standing given to VoiceOver with each title.
+            let cases: [(String, [String], String, [SetupSteps.Standing])] = [
+                ("service-not-installed", titles, "Install the service", [.current, .later, .later]),
+                ("service-approval-required", [titles[0], "Open Login Items", titles[1], titles[2]], "Open Login Items", [.current, .later, .later]),
+                ("service-connected-no-identity", titles, "Create this Mac's identity", [.done, .current, .later]),
+                ("service-connected-unpaired", titles, "Request pairing", [.done, .done, .current])]
+            for (stem, after, button, standings) in cases {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let said = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
+                let caption = try #require(said.firstIndex(of: "Execution disabled"), "\(stem): \(said)")
+                #expect(Array(said.dropFirst(caption + 1).prefix(after.count)) == after, "\(stem) \(look): \(said)")
+                #expect(drawn.buttons.subtracting(menu) == [button], "\(stem) \(look): \(drawn.buttons)")
+                for (title, standing) in zip(titles, standings) {
+                    let line = try #require(drawn.elements.first { $0.text == title }, "\(stem): \(title)")
+                    #expect(line.value == standing.key, "\(stem) \(look): \(title) is \(line.value), not \(standing.key)")
+                }
+                // Nothing the titles already say is repeated under them.
+                for repeated in ["Service not installed", "Service approval required", "Worker identity required", "Unpaired"] {
+                    #expect(!drawn.has(repeated), "\(stem) \(look) repeats \(repeated)")
+                }
+            }
+            // The current step's button is the one prominent control: the held fill, its words in heldText, and the
+            // held colour nowhere else in the menu.
+            for (stem, button) in [("service-not-installed", "Install the service"), ("service-approval-required", "Open Login Items"),
+                                   ("service-connected-no-identity", "Create this Mac's identity")] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let control = try #require(drawn.button(button), "\(stem): \(drawn.elements)")
+                let held = try pixels(drawn.image, of: .held, dark: dark)
+                let fill = try #require(Box(held), "\(stem) \(look): nothing drawn in the held colour")
+                #expect(Double(held.count) >= 0.6 * Double(fill.width * fill.height) && fill.width > 2 * fill.height, "\(stem) \(look): \(held.count) in \(fill.width)x\(fill.height)")
+                #expect(rows(control, in: drawn).overlaps(fill.minY..<(fill.maxY + 1)), "\(stem) \(look): fill rows \(fill.minY)-\(fill.maxY), button \(rows(control, in: drawn))")
+                let words = try pixels(drawn.image, of: .heldText, on: .held, dark: dark, coverage: 0.6)
+                    .filter { $0.x > fill.minX + 5 && $0.x < fill.maxX - 5 && $0.y > fill.minY + 3 && $0.y < fill.maxY - 3 }
+                #expect(words.count >= 30, "\(stem) \(look): \(words.count) heldText pixels on the fill")
+            }
+            // The third step shows this Mac's key (made afresh for each drawing), then keeps the address form and its
+            // button off until an address is typed.
+            let unpaired = try await draw(state("service-connected-unpaired"), dark: dark, in: scratch)
+            let after = unpaired.elements.filter { $0.role != "AXImage" }.map(\.text).drop { $0 != titles[2] }.dropFirst().first
+            #expect(after?.hasPrefix("This Mac's key fingerprint: ") == true, "\(look): \(unpaired.texts)")
+            #expect(unpaired.all("AXTextField").map(\.label) == ["Studio address", "Port"] && unpaired.button("Request pairing")?.enabled == false, "\(look): \(unpaired.elements)")
+            #expect(unpaired.has("Enter the Studio address to request pairing"), "\(look): \(unpaired.texts)")
+            // A paired Mac, and a configuration the app cannot find, show no steps.
+            for stem in ["service-connected", "service-unavailable"] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                #expect(titles.filter { drawn.has($0) }.isEmpty && drawn.buttons.isDisjoint(with: ["Open Login Items", "Install the service", "Create this Mac's identity"]), "\(stem) \(look): \(drawn.texts)")
+                #expect(try pixels(drawn.image, of: .held, dark: dark).count < 10, "\(stem) \(look)")
+            }
+            // The pairing panel on its own is not a step: the code, the controller's key and both buttons, unchanged.
+            let pending = try await draw(state("pairing-pending"), dark: dark, in: scratch)
+            #expect(pending.has("Compare both Macs") && pending.has("Verification code: 42274C48") && pending.has("Controller: " + String(repeating: "a", count: 64)), "\(look): \(pending.texts)")
+            #expect(pending.buttons == ["Codes match — approve controller", "Cancel pairing"] && titles.filter { pending.has($0) }.isEmpty, "\(look): \(pending.elements)")
+            #expect(try pixels(pending.image, of: .held, dark: dark).count < 10, "pairing-pending \(look)")
         }
     }
 
@@ -706,7 +774,8 @@ private struct Box {
         // that draw the place, contact and blockers, so every result and record stays neutral.
         let views = repository.appendingPathComponent("Apps/Worker")
         let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
-        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift", "MenuStatus.swift"]
+        // S-19's setup steps draw their one prominent control in the held fill with heldText on it.
+        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift", "MenuStatus.swift", "SetupSteps.swift"]
         #expect(owners.isSubset(of: files), "\(files)")
         let status = #"\bPalette\s*\.\s*(held|heldText|freeOutline|unconfirmed|waste|attention|stale|place|placeWords|placeSymbol|blocker|contact|admission|status)\b"#
         let named = #"\.(held|heldText|freeOutline|unconfirmed|waste|attention|stale)\s*\.\s*color\b"#
@@ -716,10 +785,12 @@ private struct Box {
                 #expect(source.range(of: pattern, options: .regularExpression) == nil, "\(file) names \(pattern)")
             }
         }
-        // And each owner does draw with them, so the scan is not passing over an empty set.
+        // And each owner does draw with them, so the scan is not passing over an empty set: a place, or the setup
+        // step's control in the held fill.
         for file in owners.subtracting(["Palette.swift"]) {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
-            #expect(source.range(of: #"\bPlaceLabel\("#, options: .regularExpression) != nil, "\(file)")
+            let draws = file == "SetupSteps.swift" ? #"\bPalette\.held\.color\b"# : #"\bPlaceLabel\("#
+            #expect(source.range(of: draws, options: .regularExpression) != nil, "\(file)")
         }
     }
 }

@@ -35,8 +35,10 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-18 made the real menu open on this Mac's name and one status, and is in
-`~/BuildDrive/evidence/signalbox-worker/S-18-review-set/`. It supersedes the set made when S-17 gave the
+The current set was made when S-19 showed an unpaired Mac's setup as three numbered steps, and is in
+`~/BuildDrive/evidence/signalbox-worker/S-19-review-set/`. It supersedes the set made when S-18 made the real
+menu open on this Mac's name and one status, `~/BuildDrive/evidence/signalbox-worker/S-18-review-set/`, whose
+unpaired real menu still says its setup problem in a line of its own; the set made when S-17 gave the
 simulator place and the states that stop work the Studio's status colours,
 `~/BuildDrive/evidence/signalbox-worker/S-17-review-set/`, whose real menu still opens on the app's name and
 the line Service connected; the set made when S-16 gave the menu the Studio app's palette,
@@ -58,7 +60,7 @@ test fails if a fixture is added and left out.
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 1 | readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
-| Setup failure | 8 | the real menu with no service, with its configuration missing, and connected with no link identity; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Setup failure | 9 | the real menu with no service, with its configuration missing, connected with no link identity, and connected with an identity and no Studio; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
@@ -211,7 +213,8 @@ selected, and VoiceOver reads it with its label, as "This Mac's name" and the ei
 TLS identity under the identity status, whose button stays. The name is no longer drawn inside the pairing panel;
 the pairing pictures draw it above the panel, as the real menu is headed with it.
 When the service is not installed, awaits approval, cannot be found or reports a problem, the line saying which
-is drawn under the caption.
+is drawn under the caption. Since S-19 a service still to install or allow is Setup and its first step instead,
+and the line is drawn only when the service cannot be found or reports a problem.
 
 There are seven statuses and the first that matches wins: **Service problem** (the service is not registered and
 enabled, or the connection reports an issue), **Setup** (no identity, or no controller), **Out of contact** (this
@@ -228,6 +231,40 @@ stand-in service on a Mac with no link identity. It opens on the name and Setup.
 
 Not in any picture: the real menu itself on a Mac, and the installed menu, which this slice did not change or
 look at. Only Greg's look at the real menu shows whether it now leads with what the Mac is doing.
+
+## Setup as three steps (S-19)
+
+A Mac that is not yet paired now shows its setup as three numbered steps under the caption: **Install the
+service**, **Create this Mac's identity** and **Pair with the Studio**. Finished steps are ticked and keep their
+words; the current step is the only one with a button, drawn as the menu's one prominent control in the held
+yellow with its words in `heldText` (the text colour cannot be read on the yellow); later steps are dimmed words
+beside their numbers. VoiceOver is given each title with Done, Current step or Later step, so the tick and the
+dimming never carry it alone. Where the current step's button would say its own title, the title is the button,
+so the words are not said twice.
+
+The steps follow states that already exist. Step 1 is current while the service is not installed (its button
+installs it, as Install service did) or while macOS still needs the person to allow it (its button, Open Login
+Items, opens that page of System Settings and asks the service for nothing). Step 2 is current exactly when the
+pairing panel would offer to create the identity. Step 3 is current with an identity and no Studio: the address
+form and its Request pairing button, then the code comparison with its two buttons and the two-minute line,
+unchanged. A service configuration the app cannot find is a service problem, not a step, and a paired Mac shows
+no steps. A service that has not answered yet shows none either, because the menu does not yet know its pairing.
+
+What gave way: the registration line (Service not installed, Service approval required), the Install service
+button where step 1 offers it, the Unpaired line before the service answers, and the pairing statuses a title
+already says (Worker identity required, Unpaired). A failure the service reports, or Compare both Macs, is still
+shown under its step. The status the menu opens on follows: a service still to install or allow is now **Setup**,
+not Service problem; Service problem keeps a configuration the app cannot find and any issue the connection
+reports, including a failed install. Enrolment with the lease backend is not a step, because no documented step
+creates it (F-02's remaining work).
+
+The new state `service-connected-unpaired` is a Mac connected to a stand-in service with its identity made and
+no Studio: the first two steps ticked and the third current. With `service-not-installed`,
+`service-approval-required` and `service-connected-no-identity` it shows the steps advancing. The pairing
+pictures, which draw the pairing panel on its own, have no steps and are unchanged.
+
+Not in any picture: that Open Login Items opens System Settings, which no test or export may do; the real menu
+on a Mac; and the installed menu, which this slice did not change or look at.
 
 ## What the tests hold
 
@@ -267,6 +304,18 @@ disabled`, and says neither `Service connected` nor the identity sentence; the c
 and Eligible; the three states with no service open on the app's name, Service problem and the caption, then the
 problem. In every language the real menu's status is in that language's word. The source scan counts the status
 header among the views that draw the place.
+
+Since S-19 `SetupStepsTests` derives the steps from plain values: no service and a service awaiting approval give
+step 1 current, the second with the Login Items button; an enabled service with no identity gives step 2; an
+identity with no controller, or a code to compare, gives step 3; a controller, a configuration the app cannot
+find, or a service that has not answered gives none; and wherever there are steps exactly one is current, earlier
+ones done and later ones later. Each title, standing and the Login Items label has words in all five languages.
+`InterfaceStateTests` reads the four setup states, dark and light: the three titles in order straight after the
+caption, one step button (Install the service; Open Login Items; Create this Mac's identity; Request pairing,
+off until an address is typed), each title's standing as VoiceOver hears it, none of the lines the steps replaced,
+and the button found in the pictures as the held fill with `heldText` words on it, the held colour nowhere else.
+The paired and unavailable menus show no steps, and the pending pairing panel keeps its code, the controller's
+key and both buttons. `MenuStatusTests` now holds a service still to install or allow as Setup.
 
 ## Limits
 

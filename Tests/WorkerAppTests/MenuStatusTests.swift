@@ -51,12 +51,14 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
 
     @Test func eachStatusFromItsSmallestInput() {
         let eligible = contact(lease: .available)
-        // Service problem: the system's registration is not enabled, or the connection reports an issue.
-        for registration in [ServiceRegistration.missing, .approvalRequired, .unavailable] {
-            #expect(status(registration: registration, readiness: eligible) == .serviceProblem, "\(registration)")
-        }
+        // Service problem: the app cannot find its service's configuration, or the connection reports an issue.
+        #expect(status(registration: .unavailable, readiness: eligible) == .serviceProblem)
         #expect(status(issue: "Service connection unavailable", readiness: eligible) == .serviceProblem)
-        // Setup: no identity, or an identity and no controller.
+        // Setup: a service still to install or allow (step 1 since S-19), no identity, or an identity and no controller.
+        for registration in [ServiceRegistration.missing, .approvalRequired] {
+            #expect(status(registration: registration, session: .some(nil), readiness: nil) == .setup, "\(registration)")
+            #expect(status(registration: registration, readiness: eligible) == .setup, "\(registration)")
+        }
         #expect(status(pairing: noIdentity, readiness: eligible) == .setup)
         #expect(status(pairing: noController, readiness: eligible) == .setup)
         // Out of contact: this Mac's observation is stale or lost, or the Studio's last word is 30 seconds old.
@@ -81,7 +83,10 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
         #expect(status(pairing: noController, readiness: staleAndBlocked) == .setup)
         #expect(status(readiness: staleAndBlocked) == .outOfContact)
         // A service problem comes before everything, even with the issue set on an otherwise paired, eligible Mac.
-        #expect(status(registration: .missing, pairing: noIdentity, readiness: staleAndBlocked) == .serviceProblem)
+        #expect(status(registration: .unavailable, pairing: noIdentity, readiness: staleAndBlocked) == .serviceProblem)
+        // An install that failed is a problem although step 1 is still to do.
+        #expect(status(registration: .missing, issue: "Service registration failed", session: .some(nil), readiness: nil) == .serviceProblem)
+        #expect(status(registration: .missing, session: .some(nil), readiness: nil) == .setup)
         #expect(status(issue: "Service stop failed", readiness: contact(lease: .occupied, blockers: [.capacityOccupied])) == .serviceProblem)
         // A held place that has gone stale is out of contact, not Working.
         #expect(status(readiness: contact(lease: .occupied, blockers: [.capacityOccupied], age: 35_000_000_000)) == .outOfContact)

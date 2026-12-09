@@ -15,7 +15,9 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
 
     static func derive(registration: ServiceRegistration, issue: String?, session: ServiceSessionSnapshot?,
                        pairing: PairingSnapshot, readiness: NativeReadinessContact?) -> MenuStatus {
-        if registration != .enabled || issue != nil { return .serviceProblem }
+        // A configuration the app cannot find is a problem; a service still to install or allow is setup step 1 (S-19).
+        if registration == .unavailable || issue != nil { return .serviceProblem }
+        if registration != .enabled { return .setup }
         // A service that has not answered yet says nothing about pairing: the menu's pairing is the placeholder it
         // keeps while disconnected, so this is never taken for Setup.
         guard session != nil else { return .unconfirmed }

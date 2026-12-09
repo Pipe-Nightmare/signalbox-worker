@@ -28,7 +28,7 @@ LLVM_PROFILE_FILE=/dev/null "$app" --service status
 LLVM_PROFILE_FILE=/dev/null "$app" --service install
 ```
 
-Registration uses `SMAppService.agent(plistName:)` from the signed app. If macOS requires approval, the command returns exit 2 with a concrete setup state. The user must approve this exact developer app in System Settings → General → Login Items & Extensions before retrying `--service probe`. Do not bypass or automate protected approval. A never-registered service may report either missing or configuration unavailable; both states offer Install service in the menu. Registration errors remain explicit.
+Registration uses `SMAppService.agent(plistName:)` from the signed app. If macOS requires approval, the command returns exit 2 with a concrete setup state. The user must approve this exact developer app in System Settings → General → Login Items & Extensions before retrying `--service probe`. Do not bypass or automate protected approval. A never-registered service may report either missing or configuration unavailable; the menu shows a missing service as setup step 1, Install the service, with its button, and configuration unavailable as a service problem with Install service, so both offer the install. Registration errors remain explicit.
 
 Launch the installed app normally to show its service menu. Its Refresh service action and five-second refresh while the menu is open read actual registration and connection status. Connected means local service contact only: Unpaired and Execution disabled remain visible. Fixture arguments and captures use the permanent fixture composition and never register or contact a live service.
 
@@ -62,9 +62,9 @@ LLVM_PROFILE_FILE=/dev/null "$app" --service stop
 launchctl print "gui/$(id -u)/com.signalbox.worker.service"
 ```
 
-After successful idle stop the second command should report no such service; verify the previously recorded helper PID is gone. No PID search, pattern kill or global launchd changes are required. Explicit Install service is needed to enable it again.
+After successful idle stop the second command should report no such service; verify the previously recorded helper PID is gone. No PID search, pattern kill or global launchd changes are required. Explicit Install the service (setup step 1 in the menu) is needed to enable it again.
 
-Logout and reboot end this per-login process; an approved registration permits a fresh service session on the next login. UI closure does not simulate either event. Revoking background permission must show Service approval required and prevent contact, without fabricating Ready. Actual permission revocation, logout/restart, signed MacBook installation, paired two-host operation and Greg's visual first look remain separate pending acceptance. This local construction does not claim any of them.
+Logout and reboot end this per-login process; an approved registration permits a fresh service session on the next login. UI closure does not simulate either event. Revoking background permission must show Setup with step 1 current and its Open Login Items button, and prevent contact, without fabricating Ready. Actual permission revocation, logout/restart, signed MacBook installation, paired two-host operation and Greg's visual first look remain separate pending acceptance. This local construction does not claim any of them.
 
 The source and test evidence is recorded in the S-02 receipt under the shared run directory. Do not delete or replace the retained developer app or build arena while another session is using it.
 

@@ -113,9 +113,10 @@ enum InterfaceReview {
         .init(family: .offline, kind: .menu, fixture: "unknown", shows: "The fixture menu when its observation cannot be trusted: Unknown, never Idle."),
         .init(family: .offline, kind: .recovery, fixture: "disconnect", shows: "The Studio's authorisation ran out mid-run: the attempt is fenced, its receipt withheld and cleanup confirmed."),
         .init(family: .offline, kind: .receipt, fixture: "interrupted", shows: "The receipt could not be sent: the upload was interrupted and the evidence is kept on this Mac."),
-        .init(family: .setupFailure, kind: .service, fixture: "not-installed", shows: "The real menu on a Mac with no service: Service not installed, Unpaired, readiness unknown and an Install service button."),
+        .init(family: .setupFailure, kind: .service, fixture: "not-installed", shows: "The real menu on a Mac with no service: Setup, then the three setup steps with the first current and its Install the service button, and readiness unknown."),
         .init(family: .setupFailure, kind: .service, fixture: "unavailable", shows: "The real menu when the app cannot find its own service configuration."),
-        .init(family: .setupFailure, kind: .service, fixture: "connected-no-identity", shows: "The real menu connected to a stand-in service on a Mac with no link identity yet: it opens on the name of this Mac and Setup, with the button that makes the identity."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-no-identity", shows: "The real menu connected to a stand-in service on a Mac with no link identity yet: it opens on the name of this Mac and Setup, the first step ticked and the second current, its button making the identity."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: new work blocked, Environment mismatch."),
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: new work blocked, with the reason."),
@@ -132,7 +133,7 @@ enum InterfaceReview {
         .init(family: .failedAttempt, kind: .recovery, fixture: "restart-running", shows: "The service restarted while tests were running: capacity is quarantined and a new order refused."),
         .init(family: .failedAttempt, kind: .recovery, fixture: "quarantined", shows: "A test process would not stop: capacity quarantined, the reservation held and a new order refused."),
         .init(family: .longTitles, kind: .menu, fixture: "long-title", shows: "A very long supplied title, shown in full on several lines."),
-        .init(family: .storagePermission, kind: .service, fixture: "approval-required", shows: "The real menu while macOS still needs the person to allow the background service."),
+        .init(family: .storagePermission, kind: .service, fixture: "approval-required", shows: "The real menu while macOS still needs the person to allow the background service: Setup, the first step current and its Open Login Items button."),
         .init(family: .storagePermission, kind: .artifact, fixture: "corrupt", shows: "An artifact refused because its content does not match what was declared; nothing is cached."),
         .init(family: .storagePermission, kind: .artifact, fixture: "escape", shows: "An artifact refused because a link points outside the package; the refused path is named."),
         .init(family: .storagePermission, kind: .artifact, fixture: "toolchain", shows: "An artifact refused because it was built with a different Xcode."),
@@ -182,7 +183,7 @@ final class PreviewServiceTransport: ServiceTransport {
 /// The menu a person really opens, in the states its service can be in. The menu and its connection are the
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
-    static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity"]
+    static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -201,7 +202,7 @@ enum ServiceMenuFixture {
         case "not-installed": .missing
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
-        case "connected", "connected-no-identity": .enabled
+        case "connected", "connected-no-identity", "connected-unpaired": .enabled
         default: nil
         }
     }
@@ -213,9 +214,15 @@ enum ServiceMenuFixture {
         await connection.refresh()
         return connection
     }
-    /// The pairing fixture the stand-in service answers with: paired, or, for the menu Greg reviewed on 2026-12-09,
-    /// a Mac before its identity is made.
-    static func pairing(_ name: String) -> String { name == "connected-no-identity" ? "error" : "approved" }
+    /// The pairing fixture the stand-in service answers with: paired; for the menu Greg reviewed on 2026-12-09, a Mac
+    /// before its identity is made; or a Mac with its identity and no Studio yet (S-19).
+    static func pairing(_ name: String) -> String {
+        switch name {
+        case "connected-no-identity": "error"
+        case "connected-unpaired": "unpaired"
+        default: "approved"
+        }
+    }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
         Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection), session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)

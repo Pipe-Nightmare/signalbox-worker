@@ -8,6 +8,9 @@ struct PairingView: View {
     var approve: (UUID) -> Void = { _ in }
     var revoke: () -> Void = {}
     var createIdentity: () -> Void = {}
+    /// Inside the real menu's third setup step (S-19) the step's title already says a Mac is unpaired, so the status
+    /// line is drawn only when it says something else, and the step's button is its one prominent control.
+    var inSetupStep = false
     @State private var host = ""
     @State private var port = "4433"
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
@@ -26,7 +29,9 @@ struct PairingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // This Mac's name is not repeated here: since S-18 it heads the real menu, beside the status.
-            Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
+            if !inSetupStep || !SetupSteps.titleSays(snapshot.status) {
+                Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
+            }
             if let print = Self.fingerprintLines(snapshot, language: language) {
                 Text(print.label).font(.caption).accessibilityHidden(true)
                 Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
@@ -40,7 +45,7 @@ struct PairingView: View {
                 Text(candidate.peer.fingerprint.sha256).font(.caption.monospaced()).textSelection(.enabled)
                     .spoken(text("Controller") + ": " + candidate.peer.fingerprint.sha256)
                 Text(text("Approval expires after two minutes")).font(.caption)
-                Button(text("Codes match — approve controller")) { approve(candidate.token) }
+                Button(text("Codes match — approve controller")) { approve(candidate.token) }.setupAction(inSetupStep)
                 Button(text("Cancel pairing")) { revoke() }
             } else if let controller = snapshot.controller {
                 Text(text("Controller")).font(.caption).accessibilityHidden(true)
@@ -56,7 +61,7 @@ struct PairingView: View {
                 TextField(text("Port"), text: $port).accessibilityLabel(text("Port"))
                 Button(text("Request pairing")) {
                     if let number = UInt16(port) { begin(.init(host: host, port: number)) }
-                }.disabled(host.isEmpty || UInt16(port) == nil || UInt16(port) == 0)
+                }.setupAction(inSetupStep).disabled(host.isEmpty || UInt16(port) == nil || UInt16(port) == 0)
             }
         }
     }
