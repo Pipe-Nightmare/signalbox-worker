@@ -21,13 +21,19 @@ struct AdmissionView: View {
         case .unknown: "questionmark.circle"
         }
     }
+    /// The one simulator place as the last-known reservations show it: held while a current snapshot counts a
+    /// reservation, free while a current one counts none, and unconfirmed when the snapshot is not current.
+    static func place(_ snapshot: AdmissionSnapshot) -> LeasePresentation {
+        guard snapshot.current else { return .unknown }
+        return snapshot.reserved > 0 ? .occupied : .available
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(text("Simulator admission")).font(.headline).accessibilityAddTraits(.isHeader)
             if !snapshot.current {
-                Label(text("Current reservations unknown"), systemImage: "exclamationmark.triangle")
+                Label(text("Current reservations unknown"), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.unconfirmed.color)
             }
-            Label(text("Simulators reserved") + ": " + String(snapshot.reserved), systemImage: "lock")
+            PlaceLabel(words: text("Simulators reserved") + ": " + String(snapshot.reserved), symbol: "lock", lease: Self.place(snapshot))
             Label(text("Requests waiting") + ": " + String(snapshot.waiting), systemImage: "clock")
             if snapshot.records.isEmpty { Text(text("No reservations")).foregroundStyle(Palette.secondaryText.color) }
             ForEach(Array(snapshot.records.enumerated()), id: \.offset) { _, record in

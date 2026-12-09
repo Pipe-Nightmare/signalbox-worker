@@ -1,12 +1,14 @@
 import AppKit
 import SwiftUI
+import SignalboxCore
 
 // The Studio app's palette in the Worker's menu (S-16, D-06). The roles, their colour-set names and every
 // value are copied from `signalbox-control` S-26; the two repositories share no code. A test holds each set
 // to the recorded copy of the Studio's values in the test bundle's `studio-palette.json`.
 //
-// The menu draws its surface, text, captions and dividers in these roles. The status roles are defined and
-// unused: no Worker state gains a colour here (D-07 is S-17's).
+// The menu draws its surface, text, captions and dividers in these roles (S-16). Since S-17 (D-07) the one
+// simulator place and the states that stop work wear the status roles too, mapped here so the views name a
+// state and never a colour: results and records stay neutral.
 enum Palette: String, CaseIterable {
     case surface, hairline, text, secondaryText, held, heldText, freeOutline, unconfirmed, waste, attention, stale
 
@@ -48,6 +50,72 @@ enum Palette: String, CaseIterable {
         /// The contrast ratio between two colours, from 1 for the same colour to 21 for black on white.
         func contrast(with other: Value) -> Double {
             (max(luminance, other.luminance) + 0.05) / (min(luminance, other.luminance) + 0.05)
+        }
+    }
+}
+
+// What each state is drawn in (S-17, D-07), following the Studio's own mapping in `ResourceRows`.
+extension Palette {
+    /// The role a simulator place is drawn in: held, the outline of a free place, or one nothing confirms.
+    static func place(_ lease: LeasePresentation) -> Palette {
+        switch lease {
+        case .occupied: .held
+        case .available: .freeOutline
+        case .unknown, .conflicting: .unconfirmed
+        }
+    }
+    /// The words beside a place. The held colour fills the mark and never colours words: it cannot be read
+    /// on the light surface, so a held or free place is written in text and only one nothing confirms is not.
+    static func placeWords(_ lease: LeasePresentation) -> Palette { place(lease) == .unconfirmed ? .unconfirmed : .text }
+    /// The symbol inside the mark: on the held fill it is written in `heldText`, since text on the yellow
+    /// cannot be read in either appearance.
+    static func placeSymbol(_ lease: LeasePresentation) -> Palette {
+        switch place(lease) { case .held: .heldText; case .unconfirmed: .unconfirmed; default: .text }
+    }
+    /// Every blocker stops new and waiting work (`AdmissionCoordinator.handle`), so each takes attention. The
+    /// switch names every case, so a blocker Core adds has to be given its colour here before this builds.
+    static func blocker(_ blocker: ReadinessBlocker) -> Palette {
+        switch blocker {
+        case .requirementsUnknown, .environmentMismatch, .capabilitiesUnavailable, .runtimeInventoryIncomplete,
+             .toolsUnavailable, .storageUnavailable, .storageLow, .leaseUnavailable, .capacityOccupied,
+             .pressure, .pressureUnknown, .externalPowerRequired, .powerUnknown, .sleeping, .presenceUnknown,
+             .executionUserUnavailable, .paused, .draining: .attention
+        }
+    }
+    /// A contact line: stale while contact is late but not yet lost, otherwise the text colour. Contact that is
+    /// unavailable or unknown is a record of what is known and stays neutral.
+    static func contact(stale: Bool) -> Palette { stale ? .stale : .text }
+    /// Whether readiness lets new work in: a line saying it is blocked takes attention.
+    static func admission(blocked: Bool) -> Palette { blocked ? .attention : .text }
+}
+
+/// One simulator place as a line: its words, and its symbol on a small rounded square, a Studio tile in
+/// miniature (D-07). Held fills the square; free draws only its edge, so the surface shows through; a place
+/// nothing confirms has its edge, symbol and words in the unconfirmed colour and is never drawn as free.
+struct PlaceLabel: View {
+    let words: String
+    let symbol: String
+    let lease: LeasePresentation
+    /// The square's side and the width of a hollow square's edge, in points.
+    static let side: CGFloat = 18, edge: CGFloat = 1.5
+    init(words: String, symbol: String, lease: LeasePresentation) { self.words = words; self.symbol = symbol; self.lease = lease }
+    /// A place whose occupancy nobody has observed.
+    init(unknown words: String, symbol: String) { self.init(words: words, symbol: symbol, lease: .unknown) }
+    var body: some View {
+        Label {
+            Text(words).foregroundStyle(Palette.placeWords(lease).color)
+        } icon: {
+            Image(systemName: symbol).imageScale(.small).foregroundStyle(Palette.placeSymbol(lease).color)
+                .frame(width: Self.side, height: Self.side)
+                .background { mark.accessibilityHidden(true) }
+        }
+    }
+    @ViewBuilder private var mark: some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        if Palette.place(lease) == .held {
+            shape.fill(Palette.held.color)
+        } else {
+            shape.strokeBorder(Palette.place(lease).color, lineWidth: Self.edge)
         }
     }
 }

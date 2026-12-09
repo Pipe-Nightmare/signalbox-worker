@@ -1,12 +1,14 @@
 import AppKit
 import Foundation
 import SwiftUI
+import SignalboxCore
 import Testing
 @testable import SignalboxWorker
 
 // The Studio app's palette in the Worker's menu (S-16): every role resolves from this repository's own colour
 // sets to exactly the value recorded from the Studio, the catalogue holds no palette set the record lacks, and
-// the words drawn on the surface can be read.
+// the words drawn on the surface can be read. Since S-17 (D-07): the simulator place and the states that stop
+// work are mapped to the Studio's status roles, as its own `ResourceRows` maps a lease, and those can be read.
 
 private final class PaletteRecordBundle: NSObject {}
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -111,6 +113,57 @@ private func drawn(_ colour: Color, dark: Bool) throws -> Palette.Value {
             // Captions are not forced to a ratio: theirs is written down for Greg to read.
             let ratio = String(format: "%.1f to 1", secondary.contrast(with: surface))
             #expect(review.contains(ratio), "docs/REVIEW.md does not give \(ratio) for secondary text, \(dark ? "dark" : "light")")
+        }
+    }
+
+    @Test func thePlaceIsDrawnAsTheStudioDrawsALease() throws {
+        let leases: [LeasePresentation] = [.occupied, .available, .unknown, .conflicting]
+        #expect(leases.map(Palette.place) == [.held, .freeOutline, .unconfirmed, .unconfirmed])
+        // The held colour fills the mark and never colours words or the symbol: a held line is written in text,
+        // its symbol in the colour written on the held fill.
+        #expect(leases.map(Palette.placeWords) == [.text, .text, .unconfirmed, .unconfirmed])
+        #expect(leases.map(Palette.placeSymbol) == [.heldText, .text, .unconfirmed, .unconfirmed])
+        #expect(!leases.contains { Palette.placeWords($0) == .held || Palette.placeSymbol($0) == .held })
+        // The occupancy line carries the admission panel's own symbols for held, free and unknown.
+        #expect(leases.map(ReadinessView.occupancySymbol) == ["lock.fill", "lock.open", "questionmark.circle", "questionmark.circle"])
+        // The admission panel's place: held while a current snapshot counts a reservation, free while a current
+        // one counts none, unconfirmed whenever it is not current, whatever it last counted.
+        let competing = try AdmissionFixture.replay("competing").snapshot, empty = try AdmissionFixture.replay("unknown").snapshot
+        #expect(competing.current && competing.reserved == 1 && AdmissionView.place(competing) == .occupied)
+        #expect(empty.current && empty.reserved == 0 && AdmissionView.place(empty) == .available)
+        var lost = competing; lost.current = false
+        var lostEmpty = empty; lostEmpty.current = false
+        #expect(AdmissionView.place(lost) == .unknown && AdmissionView.place(lostEmpty) == .unknown)
+    }
+
+    @Test func everyBlockerStopsNewWorkAndTakesAttention() {
+        // Every blocker Core reports stops new and waiting work, `paused`, `draining` and `capacityOccupied`
+        // included, so none may fall neutral; a blocker Core adds fails to build until it is given a colour.
+        #expect(ReadinessBlocker.allCases.count == 18)
+        for blocker in ReadinessBlocker.allCases { #expect(Palette.blocker(blocker) == .attention, "\(blocker)") }
+        #expect(Palette.admission(blocked: true) == .attention && Palette.admission(blocked: false) == .text)
+        // Late contact is stale; contact that is current, unavailable or unknown is not coloured.
+        #expect(Palette.contact(stale: true) == .stale && Palette.contact(stale: false) == .text)
+    }
+
+    @Test func theStatusColoursCanBeRead() throws {
+        let review = try String(contentsOf: repository.appendingPathComponent("docs/REVIEW.md"), encoding: .utf8)
+        for dark in [true, false] {
+            let surface = try #require(Palette.surface.value(dark: dark))
+            // Words and symbols are written in these three, so each is held to the floor for text.
+            for role in [Palette.unconfirmed, .stale, .attention] {
+                let ratio = try #require(role.value(dark: dark)).contrast(with: surface)
+                #expect(ratio >= Palette.minimumContrast, "\(role) \(dark ? "dark" : "light"): \(ratio)")
+            }
+            let held = try #require(Palette.held.value(dark: dark))
+            #expect(try #require(Palette.heldText.value(dark: dark)).contrast(with: held) >= Palette.minimumContrast)
+            // Text on the yellow cannot be read in dark; that is why the held symbol is written in heldText.
+            if dark { #expect(try #require(Palette.text.value(dark: true)).contrast(with: held) < 3) }
+            // The free edge and the held fill are shapes, not words: their ratios are written down, not forced.
+            for role in [Palette.freeOutline, .held] {
+                let ratio = String(format: "%.1f to 1", try #require(role.value(dark: dark)).contrast(with: surface))
+                #expect(review.contains(ratio), "docs/REVIEW.md does not give \(ratio) for \(role), \(dark ? "dark" : "light")")
+            }
         }
     }
 }

@@ -35,9 +35,11 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-16 gave the menu the Studio app's palette, and is in
-`~/BuildDrive/evidence/signalbox-worker/S-16-review-set/`. It supersedes the set made when S-12 landed,
-`~/.claude/runs/signalbox-worker/S-12/first-look/`, which predates the palette. Greg has looked at neither.
+The current set was made when S-17 gave the simulator place and the states that stop work the Studio's status
+colours, and is in `~/BuildDrive/evidence/signalbox-worker/S-17-review-set/`. It supersedes the set made when
+S-16 gave the menu the Studio app's palette, `~/BuildDrive/evidence/signalbox-worker/S-16-review-set/`, which
+draws no state in a status colour, and the set made when S-12 landed,
+`~/.claude/runs/signalbox-worker/S-12/first-look/`, which predates the palette. Greg has looked at none of them.
 
 ## The states
 
@@ -149,6 +151,52 @@ change and this table does not.
 Not in any picture: the real menu's own window, and the divider and Quit row under the menu, which now stand
 on the same surface. Only Greg's look at the real menu shows them.
 
+## The Studio's status colours (S-17)
+
+Greg ruled that the Worker's one simulator place and the states that stop work take the Studio's status
+colours (D-07, option 1). Three lines show the place: the occupancy line in readiness, `Simulators reserved` in
+the admission panel and `Occupancy unknown` in the fixture menu. Each now carries its symbol on a small rounded
+square, a Studio tile in miniature, mapped as the Studio maps a lease:
+
+- **held** (a job holds the place): the square is filled with the held yellow, the symbol is written on it in
+  the colour made for the yellow (`heldText`), and the words stay in the text colour;
+- **free**: only the square's edge is drawn, in the free outline, so the surface shows through, with symbol
+  and words in the text colour;
+- **unknown or conflicting**: the edge, the symbol and the words are all in the unconfirmed violet, so a place
+  nothing confirms is never drawn as a free one.
+
+The admission panel's place is held when its snapshot is current and counts a reservation, free when it is
+current and counts none, and unconfirmed otherwise. The readiness occupancy line, which had no symbol, now
+carries the admission panel's own: a closed lock, an open lock and a question mark. `Current reservations
+unknown` is written in unconfirmed. Both `Contact stale` lines are in the stale blue-grey. Every blocker stops
+new and waiting work, so each blocker's line and `New work blocked` are in the attention colour. Results and
+records stay neutral: passed, failed, refused, receipts, recovery, artifacts, the admission standings, the
+controls' phases, `Contact unavailable`, `Contact unknown` and `Execution disabled`, which is this build's
+standing state, not a blocker. No word, symbol, heading, string or layout was traded for a colour.
+
+How readable each is on the surface, as a contrast ratio:
+
+| Role | Dark | Light |
+|---|---|---|
+| Unconfirmed (words) | 7.2 to 1 | 5.2 to 1 |
+| Stale (words) | 6.4 to 1 | 5.5 to 1 |
+| Attention (words) | 6.3 to 1 | 5.2 to 1 |
+| Held text on the held fill | 13.0 to 1 | 10.3 to 1 |
+| Free outline (an edge, not text) | 3.8 to 1 | 3.5 to 1 |
+| Held fill (a shape, not text) | 13.0 to 1 | 1.7 to 1 |
+
+The three word colours and the symbol on the yellow are held to 4.5 to 1 by a test. The free outline and the
+held fill are written here, not forced; a test fails if they change and this table does not. In light the held
+square's edge is faint against the pale surface, and its dark symbol carries it. Words are never written in the
+held yellow, and the text colour is never written on it: light text on the dark yellow is 1.3 to 1.
+
+An agent noticed, and left for Greg: in the stale and power-loss pictures the place is drawn free, a hollow
+square beside "Simulator capacity observed available", because the last report said so, while the lines above
+it say contact is stale or new work is blocked. The mapping follows the report's lease, as the Studio's does;
+whether a stale report's place should look different is not decided here.
+
+Not in any picture: the real menu, and whether the mark reads at a glance. Only Greg's look shows those.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -171,6 +219,14 @@ views' source for any system colour. A pixel counts as a palette colour within o
 the export draws into a device-RGB bitmap, and that is how close the colour reads back from it. Captions are
 found by their tint rather than their exact value, because their strokes never cover a whole pixel: the
 brightest caption pixel in the dark fixture menu is `#969CA4`, drawn for `#9BA1A8`.
+
+Since S-17 the tests also find the place's square in the pictures, dark and light: filled with the held colour
+left of `Simulators reserved: 1` in the competing admission replay, with its symbol in `heldText`; drawn as an
+edge in the free outline with the surface inside it in the eligible readiness panel; and edged in unconfirmed
+beside `Occupancy unknown` in the lease-unknown readiness panel and the idle fixture menu. They find `Contact
+stale` in stale, `New work blocked` and each blocker in attention, and none of the status colours in a failed
+attempt, its receipt, a quarantined recovery, a refused artifact or the paused controls. A source scan holds the
+status roles to the palette and the three views that draw the place, contact and blockers.
 
 ## Limits
 

@@ -54,7 +54,7 @@ struct WorkerMenu: View {
             }
             Hairline()
             Label(text("Contact unknown"), systemImage: "clock").font(.callout)
-            Label(text("Occupancy unknown"), systemImage: "questionmark.circle").font(.callout)
+            PlaceLabel(unknown: text("Occupancy unknown"), symbol: "questionmark.circle").font(.callout)
             Label(text("Execution disabled"), systemImage: "hand.raised").font(.callout)
             Text(text("No service installed by this preview")).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 .fixedSize(horizontal: false, vertical: true)

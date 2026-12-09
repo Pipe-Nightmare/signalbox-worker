@@ -149,8 +149,9 @@ private func stored(_ role: Palette, dark: Bool, in image: NSBitmapImageRep) thr
 /// less: their strokes are thinner than two pixels and never cover one whole, so a caption's brightest pixels
 /// stop a few steps short of its colour (measured: `#969CA4` drawn for `#9BA1A8`, dark). The mix keeps the
 /// role's own tint, so text in the text colour, which is neutral, is not taken for a caption.
-private func pixels(_ image: NSBitmapImageRep, of role: Palette, dark: Bool, coverage: Double = 1) throws -> [(x: Int, y: Int)] {
-    let target = try stored(role, dark: dark, in: image), ground = try stored(.surface, dark: dark, in: image)
+/// `on` names what the role is drawn on, the surface unless said otherwise (a symbol on the held fill).
+private func pixels(_ image: NSBitmapImageRep, of role: Palette, on base: Palette = .surface, dark: Bool, coverage: Double = 1) throws -> [(x: Int, y: Int)] {
+    let target = try stored(role, dark: dark, in: image), ground = try stored(base, dark: dark, in: image)
     let span = (0..<3).map { target[$0] - ground[$0] }, length = span.reduce(0) { $0 + $1 * $1 }
     let data = try #require(image.bitmapData)
     var found: [(x: Int, y: Int)] = []
@@ -164,6 +165,34 @@ private func pixels(_ image: NSBitmapImageRep, of role: Palette, dark: Bool, cov
         }
     }
     return found
+}
+
+/// The pixel rows a drawn line covers. Its frame is in the offscreen window's own coordinates, whose origin is
+/// at the bottom left, and the picture's rows run down from the top at two pixels to the point.
+private func rows(_ element: Element, in drawn: Drawn) -> Range<Int> {
+    let top = Int(((drawn.size.height - element.frame.maxY) * 2).rounded(.down)), bottom = Int(((drawn.size.height - element.frame.minY) * 2).rounded(.up))
+    return max(0, top)..<max(max(0, top), min(drawn.image.pixelsHigh, bottom))
+}
+/// Every line that says exactly these words.
+private func lines(_ drawn: Drawn, _ words: String) -> [Element] { drawn.elements.filter { $0.text == words } }
+/// How many pixels in a line's rows are drawn in a role, words found by their tint as captions are.
+private func inked(_ drawn: Drawn, _ line: Element, _ role: Palette, dark: Bool) throws -> Int {
+    let band = rows(line, in: drawn)
+    return try pixels(drawn.image, of: role, dark: dark, coverage: 0.6).filter { band.contains($0.y) }.count
+}
+/// The smallest box holding a set of pixels.
+private struct Box {
+    let minX: Int, maxX: Int, minY: Int, maxY: Int
+    init?(_ points: [(x: Int, y: Int)]) {
+        guard let first = points.first else { return nil }
+        var box = (first.x, first.x, first.y, first.y)
+        for point in points { box = (min(box.0, point.x), max(box.1, point.x), min(box.2, point.y), max(box.3, point.y)) }
+        (minX, maxX, minY, maxY) = box
+    }
+    var width: Int { maxX - minX + 1 }
+    var height: Int { maxY - minY + 1 }
+    /// A square about the place mark's side, at two pixels to the point.
+    var isTheMark: Bool { abs(width - height) <= 3 && abs(width - Int(PlaceLabel.side * 2)) <= 3 }
 }
 
 @Suite(.serialized) @MainActor struct InterfaceStateTests {
@@ -530,5 +559,118 @@ private func pixels(_ image: NSBitmapImageRep, of role: Palette, dark: Bool, cov
         let palette = try String(contentsOf: views.appendingPathComponent("Palette.swift"), encoding: .utf8)
         #expect(palette.range(of: #"(windowBackground|label|separator|controlBackground|text|control)Color\b"#, options: .regularExpression) == nil)
         #expect(palette.range(of: #"\.(red|orange|yellow|green|blue|gray|black|white|accentColor|secondary|primary)\b"#, options: .regularExpression) == nil)
+    }
+
+    @Test func theSimulatorPlaceWearsTheStudiosTile() async throws {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            // Held: the admission replay ends with one reservation (as `AdmissionTests` holds), and the square
+            // left of its count is filled with the held colour, the symbol in heldText on it.
+            let competing = try await draw(state("admission-competing"), dark: dark, in: scratch)
+            let reserved = try #require(lines(competing, "Simulators reserved: 1").first, "\(competing.texts)")
+            let held = try pixels(competing.image, of: .held, dark: dark)
+            let fill = try #require(Box(held), "admission-competing \(name): nothing drawn in the held colour")
+            #expect(fill.isTheMark && Double(held.count) >= 0.5 * Double(fill.width * fill.height),
+                    "admission-competing \(name): held \(held.count) in \(fill.width)x\(fill.height)")
+            let band = rows(reserved, in: competing)
+            #expect(band.overlaps(fill.minY..<(fill.maxY + 1)), "admission-competing \(name): mark rows \(fill.minY)-\(fill.maxY), line rows \(band), frame \(reserved.frame)")
+            // The words are to its right, in text, never in the held colour.
+            let words = try pixels(competing.image, of: .text, dark: dark, coverage: 0.6).filter { band.contains($0.y) && $0.x > fill.maxX + 2 && $0.x < fill.maxX + 400 }
+            #expect(words.count >= 50, "admission-competing \(name): \(words.count) text pixels right of the mark")
+            // The symbol is written on the fill, so it is found by its tint along the held-to-heldText mix, as
+            // captions are on the surface, and inside the square clear of its rounded corners only.
+            let symbol = try pixels(competing.image, of: .heldText, on: .held, dark: dark, coverage: 0.6)
+                .filter { ($0.x > fill.minX + 5 && $0.x < fill.maxX - 5) && ($0.y > fill.minY + 5 && $0.y < fill.maxY - 5) }
+            #expect(symbol.count >= 10, "admission-competing \(name): \(symbol.count) heldText pixels in the mark")
+            // Results stay neutral: the admitted record's own lock is not on a mark, so the held colour is only there.
+            #expect(held.allSatisfy { $0.x >= fill.minX && $0.x <= fill.maxX && $0.y >= fill.minY && $0.y <= fill.maxY })
+
+            // Free: the occupancy line's square has the free outline at its edge and the surface inside.
+            let ready = try await draw(state("readiness-capabilities"), dark: dark, in: scratch)
+            let occupancy = try #require(lines(ready, "Simulator capacity observed available").first, "\(ready.texts)")
+            let outline = try pixels(ready.image, of: .freeOutline, dark: dark)
+            let edge = try #require(Box(outline), "readiness-capabilities \(name): nothing drawn in the free outline")
+            #expect(edge.isTheMark && outline.count >= 2 * edge.width, "readiness-capabilities \(name): \(outline.count) in \(edge.width)x\(edge.height)")
+            #expect(rows(occupancy, in: ready).overlaps(edge.minY..<(edge.maxY + 1)), "readiness-capabilities \(name): \(edge.minY)-\(edge.maxY) vs \(rows(occupancy, in: ready))")
+            let surface = try #require(Palette.surface.value(dark: dark))
+            var inside = 0, ground = 0
+            for y in (edge.minY + 5)...(edge.maxY - 5) {
+                for x in (edge.minX + 5)...(edge.maxX - 5) {
+                    inside += 1
+                    if try steps(pixel(ready.image, x, y), surface) <= pixelTolerance { ground += 1 }
+                }
+            }
+            #expect(Double(ground) >= 0.4 * Double(inside), "readiness-capabilities \(name): \(ground) of \(inside) inside the mark are the surface")
+            #expect(try pixels(ready.image, of: .held, dark: dark).isEmpty, "readiness-capabilities \(name): a free place is never filled")
+
+            // Unknown: the occupancy line, in the fixture menu and in readiness, is written in unconfirmed and its
+            // mark's edge too, never the free outline.
+            for stem in ["readiness-lease-unknown", "idle"] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let line = try #require(lines(drawn, "Occupancy unknown").first, "\(stem): \(drawn.texts)")
+                #expect(try inked(drawn, line, .unconfirmed, dark: dark) >= 20, "\(stem) \(name): Occupancy unknown is not in unconfirmed")
+                #expect(try Box(pixels(drawn.image, of: .unconfirmed, dark: dark))?.width ?? 0 >= Int(PlaceLabel.side * 2) - 3, "\(stem) \(name)")
+                #expect(try pixels(drawn.image, of: .freeOutline, dark: dark).count < 10 && pixels(drawn.image, of: .held, dark: dark).isEmpty, "\(stem) \(name)")
+            }
+        }
+    }
+
+    @Test func theStatesThatStopWorkWearTheirColoursAndResultsStayNeutral() async throws {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            // Stale contact: each "Contact stale" line is drawn in stale.
+            let stale = try await draw(state("readiness-stale"), dark: dark, in: scratch)
+            let late = lines(stale, "Contact stale")
+            #expect(!late.isEmpty, "\(stale.texts)")
+            for line in late { #expect(try inked(stale, line, .stale, dark: dark) >= 20, "readiness-stale \(name): Contact stale is not in stale") }
+            // Contact that is lost is a record, not a colour.
+            let gone = try await draw(state("readiness-unavailable"), dark: dark, in: scratch)
+            for line in lines(gone, "Contact unavailable") { #expect(try inked(gone, line, .stale, dark: dark) == 0, "readiness-unavailable \(name)") }
+
+            // A blocker stops new work: New work blocked and every blocker's line take attention.
+            for stem in ["readiness-missing-runtime", "readiness-power-loss"] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let blocked = try #require(lines(drawn, "New work blocked").first, "\(stem): \(drawn.texts)")
+                #expect(try inked(drawn, blocked, .attention, dark: dark) >= 20, "\(stem) \(name): New work blocked")
+                let reasons = ReadinessBlocker.allCases.flatMap { lines(drawn, $0.label) }
+                #expect(!reasons.isEmpty, "\(stem): \(drawn.texts)")
+                for line in reasons { #expect(try inked(drawn, line, .attention, dark: dark) >= 20, "\(stem) \(name): \(line.text)") }
+                // Execution disabled is this build's standing state, not a blocker.
+                for line in lines(drawn, "Execution disabled") { #expect(try inked(drawn, line, .attention, dark: dark) == 0, "\(stem) \(name)") }
+            }
+            // An eligible environment is not coloured.
+            let ready = try await draw(state("readiness-capabilities"), dark: dark, in: scratch)
+            #expect(try pixels(ready.image, of: .attention, dark: dark, coverage: 0.6).count < 10 && pixels(ready.image, of: .stale, dark: dark, coverage: 0.6).count < 10, "readiness-capabilities \(name)")
+
+            // Results and records stay neutral: a failed attempt, its receipt, recovery, an artifact refused.
+            for stem in ["execution-failed", "receipt-failed", "recovery-quarantined", "artifact-escape", "controls-paused"] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                for role in [Palette.held, .freeOutline, .unconfirmed, .attention, .stale, .waste] {
+                    #expect(try pixels(drawn.image, of: role, dark: dark).count < 10, "\(stem) \(name) is drawn in \(role)")
+                }
+            }
+        }
+    }
+
+    @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
+        // A source scan: the status roles and their mappings are named only in the palette and the three views
+        // that draw the place, contact and blockers, so every result and record stays neutral.
+        let views = repository.appendingPathComponent("Apps/Worker")
+        let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
+        let owners: Set = ["Palette.swift", "ReadinessView.swift", "AdmissionView.swift", "WorkerMenu.swift"]
+        #expect(owners.isSubset(of: files), "\(files)")
+        let status = #"\bPalette\s*\.\s*(held|heldText|freeOutline|unconfirmed|waste|attention|stale|place|placeWords|placeSymbol|blocker|contact|admission)\b"#
+        let named = #"\.(held|heldText|freeOutline|unconfirmed|waste|attention|stale)\s*\.\s*color\b"#
+        for file in files where !owners.contains(file) {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            for pattern in [status, named, #"\bPlaceLabel\b"#] {
+                #expect(source.range(of: pattern, options: .regularExpression) == nil, "\(file) names \(pattern)")
+            }
+        }
+        // And each owner does draw with them, so the scan is not passing over an empty set.
+        for file in owners.subtracting(["Palette.swift"]) {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            #expect(source.range(of: #"\bPlaceLabel\("#, options: .regularExpression) != nil, "\(file)")
+        }
     }
 }
