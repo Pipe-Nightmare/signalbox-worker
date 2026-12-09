@@ -15,7 +15,7 @@ contributor's run waits until the maintainer approves it.
 
 ## What you need
 
-A Mac on macOS 14 or later with Xcode. `test/run.sh` builds with ad-hoc signing, so no Apple developer team is needed, and puts build output in `build/dd/`. Xcode fetches [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core) itself.
+A Mac with Xcode 27 or later: the service opens its locks with `O_CLOFORK`, which first appears in the macOS 27 SDK. The app itself still runs on macOS 14. `test/run.sh` builds with ad-hoc signing, so no Apple developer team is needed, and puts build output in `build/dd/`. Xcode fetches [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core) itself.
 
 ## How a change lands
 
@@ -25,7 +25,8 @@ and lands it. The pull request then shows as merged, or is closed with a note na
 the commit it landed as.
 
 Green CI means the tests passed on GitHub's macOS runner, and nothing more.
-It cannot prove the signed per-user service, pairing with a real Studio, real
+Three tests that drive the signed XPC route need the maintainer's team signature, so
+`test/run.sh` skips them on an ad-hoc build and names them. It cannot prove the signed per-user service, pairing with a real Studio, real
 execution or how the menu looks; those are checked on the maintainer's Macs. Two
 private scripts are pinned here by exact digest (see `DECISIONS.md`, D-04 and D-05)
 and are exercised only through recorded dialogues. Leave those pins and recordings
