@@ -182,6 +182,8 @@ final class XPCServiceTransport: ServiceTransport {
 struct WorkerServiceMenu: View {
     @ObservedObject var connection: ServiceConnection
     var language: String
+    /// Whether the blocker list starts open: closed in the menu a person opens, open in a capture that shows it (S-21).
+    var blockersExpanded = false
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     /// The menu's own pairing panel, with the actions it always had.
     private func pairingView(inSetupStep: Bool) -> PairingView {
@@ -236,7 +238,7 @@ struct WorkerServiceMenu: View {
                 pairingView(inSetupStep: false)
             } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
             // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines.
-            ReadinessView(contact: connection.readiness, language: language, showsPlace: false,
+            ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
                 setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
             if let session = connection.session {
                 Text(text("Service session")).font(.caption).accessibilityHidden(true)

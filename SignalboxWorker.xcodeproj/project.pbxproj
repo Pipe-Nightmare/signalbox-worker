@@ -107,6 +107,8 @@
 		A8C0D1E2F3A4B5C6D7E81204 /* SetupStepsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81203 /* SetupStepsTests.swift */; };
 		A8C0D1E2F3A4B5C6D7E81302 /* SimulatorPlaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81301 /* SimulatorPlaceView.swift */; };
 		A8C0D1E2F3A4B5C6D7E81304 /* SimulatorPlaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81303 /* SimulatorPlaceTests.swift */; };
+		A8C0D1E2F3A4B5C6D7E81402 /* BlockerAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81401 /* BlockerAdvice.swift */; };
+		A8C0D1E2F3A4B5C6D7E81404 /* BlockerAdviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E81403 /* BlockerAdviceTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -231,6 +233,8 @@
 		A8C0D1E2F3A4B5C6D7E81203 /* SetupStepsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerAppTests/SetupStepsTests.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E81301 /* SimulatorPlaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/SimulatorPlaceView.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E81303 /* SimulatorPlaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerAppTests/SimulatorPlaceTests.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E81401 /* BlockerAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/BlockerAdvice.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E81403 /* BlockerAdviceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerAppTests/BlockerAdviceTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -308,6 +312,8 @@
 				A8C0D1E2F3A4B5C6D7E81203 /* SetupStepsTests.swift */,
 				A8C0D1E2F3A4B5C6D7E81301 /* SimulatorPlaceView.swift */,
 				A8C0D1E2F3A4B5C6D7E81303 /* SimulatorPlaceTests.swift */,
+				A8C0D1E2F3A4B5C6D7E81401 /* BlockerAdvice.swift */,
+				A8C0D1E2F3A4B5C6D7E81403 /* BlockerAdviceTests.swift */,
 				3811DD9E0EEFA1626327BB6F /* ArtifactCache.swift */,
 				E94F369C2F7DD88EBC7EAA0B /* ArtifactReceiver.swift */,
 				EB6FC9E916B64D2814BB5C3A /* ArtifactFixture.swift */,
@@ -529,6 +535,7 @@
 				A8C0D1E2F3A4B5C6D7E81102 /* MenuStatus.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E81202 /* SetupSteps.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E81302 /* SimulatorPlaceView.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E81402 /* BlockerAdvice.swift in Sources */,
 				FB0A666576DC35E1678F0BBB /* ArtifactCache.swift in Sources */,
 				3F2B69D22B4B8DA61C738118 /* ArtifactReceiver.swift in Sources */,
 				29F10BA2F47C42582208AAAE /* ArtifactFixture.swift in Sources */,
@@ -569,6 +576,7 @@
 				A8C0D1E2F3A4B5C6D7E81104 /* MenuStatusTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E81204 /* SetupStepsTests.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E81304 /* SimulatorPlaceTests.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E81404 /* BlockerAdviceTests.swift in Sources */,
 				E4F0F022655F39D1CE4943AA /* ArtifactAdmissionTests.swift in Sources */,
 				64D1BFD7D08886D057F5188C /* AdmissionTests.swift in Sources */,
 				D039C66E7AC0E9F2DD91B595 /* ReadinessTests.swift in Sources */,

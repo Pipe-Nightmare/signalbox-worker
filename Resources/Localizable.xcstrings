@@ -10558,6 +10558,774 @@
           }
         }
       }
+    },
+    "Clears when the paired Studio sends the environment its work needs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when the paired Studio sends the environment its work needs."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando el Studio emparejado envía el entorno que necesita su trabajo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald das gekoppelte Studio die Umgebung sendet, die seine Arbeit braucht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand le Studio jumelé envoie l’environnement dont son travail a besoin."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングした Studio が作業に必要な環境を送ると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac's Xcode, SDK, simulator runtime and verifier match what the Studio requires.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac's Xcode, SDK, simulator runtime and verifier match what the Studio requires."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando el Xcode, el SDK, el runtime del simulador y el verificador de este Mac coinciden con lo que exige el Studio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald Xcode, SDK, Simulator-Runtime und Prüfer dieses Mac den Anforderungen des Studio entsprechen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand Xcode, le SDK, le runtime du simulateur et le vérificateur de ce Mac correspondent à ce qu’exige le Studio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac の Xcode、SDK、シミュレータランタイム、検証ツールが Studio の要件と一致すると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac's Xcode, verifier and build storage can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac's Xcode, verifier and build storage can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se pueden leer el Xcode, el verificador y el almacenamiento de compilación de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald Xcode, Prüfer und Build-Speicher dieses Mac gelesen werden können."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand Xcode, le vérificateur et le stockage de compilation de ce Mac peuvent être lus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac の Xcode、検証ツール、ビルド用ストレージを読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when every simulator runtime installed on this Mac can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when every simulator runtime installed on this Mac can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se pueden leer todos los runtimes de simulador instalados en este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald jede auf diesem Mac installierte Simulator-Runtime gelesen werden kann."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand chaque runtime de simulateur installé sur ce Mac peut être lu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac にインストールされたすべてのシミュレータランタイムを読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when Xcode's test tools and the verifier are installed and can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when Xcode's test tools and the verifier are installed and can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando las herramientas de pruebas de Xcode y el verificador están instalados y se pueden leer."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald die Testwerkzeuge von Xcode und der Prüfer installiert sind und gelesen werden können."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand les outils de test de Xcode et le vérificateur sont installés et peuvent être lus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode のテストツールと検証ツールがインストールされ、読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when the build storage on this Mac can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when the build storage on this Mac can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se puede leer el almacenamiento de compilación de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Build-Speicher dieses Mac gelesen werden kann."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand le stockage de compilation de ce Mac peut être lu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac のビルド用ストレージを読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when the build storage has the free space the Studio requires.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when the build storage has the free space the Studio requires."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando el almacenamiento de compilación tiene el espacio libre que exige el Studio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Build-Speicher den freien Platz hat, den das Studio verlangt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand le stockage de compilation dispose de l’espace libre qu’exige le Studio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド用ストレージに Studio が求める空き容量ができると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when the lease service can be read and this Mac is enrolled with it; no step in this app enrols it yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when the lease service can be read and this Mac is enrolled with it; no step in this app enrols it yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se puede leer el servicio de reservas y este Mac está inscrito en él; ningún paso de esta app lo inscribe todavía."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Reservierungsdienst gelesen werden kann und dieser Mac dort angemeldet ist; noch kein Schritt in dieser App meldet ihn an."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand le service de réservation peut être lu et que ce Mac y est inscrit ; aucune étape de cette app ne l’inscrit encore."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リースサービスを読み取れ、この Mac が登録されると解消します。このアプリにはまだ登録する手順がありません。"
+          }
+        }
+      }
+    },
+    "The simulator is in use; this clears when that work gives it back.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simulator is in use; this clears when that work gives it back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El simulador está en uso; se resuelve cuando ese trabajo lo devuelve."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Simulator ist belegt; das behebt sich, sobald diese Arbeit ihn zurückgibt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le simulateur est utilisé ; cela se résout quand ce travail le rend."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータは使用中です。その作業が返却すると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when memory pressure on this Mac returns to normal.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when memory pressure on this Mac returns to normal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando la presión de memoria de este Mac vuelve a la normalidad."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Speicherdruck dieses Mac wieder normal ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand la pression mémoire de ce Mac redevient normale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac のメモリ負荷が通常に戻ると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac's memory pressure can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac's memory pressure can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se puede leer la presión de memoria de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Speicherdruck dieses Mac gelesen werden kann."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand la pression mémoire de ce Mac peut être lue."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac のメモリ負荷を読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac is on external power, or when work on battery is allowed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac is on external power, or when work on battery is allowed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando este Mac está conectado a la corriente o cuando se permite trabajar con batería."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald dieser Mac am Netzteil hängt oder Arbeit im Akkubetrieb erlaubt ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand ce Mac est sur secteur, ou quand les tâches sur batterie sont autorisées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac が外部電源につながるか、バッテリー駆動での作業が許可されると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac's power source can be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac's power source can be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando se puede leer la fuente de alimentación de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald die Stromquelle dieses Mac gelesen werden kann."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand la source d’alimentation de ce Mac peut être lue."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac の電源を読み取れるようになると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac is awake.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac is awake."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando este Mac está activo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald dieser Mac wach ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand ce Mac est réveillé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac がスリープから復帰すると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when this Mac can tell whether its user is logged in.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when this Mac can tell whether its user is logged in."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando este Mac puede saber si su usuario ha iniciado sesión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald dieser Mac erkennen kann, ob sein Benutzer angemeldet ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand ce Mac peut savoir si son utilisateur a ouvert une session."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac がユーザのログイン状態を確認できると解消します。"
+          }
+        }
+      }
+    },
+    "Clears when the user this service runs for is logged in at this Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clears when the user this service runs for is logged in at this Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se resuelve cuando el usuario para el que se ejecuta este servicio inicia sesión en este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebt sich, sobald der Benutzer, für den dieser Dienst läuft, an diesem Mac angemeldet ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se résout quand l’utilisateur pour qui ce service fonctionne a ouvert une session sur ce Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスを実行するユーザがこの Mac にログインすると解消します。"
+          }
+        }
+      }
+    },
+    "New work was paused from this Mac; it clears when work is resumed there.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New work was paused from this Mac; it clears when work is resumed there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El trabajo nuevo se pausó desde este Mac; se resuelve cuando se reanuda allí."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Arbeit wurde an diesem Mac pausiert; das behebt sich, sobald sie dort fortgesetzt wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les nouvelles tâches ont été mises en pause depuis ce Mac ; cela se résout quand elles y reprennent."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい作業はこの Mac から一時停止されました。この Mac で再開すると解消します。"
+          }
+        }
+      }
+    },
+    "This Mac asked the service to stop after its current work; only a resume clears it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac asked the service to stop after its current work; only a resume clears it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac pidió al servicio que se detenga tras su trabajo actual; solo reanudar lo resuelve."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac hat den Dienst gebeten, nach der aktuellen Arbeit zu stoppen; nur Fortsetzen behebt das."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce Mac a demandé au service de s’arrêter après son travail en cours ; seule une reprise le résout."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac がサービスに現在の作業後の停止を求めました。再開した場合のみ解消します。"
+          }
+        }
+      }
+    },
+    "Expanded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desplegado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgeklappt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contraído"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingeklappt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折りたたみ"
+          }
+        }
+      }
+    },
+    "%lld issues": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld issue"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld issues"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld problema"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld problemas"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Problem"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Probleme"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld problème"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld problèmes"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "問題 %lld 件"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

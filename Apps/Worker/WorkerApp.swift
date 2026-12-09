@@ -190,7 +190,8 @@ struct WorkerOptions: Equatable {
     @MainActor func exportAll() async throws {
         guard let capture, let name = serviceFixture else { try export(); return }
         let connection = try await ServiceMenuFixture.connection(name)
-        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name))
+            .write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(ServiceMenuFixture.record(name, connection)).write(to: URL(fileURLWithPath: stateOutput))

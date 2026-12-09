@@ -35,8 +35,11 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-20 made a paired Mac's one simulator place the largest thing in its menu, and is
-in `~/BuildDrive/evidence/signalbox-worker/S-20-review-set/`. It supersedes the set made when S-19 showed an
+The current set was made when S-21 folded the real menu's blockers into one line that opens on what would clear
+each, and is in `~/BuildDrive/evidence/signalbox-worker/S-21-review-set/`. It supersedes the set made when S-20
+made a paired Mac's one simulator place the largest thing in its menu,
+`~/BuildDrive/evidence/signalbox-worker/S-20-review-set/`, whose real menu still lists every blocker as a line under
+New work blocked; the set made when S-19 showed an
 unpaired Mac's setup as three numbered steps, `~/BuildDrive/evidence/signalbox-worker/S-19-review-set/`, whose
 paired real menu still says occupancy and the last-known work as lines among the readiness details; the set made when S-18 made the real
 menu open on this Mac's name and one status, `~/BuildDrive/evidence/signalbox-worker/S-18-review-set/`, whose
@@ -62,7 +65,7 @@ test fails if a fixture is added and left out.
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 1 | readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
-| Setup failure | 10 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
+| Setup failure | 11 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read, and paired with three blockers, its list open; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
@@ -296,6 +299,30 @@ draining on release, is F-09's remaining work: a picture draws only the final fr
 Not in any picture: whether the place reads at a glance, the real menu on a Mac, and the installed menu, which
 this slice did not change or look at.
 
+## Blockers fold into one line (S-21)
+
+The reasons this Mac cannot take work were a line each under New work blocked, at the weight of every other line.
+They are now one line, **Can't take work** and its count of issues (`Can't take work · 3 issues`), in the attention
+colour with the status's own symbol and a chevron, and it replaces New work blocked. In the menu a person opens
+the line starts closed. Opened, it lists each blocker, still in its own words and in attention, and under each one
+sentence in the caption colour saying what would clear it, and only what is true: the lease line says the lease
+must be readable and this Mac enrolled with it, and that no step in this app enrols it yet (F-02's remaining work);
+pause and drain say they were asked for at this Mac; a held simulator says it is in use. Only the power blocker has
+a button, **Allow work on battery**, beside it, which sets the menu's existing battery preference; no other action
+was added. While that button is shown, the battery switch further down is not drawn a second time with the same
+words; S-22 gives the switch its permanent home in Settings. With nothing to list, as when contact is not current,
+the line is the words alone with nothing to open. `Execution disabled` stays as S-18 left it, and the count follows
+each language's own plural rule.
+
+One state was added, `service-connected-blocked`: a paired Mac with the two blockers of the menu Greg reviewed
+(no environment from a Studio, no lease observation) and on battery with battery work not allowed, drawn open so
+the sentences can be seen. Every other real menu draws its line closed, as a person first sees it: the busy and
+lease-unknown menus read `Can't take work · 1 issue`. The readiness pictures draw their list open, with each
+sentence and no button, since they set nothing.
+
+Not in any picture: pressing the line to open it, which a picture cannot show (a test presses it, as VoiceOver
+does); the real menu on a Mac; and the installed menu, which this slice did not change or look at.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -358,6 +385,19 @@ band of its inside that is the surface when free, the fill when held (the job th
 unconfirmed when unknown (its word in unconfirmed and the last-known work as the last known); and no occupancy or
 `Last-known work` line in the real menu, while the readiness pictures keep theirs and a Mac in setup draws no
 place. The source scan counts the place's view among those that draw the place.
+
+Since S-21 `BlockerAdviceTests` holds that every one of Core's blockers has its own one-sentence remedy with words
+in all five languages, so a blocker Core adds fails there rather than showing an empty line; that only the power
+blocker offers an action, Allow work on battery; and that the count has one English form for one and another for
+several, carries its number in every language and has no plural in Japanese. `InterfaceStateTests` reads
+`service-connected-blocked`, dark and light: drawn open, the line (a button VoiceOver hears as expanded), then each
+blocker's label and its remedy, with the one button straight after the power blocker's remedy and no battery switch;
+the line and the labels in attention and the remedies not; drawn closed, as the menu starts, the line alone (heard
+as collapsed) with no blocker, remedy or button in the accessibility tree. The busy and lease-unknown menus count
+their blocker without listing it, only the blocked fixture is drawn open, the readiness pictures list theirs open
+with no button, and the blocked menu says its line and remedies in each language's own words. The list itself,
+hosted offscreen and pressed as an assistive client presses it, opens on the first press and its button sets battery
+work allowed once. `New work blocked` is gone, so the earlier checks for it now look for Can't take work.
 
 ## Limits
 

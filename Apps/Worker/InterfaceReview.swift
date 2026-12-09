@@ -119,10 +119,11 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "connected-no-identity", shows: "The real menu connected to a stand-in service on a Mac with no link identity yet: it opens on the name of this Mac and Setup, the first step ticked and the second current, its button making the identity."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, and the place hatched and reading Unknown, never drawn as free."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-blocked", shows: "The real menu of a paired Mac with three blockers, drawn open: the one line Can't take work · 3 issues, then each blocker with the sentence saying what would clear it, and Allow work on battery beside the power blocker."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
-        .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: new work blocked, Environment mismatch."),
-        .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: new work blocked, with the reason."),
-        .init(family: .setupFailure, kind: .readiness, fixture: "lease-unknown", shows: "The simulator lease cannot be read: new work blocked and occupancy unknown."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: Can't take work, Environment mismatch and what would clear it."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: Can't take work, with the reason and what would clear it."),
+        .init(family: .setupFailure, kind: .readiness, fixture: "lease-unknown", shows: "The simulator lease cannot be read: Can't take work, with the reason and what would clear it, and occupancy unknown."),
         .init(family: .setupFailure, kind: .execution, fixture: "refused", shows: "An order for simulator UI tests is refused, because they are not enabled."),
         .init(family: .failedAttempt, kind: .execution, fixture: "failed", shows: "A unit partition finished with one failing test, named in full."),
         .init(family: .failedAttempt, kind: .receipt, fixture: "failed", shows: "The same failure with its evidence receipt: the failed test, the raw result and the logs."),
@@ -190,7 +191,7 @@ final class PreviewServiceTransport: ServiceTransport {
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
-                        "connected-busy", "connected-lease-unknown"]
+                        "connected-busy", "connected-lease-unknown", "connected-blocked"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -209,7 +210,7 @@ enum ServiceMenuFixture {
         case "not-installed": .missing
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
-        case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown": .enabled
+        case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked": .enabled
         default: nil
         }
     }
@@ -248,20 +249,30 @@ enum ServiceMenuFixture {
                 observedAtNanoseconds: base.event.observedAtNanoseconds, receivedAtNanoseconds: base.event.receivedAtNanoseconds, kind: .full, values: values),
                 controllerContactAgeNanoseconds: 0)
         case "connected-lease-unknown": return ReadinessFixture.publication("lease-unknown")
+        case "connected-blocked":
+            // The two blockers of the menu Greg reviewed on 2026-12-09, no environment from a Studio and no lease
+            // observation, and this Mac on battery with battery work not allowed (S-21).
+            let blocked = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host(power: false)),
+                leases: FixtureLeaseReadinessObserver(value: nil)).collect(policy: nil, batteryAllowed: false)
+            let base = ReadinessFixture.publication("capabilities")
+            return .init(report: blocked, event: base.event, controllerContactAgeNanoseconds: 0)
         default: return ReadinessFixture.publication("capabilities")
         }
     }
+    /// Whether a capture draws the blocker list open. Only the blocked menu is drawn open, to show what would clear
+    /// each blocker; every other state draws the list as the menu starts it, closed (S-21).
+    static func drawnOpen(_ name: String) -> Bool { name == "connected-blocked" }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
         Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection), session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
     }
 }
 @MainActor enum NativeServiceMenuCapture {
-    static func png(connection: ServiceConnection, language: String, dark: Bool) throws -> Data {
+    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 0) {
             Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 20).padding(.top, 20)
-            WorkerServiceMenu(connection: connection, language: language)
+            WorkerServiceMenu(connection: connection, language: language, blockersExpanded: blockersExpanded)
         }.frame(width: 440, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))

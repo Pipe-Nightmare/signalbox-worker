@@ -56,6 +56,16 @@ private struct Element: Equatable, CustomStringConvertible {
         for child in children { found += elements(child) }
         return found
     }
+    /// Presses the first button labelled `label`, as an assistive client does. False when there is none.
+    static func press(_ root: Any, _ label: String) -> Bool {
+        guard let object = root as? NSObject else { return false }
+        if string(object, "accessibilityRole") == "AXButton", string(object, "accessibilityLabel") == label,
+           object.responds(to: NSSelectorFromString("accessibilityPerformPress")) {
+            return (object.value(forKey: "accessibilityPerformPress") as? Bool) ?? true
+        }
+        let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
+        return children.contains { press($0, label) }
+    }
 }
 
 /// One export as the launcher made it: the picture, the state record, and what the drawn view said.
@@ -197,7 +207,7 @@ private struct Box {
 }
 
 /// The readiness panel's occupancy captions drawn in a picture, leaving out the line a held place's blocker draws in
-/// the same words as the held caption.
+/// the same words as the held caption. Since S-21 the real menu lists that blocker only when its list is open.
 private func occupancyLines(_ drawn: Drawn) -> [String] {
     let captions = ["Simulator capacity occupied", "Simulator capacity observed available", "Occupancy unknown"]
     var said = drawn.texts.filter { captions.contains($0) }
@@ -290,7 +300,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("connected-unpaired", .enabled, "Service connected", .setup, "Unpaired"),
             // A paired Mac at work, and one whose lease cannot be read (S-20).
             ("connected-busy", .enabled, "Service connected", .working, "Paired controller"),
-            ("connected-lease-unknown", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
+            ("connected-lease-unknown", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            // A paired Mac with three blockers, its list drawn open (S-21).
+            ("connected-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -382,15 +394,16 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(ready.has("Current observation") && ready.has("Environment eligible — execution disabled") && ready.mentions("Xcode 26.1"), "\(ready.texts)")
         #expect(stale.has("Contact stale") && !stale.has("Contact unavailable") && gone.has("Contact unavailable"), "\(stale.texts)")
         for drawn in [stale, gone] {
-            #expect(drawn.has("Last-known work: Supplied work — retain during contact gaps") && drawn.has("New work blocked"), "\(drawn.texts)")
+            #expect(drawn.has("Last-known work: Supplied work — retain during contact gaps") && drawn.mentions("Can't take work"), "\(drawn.texts)")
             #expect(!drawn.has("Current observation") && !drawn.has("Controller contact current") && !drawn.has("Environment eligible — execution disabled"))
         }
 
         // Setup failures name what is missing.
         let runtime = try await shown("readiness-missing-runtime"), power = try await shown("readiness-power-loss"), lease = try await shown("readiness-lease-unknown")
-        #expect(runtime.has("New work blocked") && runtime.has(ReadinessBlocker.environmentMismatch.label) && runtime.has("Simulator runtimes: 0"), "\(runtime.texts)")
-        #expect(power.has("New work blocked") && power.has(ReadinessBlocker.externalPowerRequired.label), "\(power.texts)")
-        #expect(lease.has("New work blocked") && lease.has(ReadinessBlocker.leaseUnavailable.label) && lease.has("Occupancy unknown"), "\(lease.texts)")
+        // Since S-21 New work blocked is the one line Can't take work.
+        #expect(runtime.mentions("Can't take work") && runtime.has(ReadinessBlocker.environmentMismatch.label) && runtime.has("Simulator runtimes: 0"), "\(runtime.texts)")
+        #expect(power.mentions("Can't take work") && power.has(ReadinessBlocker.externalPowerRequired.label), "\(power.texts)")
+        #expect(lease.mentions("Can't take work") && lease.has(ReadinessBlocker.leaseUnavailable.label) && lease.has("Occupancy unknown"), "\(lease.texts)")
         let absent = try await shown("service-not-installed"), approval = try await shown("service-approval-required")
         let lost = try await shown("service-unavailable"), connected = try await shown("service-connected")
         // Since S-19 the registration line and Install service give way to step 1 where there is one.
@@ -657,11 +670,11 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             let gone = try await draw(state("readiness-unavailable"), dark: dark, in: scratch)
             for line in lines(gone, "Contact unavailable") { #expect(try inked(gone, line, .stale, dark: dark) == 0, "readiness-unavailable \(name)") }
 
-            // A blocker stops new work: New work blocked and every blocker's line take attention.
+            // A blocker stops new work: the one line Can't take work (S-21) and every blocker's line take attention.
             for stem in ["readiness-missing-runtime", "readiness-power-loss"] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
-                let blocked = try #require(lines(drawn, "New work blocked").first, "\(stem): \(drawn.texts)")
-                #expect(try inked(drawn, blocked, .attention, dark: dark) >= 20, "\(stem) \(name): New work blocked")
+                let blocked = try #require(lines(drawn, "Can't take work · 1 issue").first, "\(stem): \(drawn.texts)")
+                #expect(try inked(drawn, blocked, .attention, dark: dark) >= 20, "\(stem) \(name): Can't take work")
                 let reasons = ReadinessBlocker.allCases.flatMap { lines(drawn, $0.label) }
                 #expect(!reasons.isEmpty, "\(stem): \(drawn.texts)")
                 for line in reasons { #expect(try inked(drawn, line, .attention, dark: dark) >= 20, "\(stem) \(name): \(line.text)") }
@@ -846,6 +859,95 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             let ready = try await draw(state("readiness-capabilities"), dark: dark, in: scratch), stale = try await draw(state("readiness-stale"), dark: dark, in: scratch)
             #expect(occupancyLines(ready) == ["Simulator capacity observed available"] && stale.mentions("Last-known work: ") && !ready.has("Simulator"), "\(look)")
         }
+    }
+
+    @Test func blockersFoldIntoOneLineThatOpensOnWhatToDo() async throws {
+        let blockers: [ReadinessBlocker] = [.externalPowerRequired, .leaseUnavailable, .requirementsUnknown]
+        let summary = "Can't take work · 3 issues"
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            // Drawn open: the one line, then each blocker's label and what would clear it, and the one button beside
+            // the power blocker. The battery switch is not drawn a second time with the same words.
+            let open = try await draw(state("service-connected-blocked"), dark: dark, in: scratch)
+            let shown = open.elements.filter { $0.role != "AXImage" }
+            let at = try #require(shown.firstIndex { $0.text == summary }, "\(look): \(open.texts)")
+            #expect(shown[at].role == "AXButton" && shown[at].value == "Expanded", "\(look): \(shown[at])")
+            var listed: [String] = []
+            for blocker in blockers {
+                listed += [blocker.label, BlockerAdvice.remedy(blocker)] + (blocker == .externalPowerRequired ? ["Allow work on battery"] : [])
+            }
+            #expect(Array(shown.dropFirst(at + 1).prefix(listed.count).map(\.text)) == listed, "\(look): \(shown.map(\.text))")
+            #expect(open.all("AXButton").filter { $0.label == "Allow work on battery" }.count == 1 && open.all("AXCheckBox").isEmpty, "\(look): \(open.elements)")
+            #expect(!open.has("New work blocked") && open.has("Can't take work"), "\(look): the status still says it")
+            // The line is in attention with its symbol; what would clear a blocker is a caption, never attention.
+            #expect(try inked(open, shown[at], .attention, dark: dark) >= 20, "\(look): \(summary) is not in attention")
+            for blocker in blockers {
+                let remedy = try #require(lines(open, BlockerAdvice.remedy(blocker)).first)
+                #expect(try inked(open, remedy, .attention, dark: dark) == 0 && inked(open, try #require(lines(open, blocker.label).first), .attention, dark: dark) >= 20, "\(look): \(blocker)")
+            }
+
+            // The menu a person opens starts closed: the one line only, and no blocker in the accessibility tree.
+            let connection = try await ServiceMenuFixture.connection("connected-blocked")
+            var closed: [Element] = []
+            NativePairingCapture.inspector = { view in closed = Reader.elements(view) }
+            defer { NativePairingCapture.inspector = nil }
+            _ = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: dark)
+            let line = try #require(closed.first { $0.text == summary }, "\(look): \(closed.map(\.text))")
+            #expect(line.role == "AXButton" && line.value == "Collapsed", "\(look): \(line)")
+            for blocker in blockers { #expect(!closed.contains { $0.text == blocker.label || $0.text == BlockerAdvice.remedy(blocker) }, "\(look): \(blocker)") }
+            #expect(!closed.contains { $0.text == "Allow work on battery" } && !closed.contains { $0.text == "New work blocked" }, "\(look): \(closed.map(\.text))")
+        }
+        // Every other real menu draws its list as the menu starts it, closed; a held place's blocker is counted, not listed.
+        let busy = try await draw(state("service-connected-busy"), in: scratch), unknown = try await draw(state("service-connected-lease-unknown"), in: scratch)
+        #expect(busy.has("Can't take work · 1 issue") && !busy.has(ReadinessBlocker.capacityOccupied.label), "\(busy.texts)")
+        #expect(unknown.has("Can't take work · 1 issue") && !unknown.has(ReadinessBlocker.leaseUnavailable.label), "\(unknown.texts)")
+        #expect(ServiceMenuFixture.names.filter(ServiceMenuFixture.drawnOpen) == ["connected-blocked"])
+        // A readiness picture lists its blockers open, each with what would clear it, and offers nothing to press.
+        let power = try await draw(state("readiness-power-loss"), in: scratch)
+        let said = power.elements.filter { $0.role != "AXImage" }.map(\.text)
+        let at = try #require(said.firstIndex(of: "Can't take work · 1 issue"), "\(said)")
+        #expect(Array(said.dropFirst(at + 1).prefix(2)) == [ReadinessBlocker.externalPowerRequired.label, BlockerAdvice.remedy(.externalPowerRequired)], "\(said)")
+        #expect(power.buttons == ["Can't take work · 1 issue"] && power.has("External power required"), "\(power.elements)")
+        // In every language the line is that language's words, never the English key.
+        for language in WorkerStrings.languages.dropFirst() {
+            let drawn = try await draw(state("service-connected-blocked"), language: language, in: scratch)
+            #expect(drawn.has(BlockerAdvice.summary(blockers, language)) && drawn.has(WorkerStrings.text(BlockerAdvice.remedy(.leaseUnavailable), language)), "\(language): \(drawn.texts)")
+            #expect(!drawn.has(summary) && !drawn.has(BlockerAdvice.remedy(.leaseUnavailable)), "\(language)")
+        }
+    }
+
+    @Test func theBlockerLineOpensAndItsButtonAllowsWorkOnBattery() async throws {
+        // The list itself, hosted offscreen and pressed as an assistive client presses it: no window is shown.
+        Reader.switchOn()
+        final class Count { var value = 0 }
+        let allowed = Count()
+        let blockers: [ReadinessBlocker] = [.externalPowerRequired, .paused]
+        let hosting = NSHostingView(rootView: BlockerList(blockers: blockers, language: "en", allowBattery: { allowed.value += 1 })
+            .padding(20).frame(width: 440, alignment: .topLeading))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = hosting
+        defer { window.contentView = nil; window.close() }
+        hosting.frame = NSRect(x: 0, y: 0, width: 440, height: 400); hosting.layoutSubtreeIfNeeded()
+        let summary = "Can't take work · 2 issues"
+        let before = Reader.elements(hosting)
+        #expect(before.map(\.text) == [summary] && before.first?.value == "Collapsed", "\(before)")
+        #expect(Reader.press(hosting, summary))
+        var after: [Element] = []
+        for _ in 0..<20 where !after.contains(where: { $0.text == "Allow work on battery" }) {
+            try await Task.sleep(for: .milliseconds(50)); hosting.layoutSubtreeIfNeeded(); after = Reader.elements(hosting)
+        }
+        #expect(after.map(\.text) == [summary, blockers[0].label, BlockerAdvice.remedy(blockers[0]), "Allow work on battery", blockers[1].label, BlockerAdvice.remedy(blockers[1])], "\(after)")
+        #expect(after.first?.value == "Expanded" && allowed.value == 0)
+        #expect(Reader.press(hosting, "Allow work on battery"))
+        #expect(allowed.value == 1)
+        // With nothing to set, the power blocker offers no button.
+        let quiet = NSHostingView(rootView: BlockerList(blockers: blockers, expanded: true, language: "en").frame(width: 440))
+        quiet.frame = NSRect(x: 0, y: 0, width: 440, height: 400); quiet.layoutSubtreeIfNeeded()
+        #expect(Reader.elements(quiet).filter { $0.role == "AXButton" }.map(\.label) == [summary], "\(Reader.elements(quiet))")
+        // With no blocker to list, new work is still stopped: the words alone, with nothing to open.
+        let none = NSHostingView(rootView: BlockerList(blockers: [], expanded: true, language: "en").frame(width: 440))
+        none.frame = NSRect(x: 0, y: 0, width: 440, height: 200); none.layoutSubtreeIfNeeded()
+        #expect(Reader.elements(none).map(\.text) == ["Can't take work"] && Reader.elements(none).allSatisfy { $0.role != "AXButton" }, "\(Reader.elements(none))")
     }
 
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
