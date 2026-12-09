@@ -68,7 +68,8 @@ struct FixtureSessionTests {
             for dark in [false, true] {
                 let data = try NativeWorkerCapture.png(state: state, language: language, dark: dark)
                 let image = try #require(NSBitmapImageRep(data: data))
-                #expect(image.pixelsWide == 880)
+                // The fixture menu is drawn at the menu's 290 points since S-24.
+                #expect(image.pixelsWide == Int(MenuFooter.width * 2))
                 #expect(image.pixelsHigh > 600)
             }
         }

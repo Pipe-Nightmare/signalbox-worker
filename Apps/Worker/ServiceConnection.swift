@@ -235,9 +235,10 @@ struct WorkerServiceMenu: View {
                         EmptyView()
                     }
                 }
-            } else if connection.session != nil {
+            } else if connection.session != nil, connection.pairing.candidate != nil {
+                // A code to compare is still shown; a paired Mac's controller, and Not paired, are the footer's (S-24).
                 pairingView(inSetupStep: false)
-            } else { Label(text("Unpaired"), systemImage: "link.badge.plus") }
+            }
             // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines. This
             // Mac's facts, its session and key, the battery switch and Stop idle service are in Settings (S-22).
             ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
@@ -247,10 +248,10 @@ struct WorkerServiceMenu: View {
             if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
-            Button(text("Refresh service")) { Task { await connection.refresh() } }
-            OpenSettingsButton(language: language)
-            Text(text("Quitting closes only this menu")).font(.caption)
-        }.padding(20).frame(width: 440, alignment: .leading)
+            // No Refresh service: the task below asks every five seconds. The footer names the paired Studio, then
+            // Settings… and Quit menu, whose help says the service keeps running (S-24).
+            MenuFooter(studio: MenuFooter.studio(connection.pairing, language: language), language: language)
+        }.padding(20).frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .task {
                 while !Task.isCancelled {

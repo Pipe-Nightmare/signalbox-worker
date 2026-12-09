@@ -311,11 +311,11 @@ enum SettingsFixture {
             Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 20).padding(.top, 20)
             WorkerServiceMenu(connection: connection, language: language, blockersExpanded: blockersExpanded)
-        }.frame(width: 440, alignment: .leading)
+        }.frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
-        return try NativePairingCapture.render(view)
+        return try NativePairingCapture.render(view, width: MenuFooter.width)
     }
 }
 

@@ -34,8 +34,7 @@ struct WorkerMenu: View {
                     Text(text("Signalbox Worker")).font(.headline).accessibilityAddTraits(.isHeader)
                     Text(text("Fixture preview")).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 }
-                Spacer()
-                Label(text("Unpaired"), systemImage: "link.badge.plus").font(.callout)
+                // Not paired is the footer's to say since S-24, as in the real menu.
             }
             Hairline()
             Text(text(state.statusKey)).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -58,14 +57,54 @@ struct WorkerMenu: View {
             Label(text("Execution disabled"), systemImage: "hand.raised").font(.callout)
             Text(text("No service installed by this preview")).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 .fixedSize(horizontal: false, vertical: true)
+            MenuFooter(studio: MenuFooter.studio(nil, language: language), language: language)
         }
-        .padding(20).frame(width: 440, alignment: .leading)
+        .padding(20).frame(width: MenuFooter.width, alignment: .leading)
         .foregroundStyle(Palette.text.color).background(Palette.surface.color)
+    }
+}
+/// The one row both menus end in (S-24): the paired Studio, or Not paired, then Settings… and Quit menu. Quitting
+/// closes only the menu; the per-user service keeps running, so the button says so in its help, not in a caption.
+struct MenuFooter: View {
+    /// Both menus are this many points wide (S-24); every other panel stays 440.
+    static let width: CGFloat = 290
+    /// What the footer says of the Studio and, when it names an address, the pairing status as help.
+    struct Studio: Equatable {
+        let words: String
+        var help: String? = nil
+    }
+    /// The paired controller's address when the service reports one; a paired Mac whose service reports none is
+    /// named by its pairing status (Paired controller, Controller connected, Paired controller unavailable), never by
+    /// the controller's installation identifier, which belongs in Settings; anything else is Not paired.
+    static func studio(_ pairing: PairingSnapshot?, language: String) -> Studio {
+        guard let pairing, pairing.controller != nil else { return Studio(words: WorkerStrings.text("Not paired", language)) }
+        let status = WorkerStrings.text(pairing.status, language)
+        guard let address = pairing.address, !address.isEmpty else { return Studio(words: status) }
+        return Studio(words: address, help: status)
+    }
+    let studio: Studio
+    var language = "en"
+    private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Hairline()
+            HStack(alignment: .center, spacing: 8) {
+                // A long name wraps over lines rather than pushing the two buttons past the edge.
+                Text(studio.words).font(.caption).foregroundStyle(Palette.secondaryText.color).help(studio.help ?? "")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                // The footer is the quiet end of the menu: two plain controls in the text colour, at the caption's
+                // size, beside the Studio's name in the caption colour.
+                OpenSettingsButton(language: language).fixedSize()
+                Button(text("Quit menu")) { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q").help(text("Closes only this menu. The service keeps running.")).fixedSize()
+            }.buttonStyle(.borderless).font(.caption)
+        }
     }
 }
 @MainActor enum NativeWorkerCapture {
     static func png(state: WorkerState, language: String, dark: Bool) throws -> Data {
         try NativePairingCapture.render(WorkerMenu(state: state, language: language)
-            .environment(\.locale, Locale(identifier: language)).environment(\.colorScheme, dark ? .dark : .light))
+            .environment(\.locale, Locale(identifier: language)).environment(\.colorScheme, dark ? .dark : .light), width: MenuFooter.width)
     }
 }

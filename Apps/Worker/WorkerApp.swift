@@ -231,7 +231,7 @@ struct WorkerOptions: Equatable {
                     let view = WorkerServiceMenu(connection: connection, language: command.language)
                         .environment(\.locale, Locale(identifier: command.language))
                         .environment(\.colorScheme, command.dark ? .dark : .light)
-                    guard let data = try? NativePairingCapture.render(view) else { exit(1) }
+                    guard let data = try? NativePairingCapture.render(view, width: MenuFooter.width) else { exit(1) }
                     FileHandle.standardOutput.write(data)
                 } else if let data = try? JSONEncoder().encode(record) {
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
@@ -259,14 +259,9 @@ struct WorkerOptions: Equatable {
     }
     var body: some Scene {
         MenuBarExtra("Signalbox Worker", image: "SignalboxMenuBar") {
-            // The stack is the one the window would make of these three on its own, so nothing moves; it is
-            // written out so the divider and the Quit row stand on the surface as the menu above them does.
-            VStack {
-                if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
-                else { WorkerServiceMenu(connection: service, language: options.language) }
-                Hairline()
-                Button(WorkerStrings.text("Quit", options.language)) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
-            }.foregroundStyle(Palette.text.color).background(Palette.surface.color)
+            // Each menu ends in its own footer (S-24), with Quit menu in it, so the scene adds no row of its own.
+            if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
+            else { WorkerServiceMenu(connection: service, language: options.language) }
         }.menuBarExtraStyle(.window)
         // This Mac's details (S-22), opened from the menu's Settings…. It reads the menu's own connection, so it opens
         // no other connection and asks the service nothing on a timer of its own.

@@ -55,7 +55,7 @@ struct ReadinessView: View {
                 // whose status already says it, and keeps its age as help; a readiness picture still says it is current.
                 if late, let age = Self.lastHeard(contact) {
                     Label(Self.heard(age, language), systemImage: "clock.badge.exclamationmark")
-                        .foregroundStyle(Palette.contact(stale: true).color)
+                        .foregroundStyle(Palette.contact(stale: true).color).fixedSize(horizontal: false, vertical: true)
                 } else if showsDetails && current && !contact.source.snapshotRequired && !late {
                     Label(text("Current observation"), systemImage: "checkmark.circle")
                         .help(Self.lastHeard(contact).map { Self.heard($0, language) } ?? "")
@@ -65,8 +65,9 @@ struct ReadinessView: View {
                 if contact.controllerAgeNanoseconds == nil { Text(text("Controller contact unknown")) }
                 if let report = contact.report {
                     if report.eligible && current {
+                        // It wraps at the menu's 290 points (S-24); fixed to its wrapped height, it is measured as drawn.
                         Label(text("Environment eligible — execution disabled"), systemImage: "hand.raised")
-                            .foregroundStyle(Palette.admission(blocked: false).color)
+                            .foregroundStyle(Palette.admission(blocked: false).color).fixedSize(horizontal: false, vertical: true)
                     } else {
                         // One line that opens on what would clear each reason, in place of a line per blocker (S-21).
                         BlockerList(blockers: report.blockers, expanded: blockersExpanded, language: language,

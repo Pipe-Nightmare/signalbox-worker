@@ -62,7 +62,8 @@ struct PairingView: View {
                 // The status above already says the identity is required; the button is what to do about it.
                 Button(text("Create this Mac's identity")) { createIdentity() }
             } else {
-                Text(text("Enter the Studio address to request pairing")).font(.callout)
+                // At the menu's 290 points this wraps rather than being cut short (S-24).
+                Text(text("Enter the Studio address to request pairing")).font(.callout).fixedSize(horizontal: false, vertical: true)
                 TextField(text("Studio address"), text: $host).accessibilityLabel(text("Studio address"))
                 TextField(text("Port"), text: $port).accessibilityLabel(text("Port"))
                 Button(text("Request pairing")) {
@@ -90,18 +91,20 @@ struct PairingView: View {
     /// A review seam. When set, it is handed the very view about to be drawn, laid out, so a check can read
     /// what a person and VoiceOver are given instead of a model of it. Nothing in the app sets it.
     static var inspector: ((NSView) -> Void)?
-    static func render<V: View>(_ view: V) throws -> Data {
+    /// Draws a panel `width` points wide at two pixels to the point. The menus are `MenuFooter.width` (S-24); every
+    /// other panel keeps 440.
+    static func render<V: View>(_ view: V, width: CGFloat = 440) throws -> Data {
         // TextField is backed by AppKit and cannot be flattened by ImageRenderer.
         // Host offscreen without ordering a window or driving the user's pointer.
         let hosting = NSHostingView(rootView: view)
         let height = ceil(hosting.fittingSize.height)
-        let frame = NSRect(x: 0, y: 0, width: 440, height: height)
+        let frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = hosting
         defer { window.contentView = nil; window.close() }
         hosting.frame = frame; hosting.layoutSubtreeIfNeeded()
         inspector?(hosting)
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 880, pixelsHigh: Int(height * 2),
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2), pixelsHigh: Int(height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw PairingFailure.unavailable }
         bitmap.size = frame.size
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)

@@ -31,13 +31,16 @@ English, each with its state record as JSON, then light again in Spanish, German
 pictures side by side under one sentence saying what the picture shows, and says at the top that acceptance is
 pending. It refuses a folder that already exists.
 
-Every picture is drawn headlessly by the app from the same SwiftUI views it shows, 440 points wide as the menu
-is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
+Every picture is drawn headlessly by the app from the same SwiftUI views it shows, at two pixels to the point:
+the two menus, the real one (`service-*`) and the fixture one, 290 points wide as the menu is since S-24, and every
+other panel 440 points. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-23 made contact ages appear only when contact is stale, and is in
-`~/BuildDrive/evidence/signalbox-worker/S-23-review-set/`; its `service-connected-stale` picture is the stale real
-menu. It supersedes the set made when S-22 moved this Mac's details out of the real menu into a Settings window,
+The current set is the menu hierarchy's set, made when S-24, the last of S-18 to S-24, drew both menus 290 points
+wide, each ending in one footer, and is in `~/BuildDrive/evidence/signalbox-worker/S-24-review-set/`. It supersedes
+the set made when S-23 made contact ages appear only when contact is stale,
+`~/BuildDrive/evidence/signalbox-worker/S-23-review-set/`, whose menus are still 440 points wide with Refresh service,
+Settings… and the Quitting caption at the end; the set made when S-22 moved this Mac's details out of the real menu into a Settings window,
 `~/BuildDrive/evidence/signalbox-worker/S-22-review-set/`, whose current real menu still prints Current observation,
 Observation age: 0 seconds ago and a controller line; the set made when S-21 folded the real menu's blockers into one line that opens on what would clear each,
 `~/BuildDrive/evidence/signalbox-worker/S-21-review-set/`, whose real menu still shows the session identifier,
@@ -169,8 +172,8 @@ How readable each is on the surface, as a contrast ratio (WCAG 2; 4.5 to 1 is th
 Text is held to 4.5 to 1 by a test. The caption ratios are written here, not forced; a test fails if they
 change and this table does not.
 
-Not in any picture: the real menu's own window, and the divider and Quit row under the menu, which now stand
-on the same surface. Only Greg's look at the real menu shows them.
+Not in any picture: the real menu's own window. Since S-24 the divider and the Quit row are inside the menu's own
+footer, so the pictures draw them; only Greg's look at the real menu shows the window around them.
 
 ## The Studio's status colours (S-17)
 
@@ -396,6 +399,39 @@ both are this Mac's own observation, which is current; that predates this slice 
 
 One state was added, `service-connected-stale`; `readiness-stale` and `readiness-unavailable` now show the one line.
 
+## The menu is 290 points wide and ends in one footer (S-24)
+
+Both menus, the real one and the fixture one, are now **290 points wide**, where they were 440, and each **ends in
+one footer**: a divider, then one row with the paired Studio in the caption colour, then **Settings…** and **Quit
+menu** as two plain controls at the caption's size. Nothing follows Quit
+menu. **Refresh service** is gone, because the menu already asks the service every five seconds, and so is the caption
+**Quitting closes only this menu**: the button now reads Quit menu, keeps its ⌘Q shortcut, and its help text says
+"Closes only this menu. The service keeps running." The scene no longer adds a divider and a Quit row of its own
+under the menu; they are the footer. Text that no longer fits at 290 points wraps; no font was made smaller.
+
+The footer names the Studio in the caption colour: the paired controller's **address** when the service reports one,
+with the pairing status as its help text; **Not paired** when there is no controller. The service does not report an
+address today, so a paired Mac's footer says its pairing status in words, **Paired controller** (or Controller
+connected, or Paired controller unavailable). It never prints the controller's installation identifier, which is a
+UUID and belongs in Settings.
+
+Choices beyond the brief's words: the footer now says the pairing once for the whole menu, so the line a paired Mac's
+menu drew above the readiness panel (the same Paired controller words), the **Unpaired** line of a menu with no
+service, and the **Unpaired** label in the fixture menu's header are gone. The fixture menu ends in the same footer as
+the real one, Not paired, Settings… and Quit menu, because it is the menu the app shows in fixture mode and the
+scene's Quit row moved into the footer; its Settings… opens the same window over a service that is not connected.
+The Settings window stays 440 points: it is a window, not the menu.
+
+What 290 points changed elsewhere, so that text wraps between words and is never cut short or broken inside a word:
+the header keeps this Mac's name and its status on one row when both fit whole, and otherwise puts the status under
+the name (German and French Setup, Can't take work in most languages, and the app's own name before the service has
+said this Mac's); the line Environment eligible — execution disabled, the stale age line and the third setup step's
+sentence Enter the Studio address to request pairing now wrap to as many lines as they need (that sentence was cut
+short with an ellipsis at the new width). The old Quit key left the catalogue; Refresh
+service and the Quitting caption keep their keys because the service lifecycle test still names them.
+
+No state was added; every `service-*` picture and the four fixture-menu pictures are drawn at the new width.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -495,6 +531,16 @@ French and Japanese, the stale menu says it in each language's own words, and th
 one and another for several, carries its number in every language for 0, 1, 2, 5 and 21 and has no plural in
 Japanese. A source scan refuses any view that joins a translated word, ": ", a number and more translated words, or
 uses the old age keys.
+
+Since S-24 `InterfaceStateTests` draws every real-menu and fixture-menu state, dark and light, 290 points wide (580
+pixels) and fitting, and every other state 440: each ends in the Studio's words (Not paired, or the paired one's
+status), Settings… and Quit menu, in that order, on one row below everything else, with nothing after Quit menu; Quit
+menu's help says the service keeps running; no Refresh service and no Quitting caption anywhere. The footer is that
+language's words in Spanish, German, French and Japanese, every state still fits in all five languages, and the
+real menu keeps the same words in the same order with increased contrast and with the largest text, without
+reaching past 290 points. The footer's words come from the pairing: Not paired with no controller, the status when
+no address is reported, an address with the status as help when one is, and never the controller's identifier. The
+three new keys are in all five languages, the old Quit key is out of the catalogue and no view uses it.
 
 ## Limits
 

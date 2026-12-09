@@ -88,6 +88,9 @@ private struct Drawn {
     }
 }
 
+/// How wide a kind of panel is drawn: both menus are 290 points since S-24, every other panel 440.
+private func width(_ kind: ReviewKind) -> CGFloat { [.menu, .service].contains(kind) ? MenuFooter.width : 440 }
+
 @MainActor private func state(_ stem: String) throws -> ReviewState { try #require(InterfaceReview.states.first { $0.stem == stem }, "no state named \(stem)") }
 
 /// Draws one state through the launcher's own arguments and export, and reads the view it drew.
@@ -342,8 +345,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         for state in InterfaceReview.states {
             let name = state.stem
             let light = try await draw(state, in: scratch), dark = try await draw(state, dark: true, in: scratch)
-            #expect(light.image.pixelsWide == 880 && dark.image.pixelsWide == 880 && light.image.pixelsHigh > 300, "\(name)")
-            #expect(light.png != dark.png && light.size == NSSize(width: 440, height: CGFloat(light.image.pixelsHigh) / 2), "\(name)")
+            let wide = Int(width(state.kind) * 2)
+            #expect(light.image.pixelsWide == wide && dark.image.pixelsWide == wide && light.image.pixelsHigh > 300, "\(name)")
+            #expect(light.png != dark.png && light.size == NSSize(width: width(state.kind), height: CGFloat(light.image.pixelsHigh) / 2), "\(name)")
             // The same things in the same order, whichever appearance. A replay makes fresh keys and hashes each
             // time it runs, so the two are compared by what each line is and by every heading and control.
             #expect(light.elements.map(\.role) == dark.elements.map(\.role) && light.headings == dark.headings && light.buttons == dark.buttons,
@@ -367,7 +371,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         func shown(_ stem: String) async throws -> Drawn { try await draw(state(stem), in: scratch) }
         // Work title, stage, occupancy and contact.
         let active = try await shown("active")
-        for text in ["Fixture work", "signalbox-worker", "A fixture job reaches the native menu", "Testing", "Contact unknown", "Occupancy unknown", "Unpaired"] {
+        // Since S-24 the fixture menu, like the real one, says Not paired in its footer.
+        for text in ["Fixture work", "signalbox-worker", "A fixture job reaches the native menu", "Testing", "Contact unknown", "Occupancy unknown", "Not paired"] {
             #expect(active.has(text), "\(text): \(active.texts)")
         }
         let long = try await shown("long-title")
@@ -415,14 +420,15 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         let absent = try await shown("service-not-installed"), approval = try await shown("service-approval-required")
         let lost = try await shown("service-unavailable"), connected = try await shown("service-connected")
         // Since S-19 the registration line and Install service give way to step 1 where there is one.
-        #expect(!absent.has("Service not installed") && !absent.has("Unpaired") && absent.has("Observation unknown") && absent.has("Quitting closes only this menu"), "\(absent.texts)")
-        #expect(absent.buttons == ["Install the service", "Refresh service", "Settings…"], "\(absent.elements)")
-        #expect(lost.buttons == ["Install service", "Refresh service", "Settings…"] && lost.has("Service configuration unavailable") && lost.has("Unpaired"), "\(lost.elements)")
-        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Refresh service", "Settings…"], "\(approval.elements)")
+        // Since S-24 Refresh service and the Quitting caption are gone, and the footer says Not paired.
+        #expect(!absent.has("Service not installed") && !absent.has("Unpaired") && absent.has("Observation unknown") && !absent.has("Quitting closes only this menu"), "\(absent.texts)")
+        #expect(absent.buttons == ["Install the service", "Settings…", "Quit menu"], "\(absent.elements)")
+        #expect(lost.buttons == ["Install service", "Settings…", "Quit menu"] && lost.has("Service configuration unavailable") && lost.has("Not paired") && !lost.has("Unpaired"), "\(lost.elements)")
+        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Settings…", "Quit menu"], "\(approval.elements)")
         // Since S-18 a connected service is the status's to say, not a line of its own.
         #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
         // Since S-22 Unpair controller, Stop idle service, the battery switch and the session are in Settings.
-        #expect(connected.buttons == ["Refresh service", "Settings…"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
+        #expect(connected.buttons == ["Settings…", "Quit menu"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
         #expect(!connected.mentions("Service session") && !connected.mentions(PreviewServiceTransport.session.sessionID.uuidString), "\(connected.texts)")
         let identity = try await shown("pairing-error"), unpaired = try await shown("pairing-unpaired"), pending = try await shown("pairing-pending"), approved = try await shown("pairing-approved")
         #expect(identity.has("Worker identity required") && identity.buttons == ["Create this Mac's identity"], "\(identity.elements)")
@@ -453,7 +459,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let drawn = try await draw(state, language: language, in: scratch)
                 let label = WorkerStrings.text(state.kind.labelKey, language), disabled = WorkerStrings.text("Execution disabled", language)
                 #expect(label != state.kind.labelKey && drawn.has(label) && drawn.has(disabled), "\(state.stem) \(language): \(drawn.texts)")
-                #expect(drawn.image.pixelsWide == 880 && drawn.fits && !drawn.has(state.kind.labelKey), "\(state.stem) \(language)")
+                #expect(drawn.image.pixelsWide == Int(width(state.kind) * 2) && drawn.fits && !drawn.has(state.kind.labelKey), "\(state.stem) \(language)")
                 for section in sections(state.kind) {
                     #expect(drawn.headings.contains(WorkerStrings.text(section, language)), "\(state.stem) \(language): \(drawn.headings)")
                 }
@@ -529,14 +535,16 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
     }
 
     @Test func increasedContrastAndLargerTextKeepTheSameWordsInTheSameOrder() async throws {
-        for stem in ["controls-paused", "readiness-stale", "pairing-pending", "receipt-failed"] {
+        // The real menu is held at its own width (S-24) beside panels at 440.
+        for stem in ["controls-paused", "readiness-stale", "pairing-pending", "receipt-failed", "service-connected-blocked", "service-connected-unpaired"] {
             var contrast: [Element] = []
             let plain = try await draw(state(stem), in: scratch) { view in
                 view.appearance = NSAppearance(named: .accessibilityHighContrastAqua); view.layoutSubtreeIfNeeded()
                 contrast = Reader.elements(view)
             }
             #expect(!contrast.isEmpty && contrast.map(\.description) == plain.elements.map(\.description), "\(stem)")
-            #expect(plain.image.pixelsWide == 880)
+            let kind = try state(stem).kind
+            #expect(plain.image.pixelsWide == Int(width(kind) * 2) && plain.fits, "\(stem)")
         }
         let status = try ControlsFixture.run("paused", scratch: URL(fileURLWithPath: scratch.root)).status
         func measured(_ size: DynamicTypeSize) throws -> (said: [String], height: CGFloat, width: CGFloat) {
@@ -551,6 +559,21 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         }
         let usual = try measured(.large), largest = try measured(.accessibility5)
         #expect(!usual.said.isEmpty && usual.said == largest.said && largest.height >= usual.height && largest.width <= 440.5)
+        // The real menu at its 290 points: larger text wraps and grows taller, it never reaches past the edge.
+        let blocked = try await ServiceMenuFixture.connection("connected-blocked")
+        func menu(_ size: DynamicTypeSize) throws -> (said: [String], height: CGFloat, width: CGFloat) {
+            var said: [String] = [], reach = CGFloat.zero, height = CGFloat.zero
+            NativePairingCapture.inspector = { view in
+                let elements = Reader.elements(view)
+                said = elements.map(\.description); reach = elements.map(\.frame.maxX).max() ?? 0; height = view.frame.height
+            }
+            defer { NativePairingCapture.inspector = nil }
+            _ = try NativePairingCapture.render(WorkerServiceMenu(connection: blocked, language: "de", blockersExpanded: true).dynamicTypeSize(size), width: MenuFooter.width)
+            return (said, height, reach)
+        }
+        let plainMenu = try menu(.large), largestMenu = try menu(.accessibility5)
+        #expect(!plainMenu.said.isEmpty && plainMenu.said == largestMenu.said && largestMenu.height >= plainMenu.height && largestMenu.width <= MenuFooter.width + 0.5,
+                "\(largestMenu.width) \(largestMenu.said)")
     }
 
     @Test func everyAdmissionStandingHasItsOwnSymbol() {
@@ -588,7 +611,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 #expect(caption.count >= 20, "\(name): \(caption.count) pixels in the caption colour")
                 // A divider is a whole row in the hairline colour across the panel, inside its 20-point margins.
                 let hairline = try pixels(drawn.image, of: .hairline, dark: dark)
-                let rows = Dictionary(grouping: hairline, by: \.y).filter { _, row in Set(row.map(\.x)).isSuperset(of: 60..<820) }
+                let rows = Dictionary(grouping: hairline, by: \.y).filter { _, row in Set(row.map(\.x)).isSuperset(of: 60..<(drawn.image.pixelsWide - 60)) }
                 #expect(!rows.isEmpty, "\(name): no row drawn in the hairline colour")
             }
         }
@@ -743,7 +766,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
     @Test func anUnpairedMacShowsSetupAsThreeSteps() async throws {
         let titles = SetupStep.allCases.map(\.key)
-        let menu: Set = ["Refresh service", "Settings…"]
+        let menu: Set = ["Settings…", "Quit menu"]
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
             // Each state lists the three titles in order straight after the caption, the current step's one button
@@ -818,7 +841,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let header = rows(try #require(lines(drawn, "Execution disabled").first), in: drawn).upperBound
                 let found = try pixels(drawn.image, of: Palette.place(lease), dark: dark).filter { $0.y >= header }
                 let place = try #require(Box(found), "\(stem) \(look): no place drawn in \(Palette.place(lease))")
-                #expect(place.height >= Int(SimulatorPlaceView.minimumHeight * 2) - 2 && place.width >= 700, "\(stem) \(look): \(place.width)x\(place.height)")
+                #expect(place.height >= Int(SimulatorPlaceView.minimumHeight * 2) - 2 && place.width >= Int((MenuFooter.width - 40) * 2) - 10, "\(stem) \(look): \(place.width)x\(place.height)")
                 // It is the tallest thing in the menu: no line, button or field is as tall.
                 let shown = drawn.elements.filter { ["AXStaticText", "AXHeading", "AXButton", "AXTextField", "AXCheckBox", "AXImage"].contains($0.role) }
                 let tallest = try #require(shown.max { $0.frame.height < $1.frame.height })
@@ -989,6 +1012,104 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             let drawn = try await draw(state("service-connected"), language: language, in: scratch)
             let words = WorkerStrings.text("Settings…", language)
             #expect(words != "Settings…" && drawn.button(words) != nil && drawn.button("Settings…") == nil, "\(language): \(drawn.buttons)")
+        }
+    }
+
+    @Test func theMenuIs290PointsWideAndEndsInOneFooter() async throws {
+        #expect(MenuFooter.width == 290)
+        let menus = InterfaceReview.states.filter { [.menu, .service].contains($0.kind) }
+        #expect(menus.count == ReviewKind.menu.names.count + ServiceMenuFixture.names.count)
+        for state in menus {
+            // What the footer must say of the Studio: the fixture menu has no service, so it is never paired.
+            let studio = state.kind == .service
+                ? MenuFooter.studio(try await ServiceMenuFixture.connection(state.fixture).pairing, language: "en") : MenuFooter.Studio(words: "Not paired")
+            for dark in [false, true] {
+                let look = state.stem + (dark ? " dark" : " light")
+                let drawn = try await draw(state, dark: dark, in: scratch)
+                #expect(drawn.image.pixelsWide == 580 && drawn.size.width == 290 && drawn.fits, "\(look): \(drawn.size)")
+                // It ends in the one footer: the Studio, then Settings…, then Quit menu, and nothing after Quit menu.
+                let said = drawn.elements.filter { $0.role != "AXImage" }
+                let footer = Array(said.suffix(3))
+                #expect(footer.map(\.text) == [studio.words, "Settings…", "Quit menu"] && footer.map(\.role) == ["AXStaticText", "AXButton", "AXButton"], "\(look): \(said)")
+                #expect(said.filter { $0.text == "Quit menu" || $0.text == "Settings…" }.count == 2, "\(look): \(said)")
+                // One row: the three share the footer's line, and every other element stands above it.
+                let quit = try #require(footer.last)
+                for element in footer { #expect(element.frame.minY < quit.frame.maxY && element.frame.maxY > quit.frame.minY, "\(look): \(element) is not on the footer's row") }
+                let row = footer.map(\.frame.maxY).max() ?? 0
+                for element in said.dropLast(3) { #expect(element.frame.minY >= row - 0.5, "\(look): \(element) is drawn below the footer") }
+                #expect(footer[0].frame.maxX <= footer[1].frame.minX && footer[1].frame.maxX <= quit.frame.minX, "\(look): \(footer.map(\.frame))")
+                // Quitting closes only the menu, and says so as help rather than as a caption.
+                #expect(quit.enabled && quit.help == "Closes only this menu. The service keeps running.", "\(look): \(quit.help)")
+                #expect(!drawn.buttons.contains("Refresh service") && !drawn.mentions("Quitting closes only this menu") && !drawn.has("Quit"), "\(look): \(drawn.elements)")
+            }
+        }
+        // A paired Mac's footer is never a controller identifier: the fixtures carry no address, so their status names it.
+        let connected = try await draw(state("service-connected"), in: scratch)
+        #expect(connected.elements.filter { $0.role != "AXImage" }.suffix(3).first?.text == "Paired controller", "\(connected.texts)")
+        // In every language the footer is that language's words, still last.
+        for language in WorkerStrings.languages.dropFirst() {
+            for stem in ["service-connected", "service-not-installed", "active"] {
+                let drawn = try await draw(state(stem), language: language, in: scratch)
+                let words = try #require(drawn.elements.filter { $0.role != "AXImage" }.suffix(3).map(\.text) as [String]?)
+                let studio = WorkerStrings.text(stem == "service-connected" ? "Paired controller" : "Not paired", language)
+                #expect(words == [studio, WorkerStrings.text("Settings…", language), WorkerStrings.text("Quit menu", language)] && drawn.fits, "\(stem) \(language): \(words)")
+            }
+            // At 290 points the app's name keeps one line: where it and the status do not fit side by side whole, the
+            // status goes under the name rather than either being broken inside a word.
+            let setup = try await draw(state("service-not-installed"), language: language, in: scratch)
+            let name = try #require(lines(setup, "Signalbox Worker").first, "\(language): \(setup.texts)")
+            let status = try #require(lines(setup, WorkerStrings.text("Setup", language)).first, "\(language): \(setup.texts)")
+            #expect(name.frame.height < 36 && status.frame.height < 30, "\(language): name \(name.frame.height) pt, status \(status.frame.height) pt")
+        }
+    }
+
+    @Test func theFooterNamesTheStudioByItsAddressOrItsPairingAndNeverByAnIdentifier() async throws {
+        let approved = try PairingFixture.record(mode: "approved").snapshot, unpaired = try PairingFixture.record(mode: "unpaired").snapshot
+        let pending = try PairingFixture.record(mode: "pending").snapshot
+        #expect(approved.controller != nil && approved.address == nil && unpaired.controller == nil && pending.controller == nil)
+        #expect(MenuFooter.studio(nil, language: "en") == .init(words: "Not paired"))
+        #expect(MenuFooter.studio(unpaired, language: "en") == .init(words: "Not paired") && MenuFooter.studio(pending, language: "en") == .init(words: "Not paired"))
+        // Paired with no address reported: the pairing's own status, never the controller's installation identifier.
+        #expect(MenuFooter.studio(approved, language: "en") == .init(words: "Paired controller"))
+        var gone = approved; gone.status = "Paired controller unavailable"
+        #expect(MenuFooter.studio(gone, language: "en") == .init(words: "Paired controller unavailable"))
+        var blank = approved; blank.address = ""
+        #expect(MenuFooter.studio(blank, language: "en") == .init(words: "Paired controller"))
+        // An address the service reports is the Studio's name in the footer, with the pairing status as help.
+        var addressed = approved; addressed.address = "studio.example"
+        #expect(MenuFooter.studio(addressed, language: "en") == .init(words: "studio.example", help: "Paired controller"))
+        #expect(MenuFooter.studio(addressed, language: "de") == .init(words: "studio.example", help: "Gekoppelter Controller"))
+        #expect(MenuFooter.studio(nil, language: "ja").words == WorkerStrings.text("Not paired", "ja"))
+        // Drawn in the real menu, the address ends the menu's text and its status is the line's help.
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: PreviewServiceTransport(pairing: addressed))
+        await connection.refresh()
+        var elements: [Element] = []
+        Reader.switchOn()
+        NativePairingCapture.inspector = { view in elements = Reader.elements(view) }
+        defer { NativePairingCapture.inspector = nil }
+        _ = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: false)
+        let footer = elements.filter { $0.role != "AXImage" }.suffix(3)
+        #expect(footer.map(\.text) == ["studio.example", "Settings…", "Quit menu"] && footer.first?.help == "Paired controller", "\(elements)")
+        #expect(!elements.contains { $0.text.contains(approved.controller?.machine.installationID.uuidString ?? "-") }, "\(elements)")
+        connection.disconnect()
+    }
+
+    @Test func theFootersWordsAreInAllFiveLanguagesAndTheOldQuitIsGone() throws {
+        for key in ["Quit menu", "Not paired", "Closes only this menu. The service keeps running."] {
+            for language in WorkerStrings.languages {
+                let words = WorkerStrings.text(key, language)
+                #expect(!words.isEmpty && (language == "en") == (words == key), "\(key) \(language): \(words)")
+            }
+        }
+        // The scene's own Quit row moved into the footer as Quit menu, so nothing uses the old key and it left the catalogue.
+        let catalogue = try JSONSerialization.jsonObject(with: Data(contentsOf: repository.appendingPathComponent("Resources/Localizable.xcstrings"))) as? [String: Any]
+        let keys = try #require(catalogue?["strings"] as? [String: Any])
+        #expect(keys["Quit"] == nil && keys["Quit menu"] != nil && keys["Not paired"] != nil)
+        let views = repository.appendingPathComponent("Apps/Worker")
+        for file in try FileManager.default.contentsOfDirectory(atPath: views.path) where file.hasSuffix(".swift") {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            #expect(source.range(of: #""Quit"\s*[,)]"#, options: .regularExpression) == nil, "\(file) still uses the old Quit key")
+            #expect(!source.contains(#""Refresh service""#) && !source.contains(#""Quitting closes only this menu""#), "\(file)")
         }
     }
 

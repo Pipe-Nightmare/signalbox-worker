@@ -96,22 +96,41 @@ struct MenuStatusHeader: View {
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Image("SignalboxLogo").resizable().scaledToFit()
-                    .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
-                    .accessibilityHidden(true)
-                if let name = MacName(pairing: pairing, language: language) {
-                    name
-                } else {
-                    Text(text("Signalbox Worker")).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            // At the menu's 290 points (S-24) the name and the status share a row when both fit whole; when they do
+            // not, as in German and French, the status goes under the name, so neither is broken inside a word.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    logo
+                    name.fixedSize()
+                    Spacer(minLength: 12)
+                    statusWord.fixedSize()
                 }
-                Spacer(minLength: 12)
-                word.font(.headline).fixedSize(horizontal: false, vertical: true).help(heard ?? "")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
+                        logo
+                        name.fixedSize(horizontal: false, vertical: true)
+                    }
+                    statusWord.fixedSize(horizontal: false, vertical: true)
+                }
             }
             Label(text("Execution disabled"), systemImage: "hand.raised").font(.caption)
                 .foregroundStyle(Palette.secondaryText.color)
         }
     }
+    private var logo: some View {
+        Image("SignalboxLogo").resizable().scaledToFit()
+            .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
+            .accessibilityHidden(true)
+    }
+    /// This Mac's eight characters once the service has said them; the app's own name before.
+    @ViewBuilder private var name: some View {
+        if let name = MacName(pairing: pairing, language: language) {
+            name
+        } else {
+            Text(text("Signalbox Worker")).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        }
+    }
+    private var statusWord: some View { word.font(.headline).help(heard ?? "") }
     @ViewBuilder private var word: some View {
         if let place = status.place {
             PlaceLabel(words: text(status.key), symbol: status.symbol, lease: place)
