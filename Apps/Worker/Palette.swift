@@ -86,8 +86,9 @@ extension Palette {
              .executionUserUnavailable, .paused, .draining: .attention
         }
     }
-    /// A contact line: stale while contact is late but not yet lost, otherwise the text colour. Contact that is
-    /// unavailable or unknown is a record of what is known and stays neutral.
+    /// A contact line: stale while contact is late or lost, otherwise the text colour. Since S-23 late and lost contact
+    /// share one line, Last heard N s ago, in stale, as the menu's Out of contact status is; contact that is unknown
+    /// is a record of what is known and stays neutral.
     static func contact(stale: Bool) -> Palette { stale ? .stale : .text }
     /// Whether readiness lets new work in: a line saying it is blocked takes attention.
     static func admission(blocked: Bool) -> Palette { blocked ? .attention : .text }

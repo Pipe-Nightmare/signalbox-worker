@@ -307,7 +307,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("connected-busy", .enabled, "Service connected", .working, "Paired controller"),
             ("connected-lease-unknown", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
             // A paired Mac with three blockers, its list drawn open (S-21).
-            ("connected-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
+            ("connected-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            // A paired Mac the Studio last heard from 35 seconds ago (S-23).
+            ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -397,10 +399,11 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         // Stale and out of contact: what was known stays, marked old, and is never redrawn as healthy.
         let stale = try await shown("readiness-stale"), gone = try await shown("readiness-unavailable"), ready = try await shown("readiness-capabilities")
         #expect(ready.has("Current observation") && ready.has("Environment eligible — execution disabled") && ready.mentions("Xcode 26.1"), "\(ready.texts)")
-        #expect(stale.has("Contact stale") && !stale.has("Contact unavailable") && gone.has("Contact unavailable"), "\(stale.texts)")
+        // Since S-23 late and lost contact are one line each, naming the older contact's age.
+        #expect(stale.has("Last heard 35 s ago") && gone.has("Last heard 65 s ago"), "\(stale.texts) \(gone.texts)")
         for drawn in [stale, gone] {
             #expect(drawn.has("Last-known work: Supplied work — retain during contact gaps") && drawn.mentions("Can't take work"), "\(drawn.texts)")
-            #expect(!drawn.has("Current observation") && !drawn.has("Controller contact current") && !drawn.has("Environment eligible — execution disabled"))
+            #expect(!drawn.has("Current observation") && !drawn.has("Environment eligible — execution disabled"))
         }
 
         // Setup failures name what is missing.
@@ -467,7 +470,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
     }
 
     @Test func countsFollowEachLanguagesOwnRule() throws {
-        let keys = ["%lld bytes", "%lld failed tests", "%lld raw result files", "%lld receipts kept for the Studio", "%lld receipts withheld", "%lld skipped tests"]
+        let keys = ["%lld bytes", "%lld failed tests", "%lld raw result files", "%lld receipts kept for the Studio", "%lld receipts withheld", "%lld skipped tests",
+                    "Last heard %lld s ago"]
         func words(_ key: String, _ value: Int, _ language: String) -> String {
             AttemptDetailView.count(key, value, language).replacingOccurrences(of: String(value), with: "#")
         }
@@ -667,14 +671,13 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
     @Test func theStatesThatStopWorkWearTheirColoursAndResultsStayNeutral() async throws {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
-            // Stale contact: each "Contact stale" line is drawn in stale.
-            let stale = try await draw(state("readiness-stale"), dark: dark, in: scratch)
-            let late = lines(stale, "Contact stale")
-            #expect(!late.isEmpty, "\(stale.texts)")
-            for line in late { #expect(try inked(stale, line, .stale, dark: dark) >= 20, "readiness-stale \(name): Contact stale is not in stale") }
-            // Contact that is lost is a record, not a colour.
-            let gone = try await draw(state("readiness-unavailable"), dark: dark, in: scratch)
-            for line in lines(gone, "Contact unavailable") { #expect(try inked(gone, line, .stale, dark: dark) == 0, "readiness-unavailable \(name)") }
+            // Late and lost contact: the one line naming its age is drawn in stale (S-23), as the menu's Out of contact is.
+            for (stem, words) in [("readiness-stale", "Last heard 35 s ago"), ("readiness-unavailable", "Last heard 65 s ago"), ("service-connected-stale", "Last heard 35 s ago")] {
+                let drawn = try await draw(state(stem), dark: dark, in: scratch)
+                let late = lines(drawn, words)
+                #expect(late.count == 1, "\(stem): \(drawn.texts)")
+                for line in late { #expect(try inked(drawn, line, .stale, dark: dark) >= 20, "\(stem) \(name): \(words) is not in stale") }
+            }
 
             // A blocker stops new work: the one line Can't take work (S-21) and every blocker's line take attention.
             for stem in ["readiness-missing-runtime", "readiness-power-loss"] {
@@ -987,6 +990,78 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             let words = WorkerStrings.text("Settings…", language)
             #expect(words != "Settings…" && drawn.button(words) != nil && drawn.button("Settings…") == nil, "\(language): \(drawn.buttons)")
         }
+    }
+
+    @Test func agesAppearOnlyWhenContactIsStale() async throws {
+        // Every line that says an age, in the old words or the new.
+        func ages(_ drawn: [Element]) -> [String] {
+            drawn.map(\.text).filter { text in ["seconds ago", "s ago", "Observation age", "Last controller contact", "Last heard"].contains { text.contains($0) } }
+        }
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            // Current: no age line; the status, which already says this Mac is in contact, keeps the age as help.
+            let connected = try await draw(state("service-connected"), dark: dark, in: scratch)
+            #expect(ages(connected.elements).isEmpty && !connected.has("Current observation"), "\(look): \(connected.texts)")
+            let eligible = try #require(lines(connected, "Eligible").first, "\(look): \(connected.texts)")
+            #expect(eligible.help == "Last heard 0 s ago", "\(look): \(eligible) help “\(eligible.help)”")
+            // Stale: Out of contact, then exactly one line naming the older contact's age (drawn in stale, which
+            // theStatesThatStopWorkWearTheirColoursAndResultsStayNeutral holds); the status does not say it a second time.
+            let stale = try await draw(state("service-connected-stale"), dark: dark, in: scratch)
+            #expect(ages(stale.elements) == ["Last heard 35 s ago"], "\(look): \(stale.texts)")
+            let out = try #require(lines(stale, "Out of contact").first, "\(look): \(stale.texts)")
+            #expect(out.help.isEmpty, "\(look): \(out.help)")
+        }
+        // No other real menu says an age: each is current, or has no contact to age.
+        for name in ServiceMenuFixture.names where name != "connected-stale" {
+            let drawn = try await draw(state("service-" + name), in: scratch)
+            #expect(ages(drawn.elements).isEmpty, "\(name): \(drawn.texts)")
+        }
+        // A readiness picture of current contact says so and keeps the age as help; lost contact says it over 60 s.
+        let ready = try await draw(state("readiness-capabilities"), in: scratch), gone = try await draw(state("readiness-unavailable"), in: scratch)
+        #expect(ages(ready.elements).isEmpty && lines(ready, "Current observation").first?.help == "Last heard 2 s ago", "\(ready.elements)")
+        #expect(ages(gone.elements) == ["Last heard 65 s ago"] && !gone.has("Contact unknown"), "\(gone.texts)")
+        // Contact nobody has heard of keeps its own words, and is neither aged nor shown as current.
+        let unheard = NativeReadinessReceiver(source: ReadinessFixture.source).contact(clock: FixedMonotonicClock(nanoseconds: 1))
+        #expect(ReadinessView.lastHeard(unheard) == nil && ReadinessView.currentHeard(unheard, "en") == nil && ReadinessView.currentHeard(nil, "en") == nil)
+        var said: [Element] = []
+        NativePairingCapture.inspector = { view in said = Reader.elements(view) }
+        defer { NativePairingCapture.inspector = nil }
+        _ = try NativeReadinessCapture.png(contact: unheard, language: "en", dark: false)
+        #expect(said.contains { $0.text == "Contact unknown" } && said.contains { $0.text == "Controller contact unknown" }, "\(said.map(\.text))")
+        #expect(ages(said).isEmpty && !said.contains { $0.text == "Current observation" }, "\(said.map(\.text))")
+        // The older of the two contacts is the one named, and only a current contact's age becomes help.
+        #expect(ReadinessView.currentHeard(ReadinessFixture.contact("stale"), "en") == nil && ReadinessView.currentHeard(ReadinessFixture.contact("capabilities"), "en") == "Last heard 2 s ago")
+        let studioLate = NativeReadinessContact(report: nil, source: ReadinessFixture.contact("capabilities").source, controllerAgeNanoseconds: 41_500_000_000)
+        #expect(ReadinessView.lastHeard(studioLate) == 41_500_000_000 && ReadinessView.heard(41_500_000_000, "en") == "Last heard 41 s ago")
+        // One whole sentence in each language's own order and plural: the number sits where the language puts it.
+        #expect(ReadinessView.heard(35_000_000_000, "en") == "Last heard 35 s ago" && ReadinessView.heard(1_000_000_000, "en") == "Last heard 1 second ago")
+        #expect(ReadinessView.heard(35_000_000_000, "de") == "Zuletzt vor 35 s gehört" && ReadinessView.heard(1_000_000_000, "de") == "Zuletzt vor 1 Sekunde gehört")
+        #expect(ReadinessView.heard(0, "fr") == "Dernier signal il y a 0 seconde" && ReadinessView.heard(35_000_000_000, "ja") == "最終応答は35秒前")
+        for language in WorkerStrings.languages.dropFirst() {
+            let drawn = try await draw(state("service-connected-stale"), language: language, in: scratch)
+            let words = ReadinessView.heard(ServiceMenuFixture.staleContactNanoseconds, language)
+            #expect(words != "Last heard 35 s ago" && words.contains("35") && drawn.has(words) && !drawn.has("Last heard 35 s ago"), "\(language): \(drawn.texts)")
+        }
+    }
+
+    @Test func noSentenceIsJoinedFromAWordAColonAndANumber() throws {
+        // A source scan, as S-16's: a translated word, ": ", a number and more translated words, the way the age once
+        // read "Observation age: 2 seconds ago", is English word order with no plural. An age is one whole key.
+        let views = repository.appendingPathComponent("Apps/Worker")
+        let files = try FileManager.default.contentsOfDirectory(atPath: views.path).filter { $0.hasSuffix(".swift") }
+        #expect(files.contains("ReadinessView.swift") && files.count > 10, "\(files)")
+        let joined = #"text\([^)]*\)\s*\+\s*": "\s*\+\s*String\([^\n]*\+\s*" "\s*\+\s*(WorkerStrings\.)?text\("#
+        for file in files {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            for pattern in [joined, #""seconds ago""#, #""Observation age""#, #""Last controller contact""#] {
+                #expect(source.range(of: pattern, options: .regularExpression) == nil, "\(file) has \(pattern)")
+            }
+        }
+        // The pattern does find the shape it refuses.
+        let old = #"Text(text("Observation age") + ": " + String(age / 1_000_000_000) + " " + text("seconds ago"))"#
+        #expect(old.range(of: joined, options: .regularExpression) != nil)
+        let readiness = try String(contentsOf: views.appendingPathComponent("ReadinessView.swift"), encoding: .utf8)
+        #expect(readiness.contains(#""Last heard %lld s ago""#))
     }
 
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {

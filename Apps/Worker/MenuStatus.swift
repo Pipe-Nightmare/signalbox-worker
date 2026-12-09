@@ -90,6 +90,9 @@ struct MenuStatusHeader: View {
     /// said them.
     let pairing: PairingSnapshot
     var language = "en"
+    /// The age of a current contact, Last heard 0 s ago, kept as help on the status (S-23); nil when contact is late
+    /// or lost, which the menu says in a line of its own, or when nothing has been heard.
+    var heard: String? = nil
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -103,7 +106,7 @@ struct MenuStatusHeader: View {
                     Text(text("Signalbox Worker")).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 }
                 Spacer(minLength: 12)
-                word.font(.headline).fixedSize(horizontal: false, vertical: true)
+                word.font(.headline).fixedSize(horizontal: false, vertical: true).help(heard ?? "")
             }
             Label(text("Execution disabled"), systemImage: "hand.raised").font(.caption)
                 .foregroundStyle(Palette.secondaryText.color)

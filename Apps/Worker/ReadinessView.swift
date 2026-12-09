@@ -25,22 +25,44 @@ struct ReadinessView: View {
         case .unknown, .conflicting: AdmissionView.symbol(.unknown)
         }
     }
+    /// How long ago this Mac last heard from the side it heard from least recently: the observation it reports, or
+    /// the Studio. Nil when it has heard from neither (S-23).
+    static func lastHeard(_ contact: NativeReadinessContact) -> UInt64? {
+        [contact.source.ageNanoseconds, contact.controllerAgeNanoseconds].compactMap { $0 }.max()
+    }
+    /// That age as one whole sentence, Last heard 35 s ago, in the language's own order and plural.
+    static func heard(_ nanoseconds: UInt64, _ language: String) -> String {
+        AttemptDetailView.count("Last heard %lld s ago", Int(nanoseconds / 1_000_000_000), language)
+    }
+    /// The age a current contact keeps as help on the menu's status. Nil when contact is late or lost, whose own
+    /// line says it, and when nothing has been heard.
+    static func currentHeard(_ contact: NativeReadinessContact?, _ language: String) -> String? {
+        guard let contact, !MenuStatus.outOfContact(contact), let age = lastHeard(contact) else { return nil }
+        return heard(age, language)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(text("Readiness")).font(.headline).accessibilityAddTraits(.isHeader)
             if let contact {
                 let current = contact.source.status == .current || contact.source.status == .empty
-                let sourceStale = !contact.source.snapshotRequired && !current && contact.source.status == .stale
-                Label(text(contact.source.snapshotRequired ? "Full reconciliation required" : current ? "Current observation" : contact.source.status == .stale ? "Contact stale" : "Contact unavailable"), systemImage: current ? "checkmark.circle" : "exclamationmark.triangle")
-                    .foregroundStyle(Palette.contact(stale: sourceStale).color)
-                if let age = contact.source.ageNanoseconds {
-                    Text(text("Observation age") + ": " + String(age / 1_000_000_000) + " " + text("seconds ago"))
-                } else { Text(text("Contact unknown")) }
-                if let age = contact.controllerAgeNanoseconds {
-                    Label(text(age >= 60_000_000_000 ? "Contact unavailable" : age >= 30_000_000_000 ? "Contact stale" : "Controller contact current"), systemImage: "network")
-                        .foregroundStyle(Palette.contact(stale: age >= 30_000_000_000 && age < 60_000_000_000).color)
-                    Text(text("Last controller contact") + ": " + String(age / 1_000_000_000) + " " + text("seconds ago"))
-                } else { Text(text("Controller contact unknown")) }
+                let late = MenuStatus.outOfContact(contact)
+                if contact.source.snapshotRequired {
+                    Label(text("Full reconciliation required"), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Palette.contact(stale: false).color)
+                }
+                // Ages appear only when contact is late or lost (S-23): one line, the older of the two contacts, as one
+                // sentence in the language's own order and plural. Current contact draws no line in the real menu,
+                // whose status already says it, and keeps its age as help; a readiness picture still says it is current.
+                if late, let age = Self.lastHeard(contact) {
+                    Label(Self.heard(age, language), systemImage: "clock.badge.exclamationmark")
+                        .foregroundStyle(Palette.contact(stale: true).color)
+                } else if showsDetails && current && !contact.source.snapshotRequired && !late {
+                    Label(text("Current observation"), systemImage: "checkmark.circle")
+                        .help(Self.lastHeard(contact).map { Self.heard($0, language) } ?? "")
+                }
+                // Contact nobody has heard of keeps its own words: it is not stale, and never shown as current.
+                if contact.source.ageNanoseconds == nil { Text(text("Contact unknown")) }
+                if contact.controllerAgeNanoseconds == nil { Text(text("Controller contact unknown")) }
                 if let report = contact.report {
                     if report.eligible && current {
                         Label(text("Environment eligible — execution disabled"), systemImage: "hand.raised")

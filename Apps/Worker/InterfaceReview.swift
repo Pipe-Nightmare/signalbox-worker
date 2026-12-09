@@ -111,8 +111,9 @@ enum InterfaceReview {
         .init(family: .draining, kind: .drain, fixture: "stop-held", shows: "A stop that cannot finish: the simulator place is not yet released, so the service stays up and says why."),
         .init(family: .draining, kind: .drain, fixture: "drain", shows: "The end of a drain: the failing attempt was collected and reported, then the service stopped."),
         .init(family: .draining, kind: .drain, fixture: "restart", shows: "A service started again after it was told to stop: it kept refusing work and stopped again."),
-        .init(family: .stale, kind: .readiness, fixture: "stale", shows: "No fresh observation for 35 seconds: Contact stale, with the last-known work kept on screen."),
-        .init(family: .offline, kind: .readiness, fixture: "unavailable", shows: "No observation for over a minute: Contact unavailable, with the last-known work still kept."),
+        .init(family: .stale, kind: .service, fixture: "connected-stale", shows: "The real menu of a paired Mac the Studio last heard from 35 seconds ago: Out of contact, and one line, Last heard 35 s ago, in the stale colour."),
+        .init(family: .stale, kind: .readiness, fixture: "stale", shows: "No fresh observation for 35 seconds: one line, Last heard 35 s ago, in the stale colour, with the last-known work kept on screen."),
+        .init(family: .offline, kind: .readiness, fixture: "unavailable", shows: "No observation for over a minute: one line, Last heard 65 s ago, in the stale colour, with the last-known work still kept."),
         .init(family: .offline, kind: .menu, fixture: "unknown", shows: "The fixture menu when its observation cannot be trusted: Unknown, never Idle."),
         .init(family: .offline, kind: .recovery, fixture: "disconnect", shows: "The Studio's authorisation ran out mid-run: the attempt is fenced, its receipt withheld and cleanup confirmed."),
         .init(family: .offline, kind: .receipt, fixture: "interrupted", shows: "The receipt could not be sent: the upload was interrupted and the evidence is kept on this Mac."),
@@ -195,7 +196,7 @@ final class PreviewServiceTransport: ServiceTransport {
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
-                        "connected-busy", "connected-lease-unknown", "connected-blocked"]
+                        "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -214,7 +215,8 @@ enum ServiceMenuFixture {
         case "not-installed": .missing
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
-        case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked": .enabled
+        case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked",
+             "connected-stale": .enabled
         default: nil
         }
     }
@@ -260,9 +262,18 @@ enum ServiceMenuFixture {
                 leases: FixtureLeaseReadinessObserver(value: nil)).collect(policy: nil, batteryAllowed: false)
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: blocked, event: base.event, controllerContactAgeNanoseconds: 0)
+        case "connected-stale":
+            // The Studio last heard from 35 seconds ago, while this Mac's own observation is current: contact is
+            // stale, and the menu names its age in one line (S-23). The connection reads its own observation's age
+            // from its own clock, so the late side a fixture can fix is the Studio's.
+            let base = ReadinessFixture.publication("capabilities")
+            return .init(report: base.report, event: base.event, controllerContactAgeNanoseconds: staleContactNanoseconds)
         default: return ReadinessFixture.publication("capabilities")
         }
     }
+    /// How long ago the stale menu's Studio was last heard from: past the 30 seconds that make contact stale, short
+    /// of the 60 that make it unavailable, and the age of the stale readiness picture.
+    static let staleContactNanoseconds: UInt64 = 35_000_000_000
     /// Whether a capture draws the blocker list open. Only the blocked menu is drawn open, to show what would clear
     /// each blocker; every other state draws the list as the menu starts it, closed (S-21).
     static func drawnOpen(_ name: String) -> Bool { name == "connected-blocked" }

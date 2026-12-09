@@ -35,9 +35,11 @@ Every picture is drawn headlessly by the app from the same SwiftUI views it show
 is, at two pixels to the point. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set was made when S-22 moved this Mac's details out of the real menu into a Settings window, and is in
-`~/BuildDrive/evidence/signalbox-worker/S-22-review-set/`; its `settings-…` pictures are that window. It supersedes
-the set made when S-21 folded the real menu's blockers into one line that opens on what would clear each,
+The current set was made when S-23 made contact ages appear only when contact is stale, and is in
+`~/BuildDrive/evidence/signalbox-worker/S-23-review-set/`; its `service-connected-stale` picture is the stale real
+menu. It supersedes the set made when S-22 moved this Mac's details out of the real menu into a Settings window,
+`~/BuildDrive/evidence/signalbox-worker/S-22-review-set/`, whose current real menu still prints Current observation,
+Observation age: 0 seconds ago and a controller line; the set made when S-21 folded the real menu's blockers into one line that opens on what would clear each,
 `~/BuildDrive/evidence/signalbox-worker/S-21-review-set/`, whose real menu still shows the session identifier,
 this Mac's facts and the battery switch, and has no Settings window; the set made when S-20
 made a paired Mac's one simulator place the largest thing in its menu,
@@ -66,7 +68,7 @@ test fails if a fixture is added and left out.
 | Busy | 6 | the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
 | Paused | 1 | the controls, part-way through a recorded pause |
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
-| Stale | 1 | readiness with no fresh observation for 35 seconds |
+| Stale | 2 | the real menu of a paired Mac the Studio last heard from 35 seconds ago; readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
 | Setup failure | 12 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read, and paired with three blockers, its list open; the Settings window with no service; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
 | Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
@@ -77,7 +79,7 @@ test fails if a fixture is added and left out.
 
 ### What is real in a picture, and what stands in
 
-- **`service-…` (4 pictures) are the menu a person opens today**: the product's own `WorkerServiceMenu` over its
+- **`service-…` pictures are the menu a person opens today**: the product's own `WorkerServiceMenu` over its
   own `ServiceConnection`, after the connection has asked once. Only macOS's answer about the background
   service and the service's replies are stand-ins (`PreviewServiceRegistration`, `PreviewServiceTransport`).
   The session number, the pairing and the readiness shown are fixtures.
@@ -130,12 +132,13 @@ No string was added to the catalogue and no translation changed.
 These are observations, not decisions. None was changed.
 
 - Readiness reads "Observation age: 2 seconds ago". The age is joined from two phrases rather than counted, so
-  one second would read "1 seconds ago".
+  one second would read "1 seconds ago". (Since S-23 an age is one counted sentence, shown only when contact is
+  stale; see below.)
 - Readiness shows "Last-known work" while the observation is current, not only when it is stale.
 - "External power required" appears as a small note in every readiness picture, including the ones where
   power is connected. It states the setting, and reads like a fault.
 - In the stale picture "Contact stale" appears twice, once for the observation and once for the controller,
-  told apart only by their symbols and the line under each.
+  told apart only by their symbols and the line under each. (Since S-23 it is one line, Last heard 35 s ago.)
 - Raw codes sit beside their plain labels and are not translated: `escapingLink`, `simulatorUI`,
   `Order refused: workerQuarantined`.
 - The pairing panel has no title of its own.
@@ -364,6 +367,35 @@ Not in any picture: the window opening in front of other apps, which needs a scr
 forward before it asks for the window); the window on a real Mac; and the installed menu, which this slice did not
 change or look at.
 
+## Ages only when contact is stale (S-23)
+
+The real menu used to print a contact age on every open, built from pieces: Current observation, then "Observation
+age: 0 seconds ago", then a controller line and "Last controller contact: 0 seconds ago". The joined phrase kept
+English word order and had no plural, so it was wrong in German and Japanese and read "1 seconds ago" in English.
+Now **current contact draws no age line in the real menu**: its status (Eligible, Working, Can't take work) already
+says this Mac is in contact, and keeps the age as its **help text**, "Last heard 0 s ago", because the specification
+asks the menu to name the latest contact. **Stale or lost contact draws one line**, naming the older of the two
+contacts (this Mac's own observation, or its last word from the Studio): **Last heard 35 s ago**, in the stale colour
+with a clock symbol. The sentence is one catalogue key with plural forms in each language and the number where that
+language puts it: "Zuletzt vor 35 s gehört", "Dernier signal il y a 35 s", "最終応答は35秒前"; a single second is
+spelled out ("Last heard 1 second ago"), Japanese has one form. The thresholds are unchanged: 30 seconds makes contact
+stale and 60 unavailable, for the observation and the Studio alike, as the menu's Out of contact status already
+used. Contact nobody has heard of keeps its own words, Contact unknown and Controller contact unknown, is never aged
+and is never shown as current; Full reconciliation required stays as it was.
+
+Choices beyond the brief's words: the **readiness pictures still say Current observation** for current contact, with
+the age as its help, because a readiness picture has no status above it to say so; only the real menu drops the
+line. **Lost contact (over 60 seconds) is now drawn in the stale colour too**, where S-17 left the line "Contact
+unavailable" neutral: the brief puts stale and unavailable on the one line in stale, and the menu's Out of contact
+status was already stale for both. The six catalogue keys only the old lines used are removed (Observation age,
+seconds ago, Last controller contact, Controller contact current, Contact stale, Contact unavailable). The stale
+menu fixture is late on the Studio's side, 35 seconds, while its own observation is current: the connection ages
+its own observation by its own clock, so the Studio's side is the one a fixture can fix. In that picture the place
+still reads Free and the line Environment eligible — execution disabled still shows under Out of contact, because
+both are this Mac's own observation, which is current; that predates this slice and was left as it is.
+
+One state was added, `service-connected-stale`; `readiness-stale` and `readiness-unavailable` now show the one line.
+
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -452,6 +484,17 @@ each once. `InterfaceStateTests` reads every real-menu state, dark and light: no
 runtime identifier or count, storage, session or key label anywhere VoiceOver is told, help included; no switch, no
 Unpair controller, Stop idle service or Copy; and a Settings… button, in each language's words. The `settings-…`
 states are drawn in both appearances and all five languages like every other state.
+
+Since S-23 `InterfaceStateTests` reads `service-connected`, dark and light: no line saying an age in any wording,
+no Current observation, and the status Eligible with help "Last heard 0 s ago"; `service-connected-stale`: exactly one
+age line, Last heard 35 s ago, drawn in stale, with Out of contact carrying no help; every other real menu with no
+age line; the readiness pictures saying Current observation with "Last heard 2 s ago" as help, and Last heard 65 s
+ago when lost; and contact nobody has heard of drawn as Contact unknown and Controller contact unknown with no age
+and no Current observation. The age names the older contact, its sentence is held word for word in English, German,
+French and Japanese, the stale menu says it in each language's own words, and the count has one English form for
+one and another for several, carries its number in every language for 0, 1, 2, 5 and 21 and has no plural in
+Japanese. A source scan refuses any view that joins a translated word, ": ", a number and more translated words, or
+uses the old age keys.
 
 ## Limits
 

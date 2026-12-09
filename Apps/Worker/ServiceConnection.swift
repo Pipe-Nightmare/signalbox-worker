@@ -206,7 +206,8 @@ struct WorkerServiceMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // This Mac's name and its one status lead (S-18); "Execution disabled" is the caption under them.
-            MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language)
+            MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language,
+                             heard: ReadinessView.currentHeard(connection.readiness, language))
             let steps = SetupSteps.of(connection)
             // A paired Mac's one simulator place, the largest thing in its menu, straight under the status (S-20).
             if steps == nil && connection.session != nil {
