@@ -90,6 +90,29 @@ struct LinkIdentityTests {
         #expect(!LinkCertificate.signed(Data([0x30]), by: key.publicKey.x963Representation) && !LinkCertificate.signed(Data([0x30, 0x83, 1, 1, 1]), by: key.publicKey.x963Representation))
         #expect(LinkCertificate.fingerprint(certificate: Data([1, 2, 3])) == nil && !LinkCertificate.accepted(Data([1, 2, 3]), as: made))
     }
+    @Test func thePeerCheckRefusesACertificateWhoseOwnSignatureIsNotItsKeys() throws {
+        // A trust evaluation handed a certificate as its own anchor does not check that
+        // certificate's signature, so the peer check must (B-06).
+        let key = P256.Signing.PrivateKey()
+        let keychain = MemoryLinkIdentityKeychain(makeKey: { key })
+        let made = try LinkIdentity(keychain: keychain).create()
+        let bytes = try #require(keychain.storedCertificate)
+        func check(_ data: Data, pin: PublicKeyFingerprint?) throws -> PublicKeyFingerprint? {
+            NativeTLSStream.validate(try trust(try #require(SecCertificateCreateWithData(nil, data as CFData))), pin: pin)
+        }
+        #expect(try check(bytes, pin: nil) == made && check(bytes, pin: made) == made)
+        // A corrupted signature: the certificate still parses and carries the same key.
+        var corrupted = bytes; corrupted[corrupted.count - 1] ^= 1
+        #expect(LinkCertificate.fingerprint(certificate: corrupted) == made)
+        #expect(try check(corrupted, pin: nil) == nil && check(corrupted, pin: made) == nil)
+        // A foreign signature: the same key and name, signed by another key.
+        let other = P256.Signing.PrivateKey()
+        let foreign = try LinkCertificate.selfSigned(name: LinkIdentity.label, key: .init(publicKey: key.publicKey.x963Representation) {
+            try other.signature(for: $0).derRepresentation
+        })
+        #expect(LinkCertificate.fingerprint(certificate: foreign) == made)
+        #expect(try check(foreign, pin: nil) == nil && check(foreign, pin: made) == nil)
+    }
     @Test func theEncoderRefusesAKeyANameOrASignatureItCannotDescribe() throws {
         let key = P256.Signing.PrivateKey()
         let point = key.publicKey.x963Representation

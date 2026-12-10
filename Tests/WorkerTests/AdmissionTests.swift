@@ -515,11 +515,46 @@ struct AdmissionTests {
         try FileManager.default.createSymbolicLink(at: enrollment, withDestinationURL: real)
         #expect(throws: AdmissionFailure.unavailable) { _ = try LeaseChild.launch(toolRoot: root, enrollment: enrollment, digest: pinned) }
         #expect(LeaseChild.enrollmentURL.path.hasSuffix("Library/Application Support/Signalbox/worker-enrollment.json"))
-        // A child started with that environment sees none of the caller's lease entitlements.
-        setenv("BUILD_LEASE_FRONT_PID", "4242", 1); setenv("SIMULATOR_LEASE_SLOTS", "8", 1); setenv("SIMULATOR_LEASE_SIMCTL", "/bin/echo", 1)
-        defer { unsetenv("BUILD_LEASE_FRONT_PID"); unsetenv("SIMULATOR_LEASE_SLOTS"); unsetenv("SIMULATOR_LEASE_SIMCTL") }
-        let child = try shell("IFS= read -r line; printf '%s|%s|%s|%s\\n' \"${BUILD_LEASE_FRONT_PID:-absent}\" \"${SIMULATOR_LEASE_SLOTS:-absent}\" \"${SIMULATOR_LEASE_SIMCTL:-absent}\" \"$LC_ALL\"", environment: launch.environment)
-        #expect(try child.exchange(Data("x".utf8)) == Data("absent|absent|absent|C".utf8))
+        // A child started with that environment sees none of the caller's lease entitlements. The caller holding them
+        // is a shell of its own, never this test process: changing this process's environment races every other
+        // suite's child start, which Foundation refuses with EFAULT when it reads the list mid-change (B-09).
+        let entitled = launch.environment.merging(["BUILD_LEASE_FRONT_PID": "4242", "SIMULATOR_LEASE_SLOTS": "8",
+                                                   "SIMULATOR_LEASE_SIMCTL": "/bin/echo"]) { $1 }
+        let report = #"printf '%s|%s|%s|%s' "${BUILD_LEASE_FRONT_PID:-absent}" "${SIMULATOR_LEASE_SLOTS:-absent}" "${SIMULATOR_LEASE_SIMCTL:-absent}" "${LC_ALL:-absent}""#
+        // The caller itself, started the way the lease child is, gets only what it was given: a variable this test
+        // process holds does not reach it. The shell sets the first few names itself, and macOS sets __CF_* in every process.
+        let shellOwn: Set<String> = ["_", "PWD", "OLDPWD", "SHLVL", "IFS", "PS1", "PS2", "PS4", "OPTIND", "PPID", "LINENO"]
+        let held = ProcessInfo.processInfo.environment.keys.filter { key in
+            entitled[key] == nil && !shellOwn.contains(key) && !key.hasPrefix("__CF")
+                && key.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil
+        }.sorted().first
+        let own = try #require(held, "this test process holds no variable of its own")
+        let caller = try LeaseChild(.init(executable: URL(fileURLWithPath: "/bin/sh"), arguments: [
+            "-c", "IFS= read -r line; mine=$(\(report)); child=$(/usr/bin/env -i \"$@\" /bin/sh -c \"$0\"); printf '%s|%s > %s\\n' \"${\(own)-none}\" \"$mine\" \"$child\"",
+            report] + launch.environment.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value }, environment: entitled, machineID: "caller"))
+        #expect(try caller.exchange(Data("x".utf8)) == Data("none|4242|8|/bin/echo|C > absent|absent|absent|C".utf8))
+    }
+    @Test func nothingChangesTheEnvironmentOfTheProcessItRunsIn() throws {
+        // Suites run side by side in one process, and a child start reads that process's environment as it stands, so
+        // one test changing it can refuse another's start (B-09). The service has no reason to change its own either.
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let change = #"\b(set|unset|put)env\s*\("#
+        var scanned: [String] = []
+        for folder in ["Apps", "Services", "Tests"] {
+            let root = repository.appendingPathComponent(folder)
+            let files = try #require(FileManager.default.enumerator(atPath: root.path)).compactMap { $0 as? String }.filter { $0.hasSuffix(".swift") }
+            for file in files {
+                let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+                #expect(source.range(of: change, options: .regularExpression) == nil, "\(folder)/\(file) changes the process environment")
+                scanned.append(folder + "/" + file)
+            }
+        }
+        #expect(scanned.contains("Tests/WorkerTests/AdmissionTests.swift") && scanned.contains("Services/WorkerService/LeaseAdapter.swift"), "\(scanned)")
+        // The pattern does find the calls it refuses.
+        // Built from pieces, so that this file does not hold one.
+        for call in ["set" + "env(\"X\", \"1\", 1)", "unset" + "env(\"X\")", "put" + "env (entry)"] {
+            #expect(call.range(of: change, options: .regularExpression) != nil, "\(call)")
+        }
     }
 
     // MARK: authenticated route, readiness and native output
