@@ -23,15 +23,15 @@ struct ArtifactView: View {
             Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
             Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        }.spoken(text(key) + ": " + value)
+        }.spoken(WorkerStrings.labelled(text(key), value, language))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(text("Artifact transfer")).font(.headline).accessibilityAddTraits(.isHeader)
             Label(text(status.stage.label), systemImage: symbol).font(.body.weight(.medium))
             if status.stage != .idle {
-                Label(text("Files received") + ": " + String(status.receivedMembers) + " / " + String(status.members), systemImage: "doc.on.doc")
-                Label(text("Bytes received") + ": " + String(status.receivedBytes) + " / " + String(status.totalBytes), systemImage: "arrow.down.to.line")
+                Label(WorkerStrings.labelled(text("Files received"), String(status.receivedMembers) + " / " + String(status.members), language), systemImage: "doc.on.doc")
+                Label(WorkerStrings.labelled(text("Bytes received"), String(status.receivedBytes) + " / " + String(status.totalBytes), language), systemImage: "arrow.down.to.line")
             }
             if let label = status.refusalLabel {
                 Label(text(label), systemImage: "exclamationmark.triangle").font(.callout)
@@ -44,9 +44,9 @@ struct ArtifactView: View {
             if let digest = status.manifestDigest { row("Manifest hash", digest, monospaced: true) }
             if let digest = status.provenanceDigest { row("Provenance hash", digest, monospaced: true) }
             Hairline()
-            Label(text("Cached artifacts") + ": " + String(cache.objects.count), systemImage: "shippingbox")
-            Label(text("Pinned artifacts") + ": " + String(cache.pinned.count), systemImage: "pin")
-            Label(text("Cache bytes") + ": " + String(cache.bytes), systemImage: "internaldrive")
+            Label(WorkerStrings.labelled(text("Cached artifacts"), String(cache.objects.count), language), systemImage: "shippingbox")
+            Label(WorkerStrings.labelled(text("Pinned artifacts"), String(cache.pinned.count), language), systemImage: "pin")
+            Label(WorkerStrings.labelled(text("Cache bytes"), String(cache.bytes), language), systemImage: "internaldrive")
         }.accessibilityElement(children: .contain)
     }
 }
@@ -55,8 +55,8 @@ struct ArtifactView: View {
         let view = VStack(alignment: .leading, spacing: 14) {
             Text(WorkerStrings.text("Fixture — synthetic package", language)).font(.headline).accessibilityAddTraits(.isHeader)
             ArtifactView(status: replay.status, cache: replay.cache, language: language)
-            Label(WorkerStrings.text("Symbolic links", language) + ": " + String(replay.symbolicLinks), systemImage: "link")
-            Label(WorkerStrings.text("Executable files", language) + ": " + String(replay.executableFiles), systemImage: "terminal")
+            Label(WorkerStrings.labelled(WorkerStrings.text("Symbolic links", language), String(replay.symbolicLinks), language), systemImage: "link")
+            Label(WorkerStrings.labelled(WorkerStrings.text("Executable files", language), String(replay.executableFiles), language), systemImage: "terminal")
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
         }.padding(20).frame(width: 440, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)

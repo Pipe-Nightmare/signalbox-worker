@@ -1181,10 +1181,48 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         // The pattern does find the shape it refuses.
         let old = #"Text(text("Observation age") + ": " + String(age / 1_000_000_000) + " " + text("seconds ago"))"#
         #expect(old.range(of: joined, options: .regularExpression) != nil)
+        // Nor is a label joined to a number with an English ": " (B-10): such a line is one translated template, so
+        // French keeps its space before the colon and Japanese its full-width colon (D-08). The four views that
+        // drew these lines join no ": " at all.
+        let counted = #"\)\s*\+\s*": "\s*\+\s*String\("#
+        let colon = #"\+\s*": "|": "\s*\+"#
+        for file in files {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            #expect(source.range(of: counted, options: .regularExpression) == nil, "\(file) joins a label and a number with \": \"")
+            if ["AdmissionView.swift", "ArtifactView.swift", "AttemptDetailView.swift", "WorkerSettingsView.swift"].contains(file) {
+                #expect(source.range(of: colon, options: .regularExpression) == nil, "\(file) joins a label and a value with \": \"")
+            }
+        }
+        for line in [#"Label(text("Failed") + ": " + String(report.count(.failed)), systemImage: "xmark")"#,
+                     #"Text(text("Available storage") + ": " + String(bytes / 1_000_000_000) + " GB")"#] {
+            #expect(line.range(of: counted, options: .regularExpression) != nil && line.range(of: colon, options: .regularExpression) != nil, "\(line)")
+        }
+        #expect(#".spoken(text("Controller") + ": " + address)"#.range(of: colon, options: .regularExpression) != nil)
         let readiness = try String(contentsOf: views.appendingPathComponent("ReadinessView.swift"), encoding: .utf8)
         #expect(readiness.contains(#""Last heard %lld s ago""#))
     }
 
+    /// B-10. A label and its value are one line in each language's own punctuation, from one template.
+    @Test func labelAndValueLinesUseEachLanguagesOwnColon() async throws {
+        let expected = ["en": "Label: 1", "es": "Label: 1", "de": "Label: 1", "fr": "Label : 1", "ja": "Label：1"]
+        #expect(Set(expected.keys) == Set(WorkerStrings.languages))
+        for language in WorkerStrings.languages {
+            #expect(WorkerStrings.labelled("Label", "1", language) == expected[language], "\(language): \(WorkerStrings.labelled("Label", "1", language))")
+        }
+        let catalogue = try JSONSerialization.jsonObject(with: Data(contentsOf: repository.appendingPathComponent("Resources/Localizable.xcstrings"))) as? [String: Any]
+        let template = try #require((catalogue?["strings"] as? [String: Any])?[WorkerStrings.labelTemplate] as? [String: Any])
+        #expect(Set(((template["localizations"] as? [String: Any]) ?? [:]).keys) == Set(WorkerStrings.languages))
+        // Drawn: the settings window's storage line and the admission panel's reservation count.
+        for language in ["fr", "ja"] {
+            let settings = try await draw(state("settings-connected"), language: language, in: scratch)
+            let storage = WorkerStrings.labelled(WorkerStrings.text("Available storage", language), "50 GB", language)
+            #expect(storage.hasSuffix(language == "fr" ? " : 50 GB" : "：50 GB") && settings.has(storage), "\(language): \(settings.texts)")
+            #expect(!settings.texts.contains { $0.contains(WorkerStrings.text("Available storage", language) + ": ") }, "\(language): \(settings.texts)")
+            let admission = try await draw(state("admission-competing"), language: language, in: scratch)
+            let reserved = WorkerStrings.labelled(WorkerStrings.text("Simulators reserved", language), "1", language)
+            #expect(admission.has(reserved), "\(language): \(admission.texts)")
+        }
+    }
     @Test func onlyThePlaceAndTheStatesThatStopWorkNameAStatusColour() throws {
         // A source scan: the status roles and their mappings are named only in the palette and the three views
         // that draw the place, contact and blockers, so every result and record stays neutral.

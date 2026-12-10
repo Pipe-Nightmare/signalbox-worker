@@ -33,8 +33,8 @@ struct AdmissionView: View {
             if !snapshot.current {
                 Label(text("Current reservations unknown"), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.unconfirmed.color)
             }
-            PlaceLabel(words: text("Simulators reserved") + ": " + String(snapshot.reserved), symbol: "lock", lease: Self.place(snapshot))
-            Label(text("Requests waiting") + ": " + String(snapshot.waiting), systemImage: "clock")
+            PlaceLabel(words: WorkerStrings.labelled(text("Simulators reserved"), String(snapshot.reserved), language), symbol: "lock", lease: Self.place(snapshot))
+            Label(WorkerStrings.labelled(text("Requests waiting"), String(snapshot.waiting), language), systemImage: "clock")
             if snapshot.records.isEmpty { Text(text("No reservations")).foregroundStyle(Palette.secondaryText.color) }
             ForEach(Array(snapshot.records.enumerated()), id: \.offset) { _, record in
                 VStack(alignment: .leading, spacing: 4) {
@@ -42,10 +42,10 @@ struct AdmissionView: View {
                         .textSelection(.enabled).spoken(record.label)
                     Text(text(record.origin == .controller ? "Controller request" : "Local request")).font(.caption)
                     Label(text(record.state.label), systemImage: Self.symbol(record.state)).font(.callout)
-                    if let order = record.order { Text(text("Queue order") + ": " + String(order)).font(.caption) }
-                    if let position = record.position { Text(text("Queue position") + ": " + String(position)).font(.caption) }
+                    if let order = record.order { Text(WorkerStrings.labelled(text("Queue order"), String(order), language)).font(.caption) }
+                    if let position = record.position { Text(WorkerStrings.labelled(text("Queue position"), String(position), language)).font(.caption) }
                     if let ticket = record.ticket {
-                        Text(text("Reservation ticket") + ": " + ticket.uuidString).font(.caption.monospaced())
+                        Text(WorkerStrings.labelled(text("Reservation ticket"), ticket.uuidString, language)).font(.caption.monospaced())
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(record.diagnostics, id: \.self) { detail in
