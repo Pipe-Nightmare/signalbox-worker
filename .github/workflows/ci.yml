@@ -14,11 +14,15 @@ concurrency:
 
 jobs:
   test:
-    # GitHub's standard hosted macOS runner, which is free on public repositories.
-    # Larger runners (labels ending -large or -xlarge) are billed even on public
+    # GitHub's standard Xcode 27 image, which is free on public repositories. Its
+    # -xlarge variant, like any label ending -large or -xlarge, is billed even on public
     # repositories: do not change this label without deciding to pay for it.
-    runs-on: macos-latest
+    # Xcode 27.2 is pinned because it is the maintainer's toolchain; the image defaults
+    # to 27.1, and macos-latest carries only Xcode 26, whose SDK lacks O_CLOFORK.
+    runs-on: xcode-27
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain

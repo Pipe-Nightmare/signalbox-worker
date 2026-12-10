@@ -102,13 +102,16 @@ final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
     var fingerprint: PublicKeyFingerprint {
         get throws { lock.lock(); defer { lock.unlock() }; guard let peerPin else { throw PairingFailure.closed }; return peerPin }
     }
-    /// Public-key pin plus X.509 validity/signature checks. During enrollment only, the
-    /// presented leaf anchors its own chain; this establishes no persisted/work trust.
+    /// Public-key pin, the leaf's own signature and its X.509 validity. During enrollment only, the
+    /// presented leaf anchors its own chain; this establishes no persisted/work trust. A trust
+    /// evaluation does not check the signature of the anchor it is given, so the leaf's
+    /// self-signature (ECDSA with SHA-256 by its own P-256 key) is checked here directly.
     static func validate(_ trust: SecTrust, pin: PublicKeyFingerprint?) -> PublicKeyFingerprint? {
         guard let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = certificates.first,
               let key = SecCertificateCopyKey(leaf), let bytes = SecKeyCopyExternalRepresentation(key, nil) as Data?,
               let fingerprint = try? PublicKeyFingerprint(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()),
-              pin == nil || fingerprint == pin else { return nil }
+              pin == nil || fingerprint == pin,
+              LinkCertificate.signed(SecCertificateCopyData(leaf) as Data, by: bytes) else { return nil }
         guard SecTrustSetPolicies(trust, SecPolicyCreateBasicX509()) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
