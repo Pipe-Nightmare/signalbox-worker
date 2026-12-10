@@ -73,7 +73,12 @@ Options:
 Context: the yellow cannot simply tint a symbol. The brand yellow `#FFD400` on a white surface is about 1.4 to 1, close to unreadable, which is why the first two options draw a filled mark. The Studio met the same question for its own queues and inspector, which already had colours to convert: the brief of `signalbox-control:S-38` says "Add no new meaning". Whatever is ruled, every Worker state keeps its symbol and its words, and Greg's own look at the captures remains F-08's acceptance.
 
 The ruling is slice S-17 under roadmap feature F-08, cut on 2026-12-09; it waits for S-16, which waits for `signalbox-control:S-26` (landed 2026-12-09). The landed Studio role is named `attention`; "needs-attention" above is that role. F-08's acceptance is still Greg's own look and is pending.
-## D-08 · How is a translated label joined to its value? — UNATTENDED AGENT DECISION, open to Greg
+## D-08 · How is a translated label joined to its value? — UNATTENDED AGENT DECISION, open to Greg — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while fixing B-10. Not Greg's ruling: an unattended run chose the smallest reversible option and records it here for him to keep or overturn.** Every line that puts a translated label before its value ("Simulators reserved: 1", "Failed: 1", "Available storage: 50 GB", and a row's spoken label and value) is one translated template, `"%1$@: %2$@"` (`WorkerStrings.labelled`), in all five locales: `"%1$@ : %2$@"` in French, `"%1$@：%2$@"` with the full-width colon in Japanese, and the English form in Spanish and German.
 Context: B-10 found such lines in `AdmissionView.swift`, `AttemptDetailView.swift`, `ArtifactView.swift` and `WorkerSettingsView.swift`: eighteen with a number and twelve with a word or identifier, each joining the label, an English `": "` and the value, so French lost the space it puts before a colon, Japanese got a half-width colon, and no translator could move the value. Its next action asked for a choice between leaving them as they are and one format key per line and language.
 Options:
