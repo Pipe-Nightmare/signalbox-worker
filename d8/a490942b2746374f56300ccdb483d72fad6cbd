@@ -1,0 +1,29 @@
+Tests/WorkerTests/PairingTests.swift
+  s_03216135fdc922::t_49386980145d66 329-334
+docs/INSTALLATION.md
+  s_03216135fdc922::t_49386980145d66 97
+README.md
+  s_03216135fdc922::t_49386980145d66 11,25,27-29
+Tests/WorkerTests/AdmissionTests.swift
+  s_03216135fdc922::t_49386980145d66 518-557
+Services/WorkerService/ControllerConnection.swift
+  s_03216135fdc922::t_49386980145d66 105-108,113-114
+Tests/WorkerTests/LinkIdentityTests.swift
+  s_03216135fdc922::t_49386980145d66 93-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8a490942b2746374f56300ccdb483d72fad6cbd",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
