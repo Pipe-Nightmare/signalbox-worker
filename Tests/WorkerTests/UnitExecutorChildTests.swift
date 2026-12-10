@@ -80,7 +80,16 @@ private final class StandIn: @unchecked Sendable {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("signalbox-unit-executor-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    deinit { try? FileManager.default.removeItem(at: directory) }
+    deinit { Self.remove(directory) }
+    /// Removes the folder until nothing is left. The shell can still be writing its last marker when the
+    /// stand-in is released, and a file made after the folder was emptied but before it was removed would
+    /// otherwise stay behind (H-01). Once the folder itself is gone nothing can write there again: a
+    /// redirect makes no folder, and the name is never reused.
+    static func remove(_ directory: URL, within limit: TimeInterval = 5) {
+        let deadline = Date().addingTimeInterval(limit)
+        repeat { try? FileManager.default.removeItem(at: directory) }
+        while FileManager.default.fileExists(atPath: directory.path) && Date() < deadline
+    }
     func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
     /// The next reply, as raw bytes: a test decides whether it ends in a newline.
     func reply(raw: Data) throws { try raw.write(to: file("reply-" + String(replies))); replies += 1 }
@@ -189,6 +198,38 @@ private struct AskThenUnavailable: UnitRunning {
 
 /// Serialized: every test here starts real, harmless child processes.
 @Suite(.serialized) struct UnitExecutorChildTests {
+    // MARK: The stand-in's own folder
+    /// H-01. A file that appears while the folder is being removed does not keep the folder.
+    @Test func aStandInsFolderIsRemovedWhileSomethingIsStillWritingIntoIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("signalbox-unit-executor-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let started = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            let end = Date().addingTimeInterval(0.3)
+            var written = 0
+            while Date() < end {
+                FileManager.default.createFile(atPath: directory.appendingPathComponent("late-" + String(written)).path, contents: nil)
+                written += 1
+                if written == 1 { started.signal() }
+            }
+            finished.signal()
+        }
+        started.wait()
+        StandIn.remove(directory)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        finished.wait()
+        // The writer kept trying after the folder went, and made nothing: no folder is made for a file.
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        // The stand-in itself removes its folder the same way when it is released.
+        var path = ""
+        do {
+            let stand = try StandIn()
+            path = stand.directory.path
+            try stand.reply(raw: Data("kept".utf8))
+            #expect(FileManager.default.fileExists(atPath: path))
+        }
+        #expect(!path.isEmpty && !FileManager.default.fileExists(atPath: path))
+    }
     // MARK: The contract, from the adapter's own recorded dialogues
 
     @Test func theAdaptersRecordedRunsAreSpokenLineForLineByOneChild() throws {
