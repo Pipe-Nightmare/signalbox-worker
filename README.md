@@ -8,9 +8,7 @@
 
 # Signalbox Worker
 
-**Put another Mac to work.**
-
-A quiet menu bar app for Signalbox’s remote test workers.
+A menu bar app for Signalbox’s remote test workers.
 
 <p>
     <img src="https://img.shields.io/badge/SwiftUI-native-0A84FF?style=flat-square&amp;labelColor=24292f" alt="SwiftUI native">
@@ -24,11 +22,11 @@ A quiet menu bar app for Signalbox’s remote test workers.
 
 ---
 
-Worker is being built to run the controller’s prebuilt simulator tests on another Mac. The controller owns the build and final result; the worker contributes execution capacity.
+Worker is being built to run the controller’s prebuilt simulator tests on another Mac. The controller does the build and decides the final result. The worker only runs tests.
 
-- **Stay out of the way** — a native menu and a separate background service.
-- **Pair deliberately** — explicit approval and pinned machine identities.
-- **Return evidence** — a designed path from assigned tests to verifiable results.
+- A native menu app, with a separate background service that keeps running when the menu closes.
+- Pairing needs explicit approval, and each machine's identity is pinned.
+- Results from the assigned tests go back to the controller in a form it can verify.
 
 ### Development preview
 

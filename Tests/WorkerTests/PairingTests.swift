@@ -326,6 +326,12 @@ struct PairingTests {
         #expect(NativeTLSStream.validate(value, pin: PairingFixture.peer.fingerprint) == nil)
         SecTrustSetVerifyDate(value, Date(timeIntervalSince1970: 0) as CFDate)
         #expect(NativeTLSStream.validate(value, pin: pin) == nil)
+        // The same certificate with its own signature corrupted carries the same key and is refused (B-06).
+        var corrupted = bytes; corrupted[corrupted.count - 1] ^= 1
+        var tampered: SecTrust?
+        #expect(SecTrustCreateWithCertificates([try #require(SecCertificateCreateWithData(nil, corrupted as CFData))] as CFArray, SecPolicyCreateBasicX509(), &tampered) == errSecSuccess)
+        #expect(NativeTLSStream.validate(try #require(tampered), pin: nil) == nil)
+        #expect(NativeTLSStream.validate(try #require(tampered), pin: pin) == nil)
     }
 }
 
