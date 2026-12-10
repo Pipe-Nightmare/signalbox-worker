@@ -1,0 +1,35 @@
+CONTRIBUTING.md
+  s_03216135fdc922::t_b2b65468a3ee6c 18,28-29
+Tests/WorkerTests/PairingTests.swift
+  s_03216135fdc922::t_b2b65468a3ee6c 329-334
+README.md
+  s_03216135fdc922::t_b2b65468a3ee6c 11,25,27-29
+Services/WorkerService/ControllerConnection.swift
+  s_03216135fdc922::t_b2b65468a3ee6c 105-108,113-114
+test/run.sh
+  s_03216135fdc922::t_b2b65468a3ee6c 14-23,30
+docs/INSTALLATION.md
+  s_03216135fdc922::t_b2b65468a3ee6c 97
+.github/workflows/ci.yml
+  s_03216135fdc922::t_b2b65468a3ee6c 17-18,20-22,24-25
+Tests/WorkerTests/LinkIdentityTests.swift
+  s_03216135fdc922::t_b2b65468a3ee6c 93-115
+Tests/WorkerTests/AdmissionTests.swift
+  s_03216135fdc922::t_b2b65468a3ee6c 518-557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "04c922352f219a626339ee74f58a5ab2c2207b0e",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
