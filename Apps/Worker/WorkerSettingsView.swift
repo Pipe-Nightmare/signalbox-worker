@@ -50,12 +50,12 @@ struct WorkerSettingsView: View {
             if let print = PairingView.fingerprintLines(snapshot, language: language) {
                 Text(print.label).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
                 Text(print.value).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .spoken(print.label + ": " + print.value)
+                    .spoken(WorkerStrings.labelled(print.label, print.value, language))
             }
             if let controller = snapshot.controller {
                 let address = snapshot.address ?? controller.machine.installationID.uuidString
                 Text(text("Controller")).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
-                Text(address).font(.caption).textSelection(.enabled).spoken(text("Controller") + ": " + address)
+                Text(address).font(.caption).textSelection(.enabled).spoken(WorkerStrings.labelled(text("Controller"), address, language))
                 Button(text("Unpair controller")) { Task { await connection.pair("revoke") } }
             }
         }
@@ -69,7 +69,7 @@ struct WorkerSettingsView: View {
                 let identifier = session.sessionID.uuidString
                 Text(text("Service session")).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
                 HStack(spacing: 10) {
-                    Text(identifier).font(.caption.monospaced()).textSelection(.enabled).spoken(text("Service session") + ": " + identifier)
+                    Text(identifier).font(.caption.monospaced()).textSelection(.enabled).spoken(WorkerStrings.labelled(text("Service session"), identifier, language))
                     Button(text("Copy")) { copy(identifier) }
                 }
                 Button(text("Stop idle service")) { Task { await connection.stop() } }
@@ -112,12 +112,12 @@ struct MacFactsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(capabilities.architecture + " · " + capabilities.operatingSystemVersion).font(.caption)
             Text("Xcode " + capabilities.xcodeVersion + " (" + capabilities.xcodeBuild + ")").font(.caption)
-            Text(text("Simulator runtimes") + ": " + String(capabilities.simulators.count)).font(.caption)
+            Text(WorkerStrings.labelled(text("Simulator runtimes"), String(capabilities.simulators.count), language)).font(.caption)
             ForEach(capabilities.simulators, id: \.runtimeIdentifier) { runtime in
                 Text(Self.runtimeName(runtime.runtimeIdentifier, build: runtime.runtimeBuild)).font(.caption)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 12).help(runtime.runtimeIdentifier)
             }
-            Text(text("Available storage") + ": " + String(capabilities.availableStorageBytes / 1_000_000_000) + " GB").font(.caption)
+            Text(WorkerStrings.labelled(text("Available storage"), String(capabilities.availableStorageBytes / 1_000_000_000) + " GB", language)).font(.caption)
         }
     }
 }
