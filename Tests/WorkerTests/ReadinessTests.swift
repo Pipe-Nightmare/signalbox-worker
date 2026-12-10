@@ -367,6 +367,29 @@ struct ReadinessTests {
         await readiness.sample()
         #expect(probe.entered == 3 && probe.onMain == 0)
     }
+    /// B-07. Since B-04 one observation is out at a time, so a probe that never returned would
+    /// stop every later one. The developer-directory probe now runs under the same time limit as
+    /// the others: a child that outlives it is killed, the observation reports the tools as
+    /// unavailable, and the next observation starts.
+    @Test @MainActor func anObservationWhoseProbeNeverReturnsIsGivenUpOnAndTheNextStarts() async throws {
+        let started = Date()
+        #expect(throws: ReadinessFailure.unavailable) { try ReadOnlyProbe.run("/bin/sleep", ["600"], deadline: 0.5) }
+        #expect(Date().timeIntervalSince(started) < 20)
+        #expect(try ReadOnlyProbe.run("/bin/echo", ["/fixture/Developer"]) == Data("/fixture/Developer\n".utf8))
+        #expect(throws: ReadinessFailure.unavailable) { try ReadOnlyProbe.run("/usr/bin/false", []) }
+        #expect(ReadOnlyProbe.deadline == 25)
+        let probes = ProbeThreads()
+        let observer = NativeHostReadinessObserver(developerProbe: { probes.note(); return try ReadOnlyProbe.run("/bin/sleep", ["600"], deadline: 0.5) })
+        let readiness = ReadinessService(collector: .init(host: observer, leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "fixture"))),
+                                         clock: FixedMonotonicClock(nanoseconds: 1), source: ReadinessFixture.source, batteryAllowed: false, saveBattery: { _ in })
+        defer { readiness.shutdown() }
+        await readiness.sample()
+        #expect(probes.total == 1)
+        let first = try JSONDecoder().decode(ReadinessPublication.self, from: await readiness.perform("snapshot", payload: Data()))
+        #expect(first.report.capabilities == nil && !first.report.eligible)
+        await readiness.sample()
+        #expect(probes.total == 2 && probes.onMain == 0)
+    }
     @Test @MainActor func nativeClientPollingAndTransportFailureDoNotInventContactOrReady() async throws {
         let generation = UUID()
         let transport = ReadinessTransport(publication(generation: generation))

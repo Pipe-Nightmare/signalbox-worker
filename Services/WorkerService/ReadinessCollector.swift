@@ -117,6 +117,9 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
     var developerDirectory: URL? = nil
     var runtimeRoots: [URL]? = nil
     var runtimeProbe: @Sendable () throws -> Data = { try ReadOnlyProbe.run(.runtimes) }
+    /// The selected developer directory, asked of `xcode-select` under the same time limit as the
+    /// other probes, so one that never returns cannot stop every later observation (B-07).
+    var developerProbe: @Sendable () throws -> Data = { try ReadOnlyProbe.run(.developerDirectory) }
     var storageRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive")
     var verifier = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/scripts/verify-app.sh")
     func observe() -> HostReadiness {
@@ -131,11 +134,7 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
             let developer: URL
             if let developerDirectory { developer = developerDirectory }
             else {
-                let task = Process(); let pipe = Pipe()
-                task.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select"); task.arguments = ["-p"]
-                task.standardOutput = pipe; task.standardError = FileHandle.nullDevice
-                try task.run(); let bytes = pipe.fileHandleForReading.readDataToEndOfFile(); task.waitUntilExit()
-                guard task.terminationStatus == 0, let path = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), path.hasPrefix("/") else { throw ReadinessFailure.unavailable }
+                guard let path = String(data: try developerProbe(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), path.hasPrefix("/") else { throw ReadinessFailure.unavailable }
                 developer = URL(fileURLWithPath: path)
             }
             let info = try Self.plist(developer.deletingLastPathComponent().appendingPathComponent("Info.plist"))
@@ -226,6 +225,7 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
 /// Closed read-only command vocabulary. No caller shell, boot, build or mutable lease API.
 enum ReadOnlyProbe {
     enum Query {
+        case developerDirectory
         case runtimes
         case worker(root: URL, machine: UUID?, session: UUID?, sequence: UInt64)
     }
@@ -242,23 +242,31 @@ enum ReadOnlyProbe {
         }
         var timedOut: Bool { lock.lock(); defer { lock.unlock() }; return expired }
     }
+    /// How long any probe may run before its child is killed and the probe fails.
+    static let deadline: TimeInterval = 25
     static func run(_ query: Query) throws -> Data {
-        let child = Child(); let pipe = Pipe()
         switch query {
+        case .developerDirectory:
+            return try run("/usr/bin/xcode-select", ["-p"])
         case .runtimes:
-            child.process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-            child.process.arguments = ["simctl", "list", "runtimes", "--json"]
+            return try run("/usr/bin/xcrun", ["simctl", "list", "runtimes", "--json"])
         case .worker(let root, let machine, let session, let sequence):
-            child.process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
             var args = ["-B", root.appendingPathComponent("scripts/verification-fleet.py").path, "--mode", "worker", "--sequence", String(sequence)]
             if let machine, let session { args += ["--machine-id", machine.uuidString, "--boot-id", session.uuidString] }
-            child.process.arguments = args
+            return try run("/usr/bin/python3", args)
         }
+    }
+    /// The one bounded child run behind every query. The service reaches it only through `Query`;
+    /// tests start another executable here only to stand in for a probe that never returns.
+    static func run(_ executable: String, _ arguments: [String], deadline: TimeInterval = deadline) throws -> Data {
+        let child = Child(); let pipe = Pipe()
+        child.process.executableURL = URL(fileURLWithPath: executable)
+        child.process.arguments = arguments
         child.process.environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1"]) { _, new in new }
         child.process.standardOutput = pipe; child.process.standardError = FileHandle.nullDevice
         try child.process.run()
         let timeout = DispatchWorkItem { child.expire() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + deadline, execute: timeout)
         defer { timeout.cancel(); if child.process.isRunning { child.expire() }; child.process.waitUntilExit() }
         var data = Data()
         while let chunk = try pipe.fileHandleForReading.read(upToCount: min(65_536, 1_048_577 - data.count)), !chunk.isEmpty {
