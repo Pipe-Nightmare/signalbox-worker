@@ -13,19 +13,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # Classifies the change so a docs-only one skips the macOS build (test/docs_only.py says
+    # what counts). Any failure here leaves docs_only unset, and `test` then runs the full gate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: classify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          docs_only=false
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo "full gate: no base commit to compare against"
+          elif files=$(git diff --name-only "$BASE...$HEAD"); then
+            printf '%s\n' "$files"
+            if printf '%s\n' "$files" | python3 test/docs_only.py; then docs_only=true; fi
+          else
+            echo "full gate: could not diff $BASE...$HEAD"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   test:
-    # GitHub's standard Xcode 27 image, which is free on public repositories. Its
+    # The check `master`'s protection requires, so it must always report: it runs even when
+    # `changes` fails, and a skipped `test` would count as passing.
+    needs: changes
+    if: ${{ !cancelled() }}
+    # Docs only: GitHub's standard Linux runner, which only checks the classifier.
+    # Otherwise GitHub's standard Xcode 27 image, which is free on public repositories. Its
     # -xlarge variant, like any label ending -large or -xlarge, is billed even on public
     # repositories: do not change this label without deciding to pay for it.
     # Xcode 27.2 is pinned because it is the maintainer's toolchain; the image defaults
     # to 27.1, and macos-latest carries only Xcode 26, whose SDK lacks O_CLOFORK.
-    runs-on: xcode-27
+    runs-on: ${{ needs.changes.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      - name: Docs only
+        if: ${{ needs.changes.outputs.docs_only == 'true' }}
+        env:
+          DEVELOPER_DIR: ""
+        run: |
+          python3 test/docs_only.py --self-test
+          echo "docs only: build and tests skipped"
       - name: Show toolchain
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: xcodebuild -version
       - name: Test
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: ./test/run.sh
