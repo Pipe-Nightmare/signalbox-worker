@@ -1,0 +1,42 @@
+Resources/Localizable.xcstrings
+  s_03216135fdc922::t_b3ed6cc9dbb63e 11485-11518
+Apps/Worker/WorkerSettingsView.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 53,58,72,115,120
+.github/workflows/ci.yml
+  s_03216135fdc922::t_b3ed6cc9dbb63e 16-42,44-49,54,60-66,68,71
+Apps/Worker/ArtifactView.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 26,33-34,47-49,58-59
+ISSUES.md
+  s_03216135fdc922::t_b3ed6cc9dbb63e 31-32
+Apps/Worker/AdmissionView.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 36-37,45-46,48
+Tests/WorkerAppTests/InterfaceStateTests.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 1184-1200,1205-1225
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_b3ed6cc9dbb63e 133-134
+test/docs_only.py
+  s_03216135fdc922::t_b3ed6cc9dbb63e 1-116
+Tests/WorkerTests/UnitExecutorChildTests.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 83-92,201-232
+DECISIONS.md
+  s_03216135fdc922::t_b3ed6cc9dbb63e 76-86
+Apps/Worker/AttemptDetailView.swift
+  s_03216135fdc922::t_b3ed6cc9dbb63e 37,74,93,114-117,128,161,215,244,253-260
+  s_03216135fdc922::t_b6b85db8a8b7a8 261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "24c248f4724ca9ea0af579d424ad5b48557dc1f1",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
