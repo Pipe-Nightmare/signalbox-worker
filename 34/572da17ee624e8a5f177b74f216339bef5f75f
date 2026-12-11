@@ -1,0 +1,27 @@
+Tests/WorkerTests/UnitExecutorChildTests.swift
+  s_6aca477e55f4e2::t_3afb8f4486194d 24-29,93,110,112,376,394,410,477,487,557
+Tests/WorkerTests/RecoveryTests.swift
+  s_6aca477e55f4e2::t_3afb8f4486194d 63-70,97-98,100-101,103,107,181,189,458,527
+Tests/WorkerTests/UnitExecutionTests.swift
+  s_6aca477e55f4e2::t_3afb8f4486194d 64-70,765,781,784-785,789-790,794,800,806
+DECISIONS.md
+  s_6aca477e55f4e2::t_3afb8f4486194d 92-102
+LANES.md
+  s_6aca477e55f4e2::t_3afb8f4486194d 3,18,47,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34572da17ee624e8a5f177b74f216339bef5f75f",
+  "prompts": {},
+  "sessions": {
+    "s_6aca477e55f4e2": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-11-test-deadlines",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
