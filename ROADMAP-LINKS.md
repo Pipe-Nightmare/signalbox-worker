@@ -128,8 +128,8 @@ Stable feature IDs map the entire planned construction set; `remaining` names co
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg looks at the Worker's capture set in both appearances beside the Studio app's and says the two read as one product."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-16 and S-17 landed and verified by unit tests and light/dark capture sets matching the Studio palette."
       }
     },
     {
