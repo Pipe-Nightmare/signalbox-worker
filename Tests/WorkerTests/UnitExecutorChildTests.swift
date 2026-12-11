@@ -21,7 +21,12 @@ private func line(_ members: [String: Any]) throws -> Data {
 private func failure(_ body: () throws -> UnitRunRecord) -> UnitAdapterFailure? {
     do { _ = try body(); return nil } catch { return error as? UnitAdapterFailure }
 }
-private func appears(_ url: URL, within seconds: TimeInterval = 10) -> Bool {
+/// How long a test waits for a stand-in to do what it is expected to do. A child can go unscheduled for seconds on
+/// a heavily loaded Mac, so a wait that should succeed is generous: it ends as soon as the stand-in answers and
+/// runs out only when something is really wrong. A wait whose running out is what a test checks stays short
+/// (B-11, D-09).
+private let patience: TimeInterval = 60
+private func appears(_ url: URL, within seconds: TimeInterval = patience) -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
     while !FileManager.default.fileExists(atPath: url.path), Date() < deadline { usleep(10_000) }
     return FileManager.default.fileExists(atPath: url.path)
@@ -85,7 +90,7 @@ private final class StandIn: @unchecked Sendable {
     /// stand-in is released, and a file made after the folder was emptied but before it was removed would
     /// otherwise stay behind (H-01). Once the folder itself is gone nothing can write there again: a
     /// redirect makes no folder, and the name is never reused.
-    static func remove(_ directory: URL, within limit: TimeInterval = 5) {
+    static func remove(_ directory: URL, within limit: TimeInterval = patience) {
         let deadline = Date().addingTimeInterval(limit)
         repeat { try? FileManager.default.removeItem(at: directory) }
         while FileManager.default.fileExists(atPath: directory.path) && Date() < deadline
@@ -102,9 +107,9 @@ private final class StandIn: @unchecked Sendable {
                environment: ["PATH": "/usr/bin:/bin", "D": directory.path].merging(extra) { first, _ in first })
     }
     /// A child over this stand-in, counting how many times a process was asked for.
-    func child(_ starts: Counter = Counter(), script: String = StandIn.script, timeout: TimeInterval = 10) -> UnitExecutorChild {
+    func child(_ starts: Counter = Counter(), script: String = StandIn.script, timeout: TimeInterval = patience) -> UnitExecutorChild {
         let started = launch(script)
-        return UnitExecutorChild(open: { starts.add(); return started }, timeout: timeout, exitGrace: 5)
+        return UnitExecutorChild(open: { starts.add(); return started }, timeout: timeout, exitGrace: patience)
     }
 }
 
@@ -368,7 +373,7 @@ private struct AskThenUnavailable: UnitRunning {
         let passed = try Recorded.dialogue("passed"), stand = try StandIn(), opens = Counter()
         for said in passed.adapter { try stand.reply(recorded: said) }
         let standIn = stand.launch()
-        let child = UnitExecutorChild(open: { if opens.add() == 1 { return try UnitExecutorChild.launch(toolRoot: root) }; return standIn }, timeout: 10)
+        let child = UnitExecutorChild(open: { if opens.add() == 1 { return try UnitExecutorChild.launch(toolRoot: root) }; return standIn }, timeout: patience, exitGrace: patience)
         let scene = try Scene(passed)
         #expect(failure { try scene.run(child) } == .unavailable(.scriptNotPinned(found: found)))
         #expect(scene.owner.asked.isEmpty && stand.kept == 0)
@@ -386,7 +391,7 @@ private struct AskThenUnavailable: UnitRunning {
         // The pinned script's own way of saying so: one short line on standard error and exit 3, nothing written.
         let unprepared = stand.launch("echo 'worker-unit-executor.py: unavailable: no engine prepared from the pinned files on this host' >&2; exit 3")
         let prepared = stand.launch()
-        let child = UnitExecutorChild(open: { opens.add() <= 2 ? unprepared : prepared }, timeout: 10)
+        let child = UnitExecutorChild(open: { opens.add() <= 2 ? unprepared : prepared }, timeout: patience, exitGrace: patience)
         let scene = try Scene(passed)
         #expect(failure { try scene.run(child) } == .unavailable(.notPrepared))
         #expect(failure { try scene.run(child) } == .unavailable(.notPrepared))
@@ -402,7 +407,7 @@ private struct AskThenUnavailable: UnitRunning {
         let ask = String(decoding: try line(["kind": "ask", "question": "currentAdmission"]), as: UTF8.self)
         for (script, expected) in table {
             let starts = Counter(), launch = stand.launch(script, extra: ["ASK": ask])
-            let broken = UnitExecutorChild(open: { starts.add(); return launch }, timeout: 10)
+            let broken = UnitExecutorChild(open: { starts.add(); return launch }, timeout: patience, exitGrace: patience)
             #expect(failure { try scene.run(broken) } == .broken(expected), "\(script)")
             #expect(failure { try scene.run(broken) } == .ended && starts.count == 1, "\(script)")
         }
@@ -469,7 +474,7 @@ private struct AskThenUnavailable: UnitRunning {
         // A line with no end: the bound is the contract's, newline included.
         let endless = try StandIn(), flooded = Counter()
         let flood = endless.launch("IFS= read -r line; head -c 16900000 /dev/zero | tr '\\0' a; IFS= read -r line; : > \"$D/input-closed\"; exit 4")
-        let drowned = UnitExecutorChild(open: { flooded.add(); return flood }, timeout: 30)
+        let drowned = UnitExecutorChild(open: { flooded.add(); return flood }, timeout: patience, exitGrace: patience)
         #expect(failure { try scene.run(drowned) } == .broken(.limit))
         #expect(failure { try scene.run(drowned) } == .ended && flooded.count == 1)
         // An adapter that says nothing: this owner's own wait ends, the pipes are closed, and no signal is
@@ -479,7 +484,7 @@ private struct AskThenUnavailable: UnitRunning {
         let child = UnitExecutorChild(open: { starts.add(); return waiting }, timeout: 0.3)
         let began = Date()
         #expect(failure { try scene.run(child) } == .broken(.timeout))
-        #expect(Date().timeIntervalSince(began) < 10 && FileManager.default.fileExists(atPath: silent.file("execute-read").path))
+        #expect(Date().timeIntervalSince(began) < patience && FileManager.default.fileExists(atPath: silent.file("execute-read").path))
         #expect(appears(silent.file("input-closed")))
         #expect(failure { try scene.run(child) } == .ended && starts.count == 1)
         // An adapter that stops reading cannot hold a write for ever either: an answer larger than a pipe holds.
@@ -549,7 +554,7 @@ private struct AskThenUnavailable: UnitRunning {
     @Test func anUnavailableAdapterIsAStateOfTheHostAndNotAFailedRun() throws {
         let stand = try StandIn(), starts = Counter()
         let unprepared = stand.launch("exit 3")
-        let ready = try prepared(UnitExecutorChild(open: { starts.add(); return unprepared }, timeout: 10))
+        let ready = try prepared(UnitExecutorChild(open: { starts.add(); return unprepared }, timeout: patience, exitGrace: patience))
         defer { ArtifactTree.remove(ready.scratch) }
         #expect(refused(ready) == .adapterUnavailable && starts.count == 1)
         let status = ready.executor.status

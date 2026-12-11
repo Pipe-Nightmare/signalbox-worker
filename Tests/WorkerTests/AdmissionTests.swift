@@ -4,6 +4,11 @@ import SignalboxCore
 import Testing
 @testable import SignalboxWorker
 
+/// How long a test waits for a child process to do what it is expected to do. Children here can go unscheduled
+/// for seconds on a heavily loaded Mac, so a wait that should succeed is generous: it ends as soon as the child
+/// answers and runs out only when something is really wrong. A wait whose running out is what a test checks
+/// stays short (B-11, D-09).
+private let patience: TimeInterval = 60
 /// A one-simulator stand-in for failure injection and ordering. The recorded transcripts,
 /// not this model, are the evidence of what the pinned backend answers.
 private final class ScriptedBackend: LeaseBackend, @unchecked Sendable {
@@ -431,7 +436,7 @@ struct AdmissionTests {
         #expect(mixed == .object(["a": .array([.number(1), .number(1.5), .bool(true), .null, .string("x")])]))
         #expect(String(decoding: try JSONEncoder().encode(mixed), as: UTF8.self) == #"{"a":[1,1.5,true,null,"x"]}"#)
     }
-    private func shell(_ script: String, environment: [String: String] = [:], timeout: TimeInterval = 5) throws -> LeaseChild {
+    private func shell(_ script: String, environment: [String: String] = [:], timeout: TimeInterval = patience) throws -> LeaseChild {
         try LeaseChild(.init(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script], environment: environment, machineID: "shell"), timeout: timeout)
     }
     @Test func ownedChildExchangesOneBoundedLineAndIsNeverReusedAfterAFailure() throws {
@@ -470,7 +475,7 @@ struct AdmissionTests {
                               environment: ["FIRST_READ": firstRead.path, "LATE_WRITTEN": written.path])
         #expect(try child.exchange(Data("x".utf8)) == Data("one".utf8))
         try Data().write(to: firstRead)
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(patience)
         while !FileManager.default.fileExists(atPath: written.path), Date() < deadline { usleep(10_000) }
         try #require(FileManager.default.fileExists(atPath: written.path))
         // The late line was never asked for. It is refused, it is not the answer to this
@@ -531,7 +536,8 @@ struct AdmissionTests {
         let own = try #require(held, "this test process holds no variable of its own")
         let caller = try LeaseChild(.init(executable: URL(fileURLWithPath: "/bin/sh"), arguments: [
             "-c", "IFS= read -r line; mine=$(\(report)); child=$(/usr/bin/env -i \"$@\" /bin/sh -c \"$0\"); printf '%s|%s > %s\\n' \"${\(own)-none}\" \"$mine\" \"$child\"",
-            report] + launch.environment.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value }, environment: entitled, machineID: "caller"))
+            report] + launch.environment.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value }, environment: entitled, machineID: "caller"),
+            timeout: patience)
         #expect(try caller.exchange(Data("x".utf8)) == Data("none|4242|8|/bin/echo|C > absent|absent|absent|C".utf8))
     }
     @Test func nothingChangesTheEnvironmentOfTheProcessItRunsIn() throws {

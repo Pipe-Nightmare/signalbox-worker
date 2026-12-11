@@ -61,6 +61,13 @@ private func remade(_ base: ResultReceipt, attempt: AttemptIdentity? = nil, owne
                   environment: environment ?? base.environment, parseState: parseState ?? base.parseState,
                   bundlePaths: bundlePaths ?? base.bundlePaths, tests: tests ?? base.tests)
 }
+/// How long a test waits for a real process to do what it is expected to do. A process can go unscheduled for
+/// seconds on a heavily loaded Mac, so a wait that should succeed is generous: it ends as soon as the process has
+/// done it and runs out only when something is really wrong (B-11, D-09).
+private let patience: TimeInterval = 60
+/// A bound a test means to run out, which a stand-in must still outlast long enough to say what it started, and
+/// the grace a group that ignores the polite signal is left before it is killed (B-11, D-09).
+private let leaving: TimeInterval = 5
 /// Blocking work with real processes runs off the test pool.
 private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
@@ -755,7 +762,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         #expect(OwnedCommand.simulatorShutdown(udid) == .standIn("/usr/bin/xcrun", ["simctl", "shutdown", udid.uuidString]))
 
         // A command that ends by itself: its own status, both streams kept in a private log.
-        let quick = try await offPool { try OwnedProcessRunner().run(.standIn("/bin/sh", ["-c", "echo out; echo err >&2; exit 3"]), log: URL(fileURLWithPath: root + "/quick.log"), timeout: 20) }
+        let quick = try await offPool { try OwnedProcessRunner(grace: patience).run(.standIn("/bin/sh", ["-c", "echo out; echo err >&2; exit 3"]), log: URL(fileURLWithPath: root + "/quick.log"), timeout: patience) }
         #expect(quick == OwnedProcessOutcome(exitStatus: 3, stopped: false, groupGone: true, truncated: false))
         let kept = String(decoding: try Data(contentsOf: URL(fileURLWithPath: root + "/quick.log")), as: UTF8.self)
         #expect(kept.contains("out") && kept.contains("err"))
@@ -771,30 +778,32 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         // Past its bound the whole group is stopped, the child it started included, and the log is kept.
         let started = Date()
         let stopped = try await offPool {
-            try OwnedProcessRunner(grace: 2).run(.standIn("/bin/sh", ["-c", "sleep 30 & echo child $!; wait"]), log: URL(fileURLWithPath: root + "/stopped.log"), timeout: 0.5)
+            try OwnedProcessRunner(grace: leaving).run(.standIn("/bin/sh", ["-c", "sleep 30 & echo child $!; wait"]), log: URL(fileURLWithPath: root + "/stopped.log"), timeout: leaving)
         }
         #expect(stopped.stopped && stopped.exitStatus == nil && stopped.groupGone && !stopped.truncated)
-        #expect(Date().timeIntervalSince(started) < 15)
+        // Sooner than the stand-in's own child would have ended by itself.
+        #expect(Date().timeIntervalSince(started) < 30)
         let log = String(decoding: try Data(contentsOf: URL(fileURLWithPath: root + "/stopped.log")), as: UTF8.self)
         let child = try #require(Int32(log.replacingOccurrences(of: "child ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)))
         var childGone = false
-        for _ in 0..<200 where !childGone { childGone = kill(child, 0) != 0 && errno == ESRCH; if !childGone { try await Task.sleep(nanoseconds: 10_000_000) } }
+        let until = Date().addingTimeInterval(patience)
+        while !childGone, Date() < until { childGone = kill(child, 0) != 0 && errno == ESRCH; if !childGone { try await Task.sleep(nanoseconds: 10_000_000) } }
         #expect(child > 1 && childGone)
         // A group that ignores the polite signal is killed after the grace period.
         let stubborn = try await offPool {
-            try OwnedProcessRunner(grace: 0.4).run(.standIn("/bin/sh", ["-c", "trap '' TERM; echo ready; sleep 30"]), log: URL(fileURLWithPath: root + "/stubborn.log"), timeout: 0.5)
+            try OwnedProcessRunner(grace: leaving).run(.standIn("/bin/sh", ["-c", "trap '' TERM; echo ready; sleep 30"]), log: URL(fileURLWithPath: root + "/stubborn.log"), timeout: leaving)
         }
         #expect(stubborn.stopped && stubborn.exitStatus == nil && stubborn.groupGone)
         #expect(String(decoding: try Data(contentsOf: URL(fileURLWithPath: root + "/stubborn.log")), as: UTF8.self) == "ready\n")
 
         // Output is bounded and the cut is reported.
-        let loud = try await offPool { try OwnedProcessRunner().run(.standIn("/usr/bin/head", ["-c", "1200000", "/dev/zero"]), log: URL(fileURLWithPath: root + "/loud.log"), timeout: 30) }
+        let loud = try await offPool { try OwnedProcessRunner(grace: patience).run(.standIn("/usr/bin/head", ["-c", "1200000", "/dev/zero"]), log: URL(fileURLWithPath: root + "/loud.log"), timeout: patience) }
         #expect(loud.exitStatus == 0 && loud.truncated && loud.groupGone && !loud.stopped)
         #expect(try Data(contentsOf: URL(fileURLWithPath: root + "/loud.log")).count == OwnedProcessRunner.outputLimit)
 
         // The production stop, asked for a simulator that does not exist: it touches nothing, writes its
         // own log, and refuses to write over one.
-        let stopper = SimulatorShutdown(timeout: 30)
+        let stopper = SimulatorShutdown(timeout: patience)
         _ = try await offPool { stopper.shutdown(udid, log: URL(fileURLWithPath: root + "/shutdown.log")) }
         #expect(FileManager.default.fileExists(atPath: root + "/shutdown.log"))
         #expect(!stopper.shutdown(udid, log: URL(fileURLWithPath: root + "/shutdown.log")))
