@@ -60,7 +60,14 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         DispatchQueue.global().async { continuation.resume(with: Result { try body() }) }
     }
 }
-private func settles(within seconds: TimeInterval = 3, _ condition: () -> Bool) -> Bool {
+/// How long a test waits for a real process to do what it is expected to do. A process can go unscheduled for
+/// seconds on a heavily loaded Mac, so a wait that should succeed is generous: it ends as soon as the process has
+/// done it and runs out only when something is really wrong (B-11, D-09).
+private let patience: TimeInterval = 60
+/// How long a stopped group is given to leave before the next step. It is also how long a group that ignores
+/// the polite signal is left before it is killed, so it is a few seconds rather than `patience` (B-11, D-09).
+private let leaving: TimeInterval = 5
+private func settles(within seconds: TimeInterval = patience, _ condition: () -> Bool) -> Bool {
     let until = Date().addingTimeInterval(seconds)
     while !condition(), Date() < until { usleep(10_000) }
     return condition()
@@ -87,14 +94,17 @@ private final class StandIn: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice; process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
         try process.run()
         let pid = process.processIdentifier
-        for _ in 0..<400 where getpgid(pid) != pid { usleep(5_000) }
+        let until = Date().addingTimeInterval(patience)
+        while getpgid(pid) != pid || OwnedProcessInspector.record(of: pid) == nil, process.isRunning, Date() < until { usleep(5_000) }
         let line = String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Signalled only while it has not been collected: once it has, its number can already be another test's
+        // process leading its own group (B-11).
         guard getpgid(pid) == pid, getpgid(getpid()) != pid, let found = OwnedProcessInspector.record(of: pid) else {
-            kill(pid, SIGKILL)
+            if process.isRunning { kill(pid, SIGKILL) }
             throw Invalid.group
         }
         guard let other = Int32(line).flatMap({ getpgid($0) == pid ? OwnedProcessInspector.record(of: $0) : nil }) else {
-            kill(-pid, SIGKILL)
+            if process.isRunning { kill(-pid, SIGKILL) }
             throw Invalid.child
         }
         self.process = process; record = found; child = other
@@ -168,7 +178,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
         script.during = { during.value?() }
         script.stop = { stop.value?() ?? false }
         let clock = FixtureClock()
-        let ready = try prepare(try scratch.directory(), script: script, lifetime: .init(journaled: true, clock: clock, inspector: OwnedProcessInspector()))
+        let ready = try prepare(try scratch.directory(), script: script, lifetime: .init(journaled: true, clock: clock, inspector: OwnedProcessInspector(grace: leaving)))
         let bench = ready.bench, evidence = ready.evidence, order = ready.order, record = owned.record
         let before = Box<[String: String]>([:]), atStop = Box<[Bool]>([])
         // The controller is not heard from for ninety-one seconds while the tests run.
@@ -176,7 +186,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
         // What the adapter does next: stop its own group, and only then let the owner stop the simulator and release.
         stop.value = {
             let untouched = bench.simulator.stopped.isEmpty && !bench.backend.requests.contains { $0["operation"] == "release" }
-            let stopped = OwnedProcessInspector().stopGroup(record)
+            let stopped = OwnedProcessInspector(grace: leaving).stopGroup(record)
             atStop.value = [untouched, stopped, tree(evidence) == before.value]
             return stopped
         }
@@ -445,7 +455,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
     @Test func onlyTheRecordedProcessLeadingItsOwnGroupIsEverSignalled() async throws {
         let owned = try StandIn(), bystander = try StandIn(), stubborn = try StandIn(ignoringTerm: true), orphaned = try StandIn()
         defer { for one in [owned, bystander, stubborn, orphaned] { one.end() } }
-        let inspector = OwnedProcessInspector(grace: 0.5)
+        let inspector = OwnedProcessInspector(grace: leaving)
         let child = try #require(owned.child)
         #expect(inspector.state(owned.record) == .running && inspector.state(child) == .running && getpgid(child.processID) == owned.record.processID)
         // The same number with another start is another process: a stranger.
@@ -514,7 +524,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
             late = try ResultCollector(evidenceRoot: bench.roots.evidence).collect(result, order: order)
         }
         try Bench.restoreKeptJournal(root: root)
-        let real = OwnedProcessInspector(grace: 1)
+        let real = OwnedProcessInspector(grace: leaving)
         let bench = try Bench(root: root, lifetime: .init(journaled: true, restarted: true, staleLease: true, clock: clock, inspector: real))
         // Starting again ends the attempt. It runs nothing and stops nothing by itself.
         let restored = try #require(bench.supervisor.journaled.first)
