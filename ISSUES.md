@@ -1,5 +1,7 @@
 # Signalbox Worker — Issues
 
+[Open issue records](docs/issues/). File or close issues in this directory.
+
 Bugs and housekeeping for this repo. See `REPO-01` in
 [`app-standards/standards/repo.md`](https://gitlab.com/tools5921030/app-standards).
 
@@ -30,8 +32,10 @@ and no per-repo list can notice that.
 
 | ID | Sev | Evidence and next action |
 |---|---|---|
+<!-- tracker-records: docs/issues/B-*.md rows -->
 
 ## Housekeeping
 
 | ID | Sev | Evidence and next action |
 |---|---|---|
+<!-- tracker-records: docs/issues/H-*.md rows -->
