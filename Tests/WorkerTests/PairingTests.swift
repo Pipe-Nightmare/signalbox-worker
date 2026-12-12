@@ -13,18 +13,28 @@ private final class PairingClock: @unchecked Sendable {
     func expire() { lock.lock(); time += 120_000_000_000; lock.unlock() }
 }
 final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
+    /// The key this Mac presents in the fixture's handshakes.
+    static let workerKey = try! PublicKeyFingerprint(sha256: String(repeating: "c", count: 64))
     private let lock = NSLock()
     let fingerprint = PairingFixture.peer.fingerprint
+    let localFingerprint = ControllerFixtureStream.workerKey
     private var input = Data()
     private var closed = false
     private var bulk = false
     private var sentFrames: [ControlFrame] = []
     private var introduction: Data?
+    private var reveal: Data?
     func frames() -> [ControlFrame] { lock.lock(); defer { lock.unlock() }; return sentFrames }
     /// The introduction exactly as the Worker wrote it, count included.
     func sentHello() -> Data? { lock.lock(); defer { lock.unlock() }; return introduction }
+    /// The nonce the Worker revealed on enrollment, once this controller had committed to its own.
+    func sentReveal() -> Data? { lock.lock(); defer { lock.unlock() }; return reveal }
     var brokenHello = false
     var oversizedHello = false
+    /// The nonce this controller commits to on enrollment.
+    var controllerNonce = Data(repeating: 3, count: 32)
+    /// A controller that, once it has seen the Worker's nonce, reveals a nonce of its own choosing instead.
+    var steer: (@Sendable (Data) -> Data)?
     var controlBytes: Data?
     var heldBulk: CheckedContinuation<Void, Error>?
     var didHoldBulk = false
@@ -58,16 +68,33 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
         }
         lock.lock(); sentFrames += frames; lock.unlock(); return true
     }
+    private static func framed(_ payload: Data) -> Data {
+        let count = UInt32(payload.count)
+        return Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload
+    }
     private func hello(_ data: Data) throws {
         lock.lock(); defer { lock.unlock() }
-        introduction = data
         let hello = try JSONSerialization.jsonObject(with: Data(data.dropFirst(4))) as! [String: Any]
-        let nonce = Data(base64Encoded: hello["nonce"] as! String)!
+        if let revealed = hello["workerNonce"] as? String {
+            // Enrollment's third message. An honest controller reveals what it committed to.
+            let nonce = Data(base64Encoded: revealed)!
+            reveal = nonce
+            input = Self.framed(try JSONEncoder().encode(ControllerReveal(controllerNonce: steer?(nonce) ?? controllerNonce)))
+            return
+        }
+        introduction = data
         let lane = hello["lane"] as! String
-        let payload = try JSONEncoder().encode(ControllerHello(version: 1, controller: PairingFixture.peer.identity,
-            workerNonce: brokenHello ? Data() : nonce, controllerNonce: Data(repeating: 3, count: 32)))
-        let count = UInt32(payload.count)
-        input = oversizedHello ? Data([0, 0, 32, 0]) : Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload
+        let payload: Data
+        if lane == "enrollment" {
+            let commitment = Data(base64Encoded: hello["commitment"] as! String)!
+            payload = try JSONEncoder().encode(ControllerCommitment(version: 1, controller: PairingFixture.peer.identity,
+                workerCommitment: brokenHello ? Data() : commitment, controllerCommitment: PairingCode.commitment(controllerNonce)))
+        } else {
+            let nonce = Data(base64Encoded: hello["nonce"] as! String)!
+            payload = try JSONEncoder().encode(ControllerHello(version: 1, controller: PairingFixture.peer.identity,
+                workerNonce: brokenHello ? Data() : nonce, controllerNonce: Data(repeating: 3, count: 32)))
+        }
+        input = oversizedHello ? Data([0, 0, 32, 0]) : Self.framed(payload)
         if lane == "control" { input += try controlBytes ?? ControlFrameCodec.encode(ControlFrame(requestID: UUID(), operation: .heartbeat(sequence: 42))) }
         bulk = lane == "bulk"
     }
@@ -87,12 +114,15 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     var brokenHello = false
     var oversizedHello = false
     var controlBytes: Data?
+    var controllerNonce = Data(repeating: 3, count: 32)
+    var steer: (@Sendable (Data) -> Data)?
     func open(_ address: ControllerAddress, pin: PublicKeyFingerprint?) async throws -> any ControllerByteStream {
         try address.validate(); return create(pin)
     }
     private func create(_ pin: PublicKeyFingerprint?) -> ControllerFixtureStream {
         lock.lock(); defer { lock.unlock() }
         let stream = ControllerFixtureStream(); stream.brokenHello = brokenHello; stream.oversizedHello = oversizedHello; stream.controlBytes = controlBytes
+        stream.controllerNonce = controllerNonce; stream.steer = steer
         streams.append(stream); pins.append(pin); return stream
     }
     func allPins() -> [PublicKeyFingerprint?] { lock.lock(); defer { lock.unlock() }; return pins }
@@ -205,6 +235,62 @@ struct PairingTests {
         await #expect(throws: PairingFailure.oversized) { try await connection.begin(address) }
         let restarted = try PairingStore(persistence: MemoryPairingPersistence())
         #expect(restarted.snapshot().candidate == nil)
+    }
+    @Test func aControllerThatChoosesItsNonceSecondCannotSteerTheCode() async throws {
+        // B-05: before the fix the controller picked its nonce after reading the Worker's, so it could
+        // search for one that made any code it liked. Now it must commit first; revealing any other nonce is refused.
+        let store = try PairingStore(persistence: MemoryPairingPersistence()); let dialer = ControllerFixtureDialer()
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
+        let target = "00000000"
+        dialer.steer = { workerNonce in
+            // What an impostor would do with the Worker's nonce in hand: try nonces until the code is its target.
+            for counter in UInt32.min ... UInt32.max {
+                let candidate = Data(SHA256.hash(data: withUnsafeBytes(of: counter.bigEndian) { Data($0) }))
+                if PairingCode.code(workerNonce: workerNonce, controllerNonce: candidate, worker: ControllerFixtureStream.workerKey,
+                                    controller: PairingFixture.peer.fingerprint).hasPrefix(String(target.prefix(2))) { return candidate }
+            }
+            return Data(repeating: 0, count: 32)
+        }
+        await #expect(throws: PairingFailure.invalidCandidate) { try await connection.begin(address) }
+        #expect(store.snapshot().candidate == nil)
+        // The Worker revealed its nonce only after the commitment arrived, and its introduction carried none.
+        let sent = try SentHello(try #require(dialer.first().sentHello()))
+        let revealed = try #require(dialer.first().sentReveal())
+        #expect(sent.nonce == nil && sent.commitment == Data(SHA256.hash(data: revealed)))
+        // A controller that reveals what it committed to gets a code; a different committed nonce, a different code.
+        dialer.steer = nil
+        try await connection.begin(address)
+        let honest = try #require(store.snapshot().candidate)
+        let workerNonce = try #require(dialer.last().sentReveal())
+        #expect(honest.code == PairingCode.code(workerNonce: workerNonce, controllerNonce: Data(repeating: 3, count: 32),
+                                                worker: ControllerFixtureStream.workerKey, controller: PairingFixture.peer.fingerprint))
+        // A reveal of the wrong length is refused the same way.
+        let short = try PairingStore(persistence: MemoryPairingPersistence())
+        dialer.steer = { _ in Data(repeating: 3, count: 31) }
+        await #expect(throws: PairingFailure.invalidCandidate) {
+            try await ControllerConnection(store: short, dialer: dialer, worker: PairingFixture.worker).begin(address)
+        }
+        #expect(short.snapshot().candidate == nil)
+    }
+    @Test func theCodeCoversBothNoncesAndBothKeysInTheAgreedOrder() throws {
+        // The same vector is pinned in signalbox-control's LinkListenerTests: both Macs must show the same eight characters.
+        let worker = try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32))
+        let controller = try PublicKeyFingerprint(sha256: String(repeating: "cd", count: 32))
+        let one = Data(repeating: 1, count: 32), two = Data(repeating: 2, count: 32)
+        let code = PairingCode.code(workerNonce: one, controllerNonce: two, worker: worker, controller: controller)
+        #expect(code == "3313A4FE")
+        #expect(PairingCode.commitment(one).base64EncodedString() == "cs1uhCLEB/ttCYaQ8RMLfe1+wvf14dML2dUh8BU2N5M=")
+        // Each input changes it: the nonces, their order, and either key.
+        let other = try PublicKeyFingerprint(sha256: String(repeating: "ef", count: 32))
+        #expect(Set([code, PairingCode.code(workerNonce: two, controllerNonce: one, worker: worker, controller: controller),
+                     PairingCode.code(workerNonce: one, controllerNonce: one, worker: worker, controller: controller),
+                     PairingCode.code(workerNonce: one, controllerNonce: two, worker: other, controller: controller),
+                     PairingCode.code(workerNonce: one, controllerNonce: two, worker: worker, controller: other),
+                     PairingCode.code(workerNonce: one, controllerNonce: two, worker: controller, controller: worker)]).count == 6)
+        // The store makes the same code from the binding the connection hands it.
+        let store = try PairingStore(persistence: MemoryPairingPersistence())
+        let peer = PresentedController(identity: PairingFixture.peer.identity, fingerprint: controller)
+        #expect(try store.propose(peer: peer, binding: PairingCode.binding(workerNonce: one, controllerNonce: two, worker: worker)).code == code)
     }
     @Test func headerBoundsAndWrongOperationCloseConnection() async throws {
         for bytes in [Data([0, 1, 0, 1]), try ControlFrameCodec.encode(ControlFrame(requestID: UUID(), operation: .drain))] {
@@ -408,6 +494,8 @@ extension PairingTests {
         let connection = try await NativeTLSStream.connect(address: address, identity: identity, pin: pin)
         defer { connection.close() }
         #expect(try connection.fingerprint == pin)
+        // Both ends use the one fixture identity here, so the key this Mac presented is the same one.
+        #expect(try connection.localFingerprint == pin && NativeTLSStream.fingerprint(of: identity) == pin)
         try await connection.write(Data([1, 2, 3, 4]))
         #expect(try await connection.read(4) == Data([1, 2, 3, 4]))
         await #expect(throws: PairingFailure.oversized) { try await connection.read(65_537) }
@@ -512,6 +600,7 @@ private struct SentHello {
     }
     var lane: String? { fields["lane"] as? String }
     var nonce: Data? { (fields["nonce"] as? String).flatMap { Data(base64Encoded: $0) } }
+    var commitment: Data? { (fields["commitment"] as? String).flatMap { Data(base64Encoded: $0) } }
     var installation: String? { (worker["machine"] as? [String: Any])?["installationID"] as? String }
     var instance: String? { worker["instanceID"] as? String }
 }
@@ -539,15 +628,18 @@ extension PairingTests {
         for hello in hellos {
             #expect(hello.installation == publication.event.source.machine.installationID.uuidString)
             #expect(hello.instance == worker.instanceID.uuidString)
-            #expect(Set(hello.fields.keys) == ["version", "lane", "nonce", "worker"] && hello.fields["version"] as? Int == 1)
-            #expect(Set(hello.worker.keys) == ["machine", "instanceID"])
-            #expect(hello.nonce?.count == 32)
+            #expect(Set(hello.worker.keys) == ["machine", "instanceID"] && hello.fields["version"] as? Int == 1)
         }
-        #expect(Set(hellos.compactMap(\.nonce)).count == 3)
+        // Enrollment carries a commitment and no nonce; the working lanes carry a nonce and no commitment.
+        #expect(Set(hellos[0].fields.keys) == ["version", "lane", "commitment", "worker"] && hellos[0].commitment?.count == 32)
+        for hello in hellos.dropFirst() { #expect(Set(hello.fields.keys) == ["version", "lane", "nonce", "worker"] && hello.nonce?.count == 32) }
+        #expect(Set(hellos.dropFirst().compactMap(\.nonce)).count == 2)
         #expect(stored.writes == 2)
-        // Unchanged by this slice, and what the Studio builds against: the code both screens show.
-        let workerNonce = try #require(hellos[0].nonce)
-        let digest = SHA256.hash(data: workerNonce + Data(repeating: 3, count: 32) + Data(PairingFixture.peer.fingerprint.sha256.utf8))
+        // What the Studio builds against: the code both screens show, worked out here from the bytes on the wire.
+        let workerNonce = try #require(dialer.first().sentReveal())
+        #expect(Data(SHA256.hash(data: workerNonce)) == hellos[0].commitment)
+        let digest = SHA256.hash(data: workerNonce + Data(repeating: 3, count: 32) + Data(ControllerFixtureStream.workerKey.sha256.utf8)
+                                 + Data(PairingFixture.peer.fingerprint.sha256.utf8))
         #expect(candidate.code == digest.prefix(4).map { String(format: "%02X", $0) }.joined())
     }
     @Test func bothIdentifiersAreMadeOnceAndSurviveARestart() throws {
@@ -578,12 +670,21 @@ extension PairingTests {
     }
     @Test func theHelloHasTheDocumentedShapeInGoldenBytesAndStaysSmall() throws {
         let nonce = Data([0xFB, 0xFF] + (0..<30).map { UInt8($0 * 7) })
-        let golden = #"{"lane":"enrollment","nonce":"+\/8ABw4VHCMqMTg\/Rk1UW2JpcHd+hYyTmqGor7a9xMs=","version":1,"worker":{"instanceID":"51515151-5151-4151-8151-515151515151","machine":{"installationID":"15C0FFEE-1515-4515-8515-151515151515"}}}"#
-        let frame = try WorkerHello(lane: "enrollment", nonce: nonce, worker: Self.goldenWorker).frame()
+        let golden = #"{"lane":"control","nonce":"+\/8ABw4VHCMqMTg\/Rk1UW2JpcHd+hYyTmqGor7a9xMs=","version":1,"worker":{"instanceID":"51515151-5151-4151-8151-515151515151","machine":{"installationID":"15C0FFEE-1515-4515-8515-151515151515"}}}"#
+        let frame = try WorkerHello(lane: "control", nonce: nonce, worker: Self.goldenWorker).frame()
         #expect(String(decoding: frame.dropFirst(4), as: UTF8.self) == golden)
-        #expect(Array(frame.prefix(4)) == [0, 0, 0, 221] && golden.utf8.count == 221)
+        #expect(Array(frame.prefix(4)) == [0, 0, 0, 218] && golden.utf8.count == 218)
+        // Enrollment names the same Mac with a commitment to that nonce in its place (B-05).
+        let enrollment = #"{"commitment":"baKyHFGnRFi\/FcpSPoREmTQOS45dre94mchTFN9Wajw=","lane":"enrollment","version":1,"worker":{"instanceID":"51515151-5151-4151-8151-515151515151","machine":{"installationID":"15C0FFEE-1515-4515-8515-151515151515"}}}"#
+        let committed = try WorkerHello(enrollment: PairingCode.commitment(nonce), worker: Self.goldenWorker).frame()
+        #expect(String(decoding: committed.dropFirst(4), as: UTF8.self) == enrollment)
+        #expect(Array(committed.prefix(4)) == [0, 0, 0, 225] && enrollment.utf8.count == 225)
+        #expect(String(decoding: try WorkerHello.frame(WorkerReveal(workerNonce: nonce)).dropFirst(4), as: UTF8.self)
+                == #"{"workerNonce":"+\/8ABw4VHCMqMTg\/Rk1UW2JpcHd+hYyTmqGor7a9xMs="}"#)
         for lane in PairingFixture.lanes {
-            let payload = try WorkerHello(lane: lane, nonce: nonce, worker: Self.goldenWorker).frame().dropFirst(4)
+            let hello = lane == "enrollment" ? WorkerHello(enrollment: PairingCode.commitment(nonce), worker: Self.goldenWorker)
+                                             : WorkerHello(lane: lane, nonce: nonce, worker: Self.goldenWorker)
+            let payload = try hello.frame().dropFirst(4)
             #expect(payload.count <= 4096 && WorkerHello.maximumBytes == 4096)
             // No hostname travels: the machine is named only by its installation identifier.
             #expect(!String(decoding: payload, as: UTF8.self).localizedCaseInsensitiveContains(ProcessInfo.processInfo.hostName))

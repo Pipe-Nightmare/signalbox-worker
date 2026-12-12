@@ -12,10 +12,27 @@ struct ControllerAddress: Codable, Equatable, Sendable {
         guard !host.isEmpty, host.utf8.count <= 253, !host.contains(where: { $0.isWhitespace || $0.isNewline }), port > 0 else { throw PairingFailure.invalidCandidate }
     }
 }
+/// The reply on a working lane (`control`, `bulk`).
 struct ControllerHello: Codable, Sendable {
     let version: Int
     let controller: ControllerIdentity
     let workerNonce: Data
+    let controllerNonce: Data
+}
+/// Enrollment, second message: the controller names itself, echoes the Worker's commitment and
+/// commits to its own nonce before it has seen the Worker's (B-05).
+struct ControllerCommitment: Codable, Sendable {
+    let version: Int
+    let controller: ControllerIdentity
+    let workerCommitment: Data
+    let controllerCommitment: Data
+}
+/// Enrollment, third message: the Worker's nonce, sent only once the controller is bound to its own.
+struct WorkerReveal: Codable, Sendable {
+    let workerNonce: Data
+}
+/// Enrollment, fourth message: the controller's nonce, which must hash to its commitment.
+struct ControllerReveal: Codable, Sendable {
     let controllerNonce: Data
 }
 /// Who is calling. `machine` is the one this Mac's readiness reports carry; `instanceID` is kept
@@ -30,20 +47,32 @@ struct WorkerHello: Encodable {
     static let maximumBytes = 4096
     let version = 1
     let lane: String
-    let nonce: Data
+    /// A working lane's fresh nonce. Absent from an enrollment introduction.
+    let nonce: Data?
+    /// Enrollment only: SHA-256 of the nonce this Mac reveals after the controller has committed.
+    let commitment: Data?
     let worker: WorkerIdentity
+    /// The introduction on a working lane.
+    init(lane: String, nonce: Data, worker: WorkerIdentity) { self.lane = lane; self.nonce = nonce; commitment = nil; self.worker = worker }
+    /// The introduction on `enrollment`: a commitment in place of the nonce.
+    init(enrollment commitment: Data, worker: WorkerIdentity) { lane = "enrollment"; nonce = nil; self.commitment = commitment; self.worker = worker }
     /// The introduction as sent: a 4-byte big-endian count, then JSON. Keys are sorted so the bytes
     /// can be reproduced; a reader must not depend on their order.
-    func frame() throws -> Data {
+    func frame() throws -> Data { try Self.frame(self) }
+    /// Any message this Mac sends before a lane is linked, framed the same way.
+    static func frame<Message: Encodable>(_ message: Message) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let payload = try encoder.encode(self)
+        let payload = try encoder.encode(message)
         guard payload.count <= Self.maximumBytes else { throw PairingFailure.oversized }
         let count = UInt32(payload.count)
         return Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload
     }
 }
 protocol ControllerByteStream: AnyObject, Sendable {
+    /// The controller's key, as its certificate presented it in this connection's handshake.
     var fingerprint: PublicKeyFingerprint { get throws }
+    /// This Mac's own key, as this connection presented it.
+    var localFingerprint: PublicKeyFingerprint { get throws }
     func read(_ count: Int) async throws -> Data
     func write(_ data: Data) async throws
     func close()
@@ -98,9 +127,21 @@ final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.signalbox.worker.tls", qos: .userInitiated)
     private let lock = NSLock()
     private var peerPin: PublicKeyFingerprint?
-    private init(connection: NWConnection) { self.connection = connection }
+    let localFingerprint: PublicKeyFingerprint
+    private init(connection: NWConnection, local: PublicKeyFingerprint) { self.connection = connection; localFingerprint = local }
     var fingerprint: PublicKeyFingerprint {
         get throws { lock.lock(); defer { lock.unlock() }; guard let peerPin else { throw PairingFailure.closed }; return peerPin }
+    }
+    /// SHA-256, in lower-case hex, of a public key's external representation: the value the Studio pins.
+    static func fingerprint(publicKey bytes: Data) -> PublicKeyFingerprint? {
+        try? PublicKeyFingerprint(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+    }
+    /// The fingerprint of the key `identity` signs with, read from its certificate.
+    static func fingerprint(of identity: SecIdentity) -> PublicKeyFingerprint? {
+        var certificate: SecCertificate?
+        guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate, let key = SecCertificateCopyKey(certificate),
+              let bytes = SecKeyCopyExternalRepresentation(key, nil) as Data? else { return nil }
+        return fingerprint(publicKey: bytes)
     }
     /// Public-key pin, the leaf's own signature and its X.509 validity. During enrollment only, the
     /// presented leaf anchors its own chain; this establishes no persisted/work trust. A trust
@@ -109,7 +150,7 @@ final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
     static func validate(_ trust: SecTrust, pin: PublicKeyFingerprint?) -> PublicKeyFingerprint? {
         guard let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = certificates.first,
               let key = SecCertificateCopyKey(leaf), let bytes = SecKeyCopyExternalRepresentation(key, nil) as Data?,
-              let fingerprint = try? PublicKeyFingerprint(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()),
+              let fingerprint = fingerprint(publicKey: bytes),
               pin == nil || fingerprint == pin,
               LinkCertificate.signed(SecCertificateCopyData(leaf) as Data, by: bytes) else { return nil }
         guard SecTrustSetPolicies(trust, SecPolicyCreateBasicX509()) == errSecSuccess,
@@ -121,7 +162,7 @@ final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
     }
     static func connect(address: ControllerAddress, identity: SecIdentity, pin: PublicKeyFingerprint?) async throws -> NativeTLSStream {
         let tls = NWProtocolTLS.Options()
-        guard let local = sec_identity_create(identity) else { throw PairingFailure.setupRequired }
+        guard let local = sec_identity_create(identity), let own = fingerprint(of: identity) else { throw PairingFailure.setupRequired }
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, local)
         sec_protocol_options_set_peer_authentication_required(tls.securityProtocolOptions, true)
@@ -131,7 +172,7 @@ final class NativeTLSStream: ControllerByteStream, @unchecked Sendable {
             verified.set(result); complete(result != nil)
         }, DispatchQueue(label: "com.signalbox.worker.verify"))
         let connection = NWConnection(host: NWEndpoint.Host(address.host), port: NWEndpoint.Port(rawValue: address.port)!, using: NWParameters(tls: tls, tcp: .init()))
-        let stream = NativeTLSStream(connection: connection)
+        let stream = NativeTLSStream(connection: connection, local: own)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let reply = NetworkReply(continuation)
@@ -189,28 +230,52 @@ final class ControllerConnection: @unchecked Sendable {
     private var peer: PresentedController?
     let worker: WorkerIdentity
     init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity) { self.store = store; self.dialer = dialer; self.worker = worker }
-    private func hello(_ stream: any ControllerByteStream, lane: String) async throws -> (PresentedController, Data) {
-        var bytes = [UInt8](repeating: 0, count: 32)
+    private static func nonce() throws -> Data {
+        var bytes = [UInt8](repeating: 0, count: PairingCode.nonceBytes)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw PairingFailure.unavailable }
-        let nonce = Data(bytes)
-        try await stream.write(WorkerHello(lane: lane, nonce: nonce, worker: worker).frame())
+        return Data(bytes)
+    }
+    /// One reply of at most 4096 bytes, refused unless it re-encodes to exactly what arrived.
+    private func reply<Message: Codable>(_ stream: any ControllerByteStream, as type: Message.Type) async throws -> Message {
         let size = try ControlFrameCodec.payloadLength(header: await stream.read(4))
-        guard size <= 4096 else { throw PairingFailure.oversized }
-        let response: ControllerHello
+        guard size <= WorkerHello.maximumBytes else { throw PairingFailure.oversized }
         do {
             let bytes = try await stream.read(size)
-            response = try JSONDecoder().decode(ControllerHello.self, from: bytes)
+            let response = try JSONDecoder().decode(Message.self, from: bytes)
             let original = try JSONSerialization.jsonObject(with: bytes) as? NSDictionary
             let canonical = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? NSDictionary
             guard original == canonical else { throw PairingFailure.invalidCandidate }
+            return response
         } catch { throw PairingFailure.invalidCandidate }
-        guard response.version == 1, response.workerNonce == nonce, response.controllerNonce.count == 32 else { throw PairingFailure.invalidCandidate }
-        return (PresentedController(identity: response.controller, fingerprint: try stream.fingerprint), nonce + response.controllerNonce)
+    }
+    /// A working lane: a fresh nonce out, the controller's identity back. No code is made here.
+    private func hello(_ stream: any ControllerByteStream, lane: String) async throws -> PresentedController {
+        let nonce = try Self.nonce()
+        try await stream.write(WorkerHello(lane: lane, nonce: nonce, worker: worker).frame())
+        let response = try await reply(stream, as: ControllerHello.self)
+        guard response.version == 1, response.workerNonce == nonce, response.controllerNonce.count == PairingCode.nonceBytes else { throw PairingFailure.invalidCandidate }
+        return PresentedController(identity: response.controller, fingerprint: try stream.fingerprint)
+    }
+    /// Enrollment in four messages (B-05): this Mac commits, the controller commits, this Mac reveals,
+    /// the controller reveals. Neither side sees the other's nonce before it is bound to its own, so a
+    /// controller that answers second cannot search for a nonce that makes the code it wants.
+    private func enroll(_ stream: any ControllerByteStream) async throws -> (PresentedController, Data) {
+        let nonce = try Self.nonce(), commitment = PairingCode.commitment(nonce)
+        try await stream.write(WorkerHello(enrollment: commitment, worker: worker).frame())
+        let committed = try await reply(stream, as: ControllerCommitment.self)
+        guard committed.version == 1, committed.workerCommitment == commitment,
+              committed.controllerCommitment.count == PairingCode.commitmentBytes else { throw PairingFailure.invalidCandidate }
+        try await stream.write(WorkerHello.frame(WorkerReveal(workerNonce: nonce)))
+        let revealed = try await reply(stream, as: ControllerReveal.self)
+        guard revealed.controllerNonce.count == PairingCode.nonceBytes,
+              PairingCode.commitment(revealed.controllerNonce) == committed.controllerCommitment else { throw PairingFailure.invalidCandidate }
+        let peer = PresentedController(identity: committed.controller, fingerprint: try stream.fingerprint)
+        return (peer, PairingCode.binding(workerNonce: nonce, controllerNonce: revealed.controllerNonce, worker: try stream.localFingerprint))
     }
     func begin(_ address: ControllerAddress) async throws {
         close()
         let stream = try await dialer.open(address, pin: nil); defer { stream.close() }
-        let (peer, binding) = try await hello(stream, lane: "enrollment")
+        let (peer, binding) = try await enroll(stream)
         _ = try store.propose(peer: peer, binding: binding)
     }
     func reconnect(_ address: ControllerAddress) async throws {
@@ -218,10 +283,10 @@ final class ControllerConnection: @unchecked Sendable {
         let pin = try store.pin()
         let first = try await dialer.open(address, pin: pin.fingerprint)
         do {
-            let (peer, _) = try await hello(first, lane: "control"); try store.authorize(peer)
+            let peer = try await hello(first, lane: "control"); try store.authorize(peer)
             let second = try await dialer.open(address, pin: pin.fingerprint)
             do {
-                let (bulkPeer, _) = try await hello(second, lane: "bulk"); try store.authorize(bulkPeer)
+                let bulkPeer = try await hello(second, lane: "bulk"); try store.authorize(bulkPeer)
                 guard peer == bulkPeer else { throw TrustRejection.controllerMismatch }
                 install(control: first, bulk: second, peer: peer)
             } catch { second.close(); throw error }

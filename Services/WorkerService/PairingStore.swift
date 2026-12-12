@@ -56,6 +56,28 @@ struct PairingSnapshot: Codable, Equatable, Sendable {
         if fingerprint == nil, controller == nil, candidate == nil { status = failure?.status ?? "Worker identity required" }
     }
 }
+/// The enrollment exchange's arithmetic (B-05; D-10, D-11). Each side commits to its nonce before
+/// either nonce is revealed, so neither can pick its nonce after seeing the other's, and the code
+/// covers both public keys, so a relay holding neither private key shows the two Macs different codes.
+enum PairingCode {
+    static let nonceBytes = 32
+    static let commitmentBytes = 32
+    /// What a side sends before its nonce: SHA-256 of the 32 nonce bytes.
+    static func commitment(_ nonce: Data) -> Data { Data(SHA256.hash(data: nonce)) }
+    /// What `PairingStore.propose` hashes ahead of the controller's fingerprint: the Worker's nonce,
+    /// the controller's nonce, then this Mac's own lower-case hexadecimal fingerprint as UTF-8.
+    static func binding(workerNonce: Data, controllerNonce: Data, worker: PublicKeyFingerprint) -> Data {
+        workerNonce + controllerNonce + Data(worker.sha256.utf8)
+    }
+    /// The eight upper-case hexadecimal characters both Macs show: the first four bytes of SHA-256 over
+    /// the binding, then the controller's lower-case hexadecimal fingerprint as UTF-8.
+    static func code(binding: Data, controller: PublicKeyFingerprint) -> String {
+        SHA256.hash(data: binding + Data(controller.sha256.utf8)).prefix(4).map { String(format: "%02X", $0) }.joined()
+    }
+    static func code(workerNonce: Data, controllerNonce: Data, worker: PublicKeyFingerprint, controller: PublicKeyFingerprint) -> String {
+        code(binding: binding(workerNonce: workerNonce, controllerNonce: controllerNonce, worker: worker), controller: controller)
+    }
+}
 /// A short-lived proposal lives in memory only. Only approve(token:) can persist trust.
 final class PairingStore: @unchecked Sendable {
     private let lock = NSLock()
@@ -76,8 +98,7 @@ final class PairingStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard binding.count >= 32, binding.count <= 256 else { throw PairingFailure.invalidCandidate }
         guard case .approved = approval else {
-            let digest = SHA256.hash(data: binding + Data(peer.fingerprint.sha256.utf8))
-            let code = digest.prefix(4).map { String(format: "%02X", $0) }.joined()
+            let code = PairingCode.code(binding: binding, controller: peer.fingerprint)
             let time = now(); guard time <= UInt64.max - 120_000_000_000 else { throw PairingFailure.expired }
             let value = PairingCandidate(token: UUID(), peer: peer, code: code, expiresAt: time + 120_000_000_000)
             candidate = value; approval = .pending; return value
