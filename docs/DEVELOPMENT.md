@@ -24,7 +24,25 @@ This is an internal native macOS menu bar app and per-user background service, p
 
 Shared contracts and the canonical three-repository architecture live in [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md). [signalbox-control](https://github.com/Pipe-Nightmare/signalbox-control) owns the Studio service and native dashboard. The mature Python/shell lease and verifier adapters stay in `claude-config`.
 
-Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. [Developer installation](INSTALLATION.md) documents the signed service menu, local connection diagnostics and remaining host acceptance. [Simulator admission](ADMISSION.md) documents the one-simulator rules, [artifact admission](ARTIFACTS.md) documents what a transferred package must prove, [unit execution](EXECUTION.md) documents how an order is checked and its result read, [receipts and evidence](EVIDENCE.md) documents what a finished attempt sends the Studio, [fencing and recovery](RECOVERY.md) documents what ends an attempt's authority and what is settled before new work, [pause, drain and stop](DRAIN.md) documents what someone at the Mac can ask of the Worker's own work, and [acceptance](ACCEPTANCE.md) lists the host checks still owed. No CI pipeline is configured.
+Run `./test/run.sh` for the native app gate and `./tools/run-worker.sh --fixture active` for the native fixture menu. [Native foundation](NATIVE-FOUNDATION.md) documents exact Core pins, permanent effect seams, headless PNG/state export and acceptance limits. [Developer installation](INSTALLATION.md) documents the signed service menu, local connection diagnostics and remaining host acceptance. [Simulator admission](ADMISSION.md) documents the one-simulator rules, [artifact admission](ARTIFACTS.md) documents what a transferred package must prove, [unit execution](EXECUTION.md) documents how an order is checked and its result read, [receipts and evidence](EVIDENCE.md) documents what a finished attempt sends the Studio, [fencing and recovery](RECOVERY.md) documents what ends an attempt's authority and what is settled before new work, [pause, drain and stop](DRAIN.md) documents what someone at the Mac can ask of the Worker's own work, and [acceptance](ACCEPTANCE.md) lists the host checks still owed.
+
+## GitHub CI
+
+The required `test` check runs on pull requests. Documentation-only changes use a Linux
+check, while code and test fixtures use the full gate. Merging to `master` no longer starts
+another run.
+
+If two pull requests touch the same code or behaviour and one lands before the other has
+tested against it, update the second pull request from `master` and wait for its new
+`test` result before merging it. If both have already landed, run the full gate on their
+combined tree. From this repository, run:
+
+```sh
+gh workflow run ci.yml --ref master
+```
+
+Open the dispatched CI run in Actions and check that its commit contains both changes
+and that `test on demand` passes.
 
 ## Repository hosting
 

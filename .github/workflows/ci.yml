@@ -2,8 +2,7 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +14,8 @@ concurrency:
 jobs:
   changes:
     # Classifies the change so a docs-only one skips the macOS build (test/docs_only.py says
-    # what counts). Any failure here leaves docs_only unset, and `test` then runs the full gate.
+    # what counts). Manual runs always use the full gate.
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -26,23 +26,26 @@ jobs:
           fetch-depth: 0
       - id: classify
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
         run: |
           docs_only=false
           if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
             echo "full gate: no base commit to compare against"
-          elif files=$(git diff --name-only "$BASE...$HEAD"); then
+          elif [[ $(git rev-parse "$HEAD^1") != "$BASE" ]]; then
+            echo "full gate: the tested merge commit has a different base"
+          elif files=$(git diff --no-renames --name-only "$BASE" "$HEAD"); then
             printf '%s\n' "$files"
             if printf '%s\n' "$files" | python3 test/docs_only.py; then docs_only=true; fi
           else
-            echo "full gate: could not diff $BASE...$HEAD"
+            echo "full gate: could not diff $BASE against $HEAD"
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
   test:
-    # The check `master`'s protection requires, so it must always report: it runs even when
-    # `changes` fails, and a skipped `test` would count as passing.
+    # Branch protection requires the PR check named `test`. Keep the manual check distinct.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'test on demand' || 'test' }}
+    # A failed or skipped classifier must send this job through the full gate.
     needs: changes
     if: ${{ !cancelled() }}
     # Docs only: GitHub's standard Linux runner, which only checks the classifier.
@@ -51,22 +54,22 @@ jobs:
     # repositories: do not change this label without deciding to pay for it.
     # Xcode 27.2 is pinned because it is the maintainer's toolchain; the image defaults
     # to 27.1, and macos-latest carries only Xcode 26, whose SDK lacks O_CLOFORK.
-    runs-on: ${{ needs.changes.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
+    runs-on: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Docs only
-        if: ${{ needs.changes.outputs.docs_only == 'true' }}
+        if: ${{ runner.os == 'Linux' }}
         env:
           DEVELOPER_DIR: ""
         run: |
           python3 test/docs_only.py --self-test
           echo "docs only: build and tests skipped"
       - name: Show toolchain
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ runner.os == 'macOS' }}
         run: xcodebuild -version
       - name: Test
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ runner.os == 'macOS' }}
         run: ./test/run.sh
