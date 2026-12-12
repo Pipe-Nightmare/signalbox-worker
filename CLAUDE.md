@@ -20,6 +20,18 @@ Native app verification uses `~/.claude/scripts/verify-app.sh --repo <owned-work
 
 Keep local IDs permanent; external dependencies are qualified by repository. Reconcile `ROADMAP-LINKS.md` with the canonical `app-standards/hooks/roadmap-links.rb` after every completion. Separate implemented, landed, real-unit accepted, whole-gate accepted, simulator-UI accepted, lifecycle accepted and Greg-approved visual states. Put actual host evidence and dependency commit identities in `docs/ACCEPTANCE.md`; it holds the pending admission, artifact and real-unit checklists only, because no acceptance has happened. No release/upload is part of these slices.
 
+
+## Tracker records
+
+Use the version directories in [SLICES.md](SLICES.md) and the record directories for
+[issues](docs/issues/), [decisions](docs/decisions/) and [lanes](docs/lanes/).
+In an implementation pull request, mark the slice landed or strike the issue ID in
+its record. Keep completed briefs and closed issue records in place. Read readiness from the item
+records and the existing dependency and concurrency rules. The lane snapshots record
+historical assignments. Edit lane ownership only when it changes. Run the canonical
+roadmap check and use `roadmap-links.rb --render` for current progress. Change the roadmap
+and its mappings when the plan, feature mapping or acceptance record changes.
+
 ## Landing
 
 Every change lands by pull request: `master` is protected, refuses direct and force pushes, and

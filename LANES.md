@@ -1,5 +1,7 @@
 # Signalbox Worker — Construction lanes
 
+[Lane records](docs/lanes/) define ownership alongside the shared rules below. Readiness lists here record the state at the layout change. For current work, read the live slice and issue records.
+
 Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. Of the 24 slices in v1.0.0, S-11 and S-13 are the only ones not landed; the other 22 landed between 2026-12-06 and 2026-12-09. ISSUES.md holds no open row: B-11 was closed on 2026-12-11 under D-09, and B-05 the same day under D-10, together with `signalbox-control` B-11. The full feature cut, with the construction no slice holds yet, is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged. [Pending work by lane](#pending-work-by-lane) states what is left in each lane and what it waits on; [Concurrency](#concurrency) states which lanes may run side by side.
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and were taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
@@ -14,13 +16,13 @@ Seven menu slices, S-18 to S-24, were added to W3 on 2026-12-09 under a new nint
 
 | Lane | Slices | Role | Eligible handoff |
 |---|---|---|---|
-| W0 | S-01, S-02, S-13 | Foundation, shared-file integration and final host rollout | S-01 after qualified core contracts; S-02 after S-01; S-13 only after every listed slice/paired prerequisite |
-| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-08, S-15, S-14, S-09 and S-10 landed 2026-12-08; the W1 slice chain is complete, and W1 held the issue whose fix touched its leaf files (B-05, closed 2026-12-11 under D-10; see [Issues](#issues)) |
-| W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
-| W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement; S-12 landed 2026-12-08 |
-| W3 — palette | S-16 | The Studio app's colours in the native views W3 already holds | `signalbox-control:S-26` landed on its `origin/master`; a W0 integration owner named as the S-16 palette record says; S-16 landed 2026-12-09 |
-| W3 — status colours | S-17 | The Studio's status colours on the simulator place and the states that stop work (D-07) | S-16 landed on `origin/master`; the same W0 route as S-16, in the S-16 palette record; S-17 landed 2026-12-09 |
-| W3 — menu hierarchy | S-18, S-19, S-20, S-21, S-22, S-23, S-24 | The real menu's order: status, setup steps, the simulator place, blockers, the Settings window, ages, width and footer | S-17 landed on `origin/master`; then one at a time in ID order, since all seven change `WorkerServiceMenu` and `InterfaceStateTests.swift`; the W0 route in the menu hierarchy record; all seven landed 2026-12-09 |
+| [W0](docs/lanes/W0.md) | — | — | — |
+| [W1](docs/lanes/W1.md) | — | — | — |
+| [W2](docs/lanes/W2.md) | — | — | — |
+| [W3](docs/lanes/W3.md) | — | — | — |
+| [W3 — palette](docs/lanes/W3.md) | — | — | — |
+| [W3 — status colours](docs/lanes/W3.md) | — | — | — |
+| [W3 — menu hierarchy](docs/lanes/W3.md) | — | — | — |
 
 One active worker per lane; each implementation item uses its own owned branch/worktree. The normal order is W0 foundation → W1 → W2/W3 → W0 rollout. W1 is serial because its dependencies and app/service wiring overlap. W0 does not execute S-13 early merely because its lane was used first. No worker is authorized to start another lane’s slice or issue by this document. Which lanes may hold a worker at the same time is under [Concurrency](#concurrency).
 
@@ -41,10 +43,10 @@ Read against `origin/master` at `1be6367` on 2026-12-10, with no open pull reque
 
 | Lane | Pending, in order | Ready or blocked |
 |---|---|---|
-| W0 | S-13 | Blocked: S-11 is not landed, and S-13 also needs qualified paired Control and claude-config adapter acceptance and the real hosts. |
-| W1 | none | Idle. B-11 was closed on 2026-12-11 under D-09, and B-05 the same day under D-10, with `signalbox-control` B-11. |
-| W2 | S-11 | Blocked: no real unit partition from S-07 and no paired whole gate from S-08 has been accepted, and the claude-config UI adapter is unproven. |
-| W3 | none | Idle. It holds the native views for any revision Greg asks for after his first look, raised as a new item. |
+| [W0](docs/lanes/W0.md) | — | — |
+| [W1](docs/lanes/W1.md) | — | — |
+| [W2](docs/lanes/W2.md) | — | — |
+| [W3](docs/lanes/W3.md) | — | — |
 
 ## Concurrency
 
@@ -53,7 +55,7 @@ At most one worker per lane, and at most three workers in the repository: one ea
 - **W1 beside W2 or W3**: allowed. W1's open issues touch W1's service leaf files and tests, which neither W2 nor W3 owns. If an item needs a shared or another lane's file (such as `docs/INSTALLATION.md`), name a W0 integration owner before that file is edited, as the S-10 handoff record requires, and the other lane does not edit that file meanwhile.
 - **W2 beside W3**: only under the conditions in "Shared-file handoff and conditional overlap": the S-10 freeze holds, both edit disjoint leaf files, and a W0 integration owner is named. Otherwise run them one after the other.
 - **W0 rollout (S-13)**: runs with no other lane active, because it depends on S-11 and S-12, owns the shared acceptance documents and may make rollout corrections anywhere.
-- **Tracker files**: `SLICES.md`, `ISSUES.md`, `ROADMAP.md` and `ROADMAP-LINKS.md` edits land one at a time, rebased on each other and serialized with W0, as "Shared-file handoff and conditional overlap" says.
+- **Tracker records**: Workers update their own item records. Shared ownership changes coordinate with W0.
 
 With today's backlog no lane can run: S-11 and S-13 are blocked.
 
