@@ -1,6 +1,6 @@
 # Signalbox Worker — Construction lanes
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. Of the 24 slices in v1.0.0, S-11 and S-13 are the only ones not landed; the other 22 landed between 2026-12-06 and 2026-12-09. ISSUES.md holds one open row, B-05; B-11 was closed on 2026-12-11 under D-09. The full feature cut, with the construction no slice holds yet, is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged. [Pending work by lane](#pending-work-by-lane) states what is left in each lane and what it waits on; [Concurrency](#concurrency) states which lanes may run side by side.
+Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. Of the 24 slices in v1.0.0, S-11 and S-13 are the only ones not landed; the other 22 landed between 2026-12-06 and 2026-12-09. ISSUES.md holds no open row: B-11 was closed on 2026-12-11 under D-09, and B-05 the same day under D-10, together with `signalbox-control` B-11. The full feature cut, with the construction no slice holds yet, is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged. [Pending work by lane](#pending-work-by-lane) states what is left in each lane and what it waits on; [Concurrency](#concurrency) states which lanes may run side by side.
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and were taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
 
@@ -15,7 +15,7 @@ Seven menu slices, S-18 to S-24, were added to W3 on 2026-12-09 under a new nint
 | Lane | Slices | Role | Eligible handoff |
 |---|---|---|---|
 | W0 | S-01, S-02, S-13 | Foundation, shared-file integration and final host rollout | S-01 after qualified core contracts; S-02 after S-01; S-13 only after every listed slice/paired prerequisite |
-| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-08, S-15, S-14, S-09 and S-10 landed 2026-12-08; the W1 slice chain is complete, and W1 now holds the open issue whose fix touches its leaf files (B-05; see [Issues](#issues)) |
+| W1 | S-03, S-04, S-05, S-06, S-07, S-08, S-09, S-10, S-14, S-15 | Pairing through safe execution, receipts and drain, and the link identity and named hello | S-03 after S-02; then the existing SLICES dependency chain, one slice at a time; S-07, S-08, S-15, S-14, S-09 and S-10 landed 2026-12-08; the W1 slice chain is complete, and W1 held the issue whose fix touched its leaf files (B-05, closed 2026-12-11 under D-10; see [Issues](#issues)) |
 | W2 | S-11 | Simulator UI phase two | S-10 plus accepted real S-07 unit, accepted paired S-08 whole gate and proven claude-config UI adapter |
 | W3 | S-12 | Native interface refinement and consolidated visual evidence | S-10 plus core S-07 presentation; freeze and ownership transfer from W1 before UI refinement; S-12 landed 2026-12-08 |
 | W3 — palette | S-16 | The Studio app's colours in the native views W3 already holds | `signalbox-control:S-26` landed on its `origin/master`; a W0 integration owner named as the S-16 palette record says; S-16 landed 2026-12-09 |
@@ -30,11 +30,9 @@ Every open row in ISSUES.md belongs to the lane that owns the paths its fix touc
 
 | Issue | Lane | Paths the fix touches | State |
 |---|---|---|---|
-| B-05 | W1 | `Services/WorkerService/PairingStore.swift`, `ControllerConnection.swift`, `PairingFixture.swift` and `Tests/WorkerTests/PairingTests.swift`; the endpoint contract in `docs/INSTALLATION.md` through W0; `Apps/Worker/PairingView.swift` through a W3 handoff only if the code's drawn form changes. | Blocked by its recorded blocker, the Control half. See the handoff below. |
 
 ### Cross-repository handoffs
 
-- **B-05 and `signalbox-control` B-11** are one change in two repositories. B-05 is the Worker half; Control's half was filed there as B-11 on 2026-12-10, which meets the condition B-05's row names. That Control row is itself blocked until Greg chooses the new exchange in this repository's endpoint contract (`docs/INSTALLATION.md`) and schedules both repositories' changes to land together, and either half landing alone makes every pairing show two different codes. So B-05 is dispatched only once that exchange is chosen, and lands in step with Control's B-11, before the two-host acceptance in S-13 and `signalbox-control:S-18`.
 - **`signalbox-control` B-10**, the Studio dropping a paired Worker that has been silent for 30 seconds, says its fix may land here, in the Worker's handling of the Studio's heartbeats (`HeartbeatPublisher.swift`, a W1 file). No row exists in this repository's ISSUES.md. That Control row is blocked until Greg records the frames on two real Macs; if the record points at the Worker, its row is filed here in W1.
 
 ## Pending work by lane
@@ -43,8 +41,8 @@ Read against `origin/master` at `1be6367` on 2026-12-10, with no open pull reque
 
 | Lane | Pending, in order | Ready or blocked |
 |---|---|---|
-| W0 | S-13 | Blocked: S-11 is not landed, and S-13 also needs qualified paired Control and claude-config adapter acceptance and the real hosts. B-05 lands before its two-host acceptance, as B-05's row says. |
-| W1 | B-05 | Blocked on the Control half, as above. B-11 was closed on 2026-12-11 under D-09. |
+| W0 | S-13 | Blocked: S-11 is not landed, and S-13 also needs qualified paired Control and claude-config adapter acceptance and the real hosts. |
+| W1 | none | Idle. B-11 was closed on 2026-12-11 under D-09, and B-05 the same day under D-10, with `signalbox-control` B-11. |
 | W2 | S-11 | Blocked: no real unit partition from S-07 and no paired whole gate from S-08 has been accepted, and the claude-config UI adapter is unproven. |
 | W3 | none | Idle. It holds the native views for any revision Greg asks for after his first look, raised as a new item. |
 
@@ -52,12 +50,12 @@ Read against `origin/master` at `1be6367` on 2026-12-10, with no open pull reque
 
 At most one worker per lane, and at most three workers in the repository: one each in W1, W2 and W3.
 
-- **W1 beside W2 or W3**: allowed. W1's open issues touch W1's service leaf files and tests, which neither W2 nor W3 owns. If an item needs a shared or another lane's file (for B-05, `docs/INSTALLATION.md` or `PairingView.swift`), name a W0 integration owner before that file is edited, as the S-10 handoff record requires, and the other lane does not edit that file meanwhile.
+- **W1 beside W2 or W3**: allowed. W1's open issues touch W1's service leaf files and tests, which neither W2 nor W3 owns. If an item needs a shared or another lane's file (such as `docs/INSTALLATION.md`), name a W0 integration owner before that file is edited, as the S-10 handoff record requires, and the other lane does not edit that file meanwhile.
 - **W2 beside W3**: only under the conditions in "Shared-file handoff and conditional overlap": the S-10 freeze holds, both edit disjoint leaf files, and a W0 integration owner is named. Otherwise run them one after the other.
 - **W0 rollout (S-13)**: runs with no other lane active, because it depends on S-11 and S-12, owns the shared acceptance documents and may make rollout corrections anywhere.
 - **Tracker files**: `SLICES.md`, `ISSUES.md`, `ROADMAP.md` and `ROADMAP-LINKS.md` edits land one at a time, rebased on each other and serialized with W0, as "Shared-file handoff and conditional overlap" says.
 
-With today's backlog no lane can run: B-05, S-11 and S-13 are blocked.
+With today's backlog no lane can run: S-11 and S-13 are blocked.
 
 ## Exclusive path ownership
 

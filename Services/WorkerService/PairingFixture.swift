@@ -117,7 +117,10 @@ enum PairingFixture {
         let stored = defaults()
         let worker = ReadinessService.workerIdentity(defaults: stored)
         let hello = try lanes.map { lane in
-            let frame = try WorkerHello(lane: lane, nonce: Data(repeating: 7, count: 32), worker: worker).frame()
+            // Enrollment sends a commitment to its nonce in place of the nonce (B-05).
+            let nonce = Data(repeating: 7, count: PairingCode.nonceBytes)
+            let hello = lane == "enrollment" ? WorkerHello(enrollment: PairingCode.commitment(nonce), worker: worker) : WorkerHello(lane: lane, nonce: nonce, worker: worker)
+            let frame = try hello.frame()
             return PairingFixtureHello(lane: lane, bytes: frame.count - 4, payload: String(decoding: frame.dropFirst(4), as: UTF8.self))
         }
         let (outcomes, paired) = try checkedOutcomes(); var snapshot = paired
