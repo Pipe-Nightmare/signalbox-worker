@@ -1,6 +1,6 @@
 # Signalbox Worker — Issues
 
-[Open issue records](docs/issues/). File or close issues in this directory.
+[Open issue records](docs/issues/). Strike the ID in its record when closing an issue.
 
 Bugs and housekeeping for this repo. See `REPO-01` in
 [`app-standards/standards/repo.md`](https://gitlab.com/tools5921030/app-standards).
