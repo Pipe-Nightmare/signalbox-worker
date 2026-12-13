@@ -15,6 +15,7 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     let processID: Int32
     let activeWorkID: String?
     let stopping: Bool
+    var storage: WorkerStorageLocations? = nil
 }
 @objc protocol WorkerServiceRPC {
     func snapshot(reply: @escaping (Data) -> Void)
@@ -26,6 +27,7 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
 /// One instance in the helper, independent of every UI connection.
 final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     private let lock = NSLock()
+    private let storage: WorkerStorage?
     private let sessionID = UUID()
     private let processID: Int32
     private var activeWorkID: String?
@@ -33,17 +35,18 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     private let pairingAction: @MainActor @Sendable (String, Data) async -> Data
     private let readinessAction: @MainActor @Sendable (String, Data) async -> Data
     private let terminateSelf: @Sendable () -> Void
-    init(processID: Int32 = getpid(),
+    init(processID: Int32 = getpid(), storage: WorkerStorage? = nil,
          pairingAction: @escaping @MainActor @Sendable (String, Data) async -> Data = { action, payload in
              await PairingService.shared.perform(action, payload: payload)
          }, readinessAction: @escaping @MainActor @Sendable (String, Data) async -> Data = { action, payload in
              await ReadinessService.shared.perform(action, payload: payload)
          }, terminateSelf: @escaping @Sendable () -> Void) {
+        self.storage = storage
         self.processID = processID; self.terminateSelf = terminateSelf; self.pairingAction = pairingAction; self.readinessAction = readinessAction
     }
     func state() -> ServiceSessionSnapshot {
         lock.lock(); defer { lock.unlock() }
-        return .init(sessionID: sessionID, processID: processID, activeWorkID: activeWorkID, stopping: stopping)
+        return .init(sessionID: sessionID, processID: processID, activeWorkID: activeWorkID, stopping: stopping, storage: storage?.locations)
     }
     /// Future admission must use this atomic seam; a stopping service refuses work.
     func setActiveWork(_ identity: String?) -> Bool {
@@ -98,7 +101,7 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
 #if SERVICE_HELPER
 @main enum WorkerServiceMain {
     static func main() {
-        let supervisor = ServiceSupervisor {
+        let supervisor = ServiceSupervisor(storage: WorkerStorage()) {
             // Exit this process only, after the reply has been sent. No other process is searched or signalled.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { exit(0) }
         }

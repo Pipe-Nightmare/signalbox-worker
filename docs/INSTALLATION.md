@@ -165,3 +165,24 @@ physical Mac. Its single simulator place includes local unmanaged use.
 
 The operator never stores a boot value. Readiness reads `kern.bootsessionuuid`
 each sample. The admission backend independently checks `kern.boottime` text.
+
+## Service storage
+
+At launch the helper resolves this user’s `~/BuildDrive` once. The existing root
+must be owned by the user and closed to writes by others. The service creates
+private directories beneath it, with an extended attribute identifying the role
+of each directory. The shared `evidence` parent receives no attribute.
+
+| Relative directory | Purpose |
+|---|---|
+| `SignalboxWorker/cache` | Artifact cache. The cache owner retains its own lock and pins. |
+| `SignalboxWorker/arena` | Disposable attempt work |
+| `evidence/SignalboxWorker` | Retained results and logs |
+| `SignalboxWorker/journal` | Private recovery state across launches |
+
+The signed local client’s `--service probe` session reports only the first three
+locations under `storage`. An omitted path means unavailable. The client cannot
+choose the root. Missing BuildDrive, linked children, foreign directories and
+unsupported ownership attributes leave affected locations unavailable. There is
+no fallback or cleanup. Restore the intended storage and restart the idle helper
+to resolve it again. This snapshot neither starts an executor nor opens a journal.
