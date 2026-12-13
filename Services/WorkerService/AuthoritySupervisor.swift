@@ -16,8 +16,7 @@ import SignalboxCore
 // an earlier run recorded is stopped only while it is provably still that process, a reservation is given back
 // only after that, and whatever cannot be confirmed leaves the Worker's one place unavailable.
 //
-// Nothing in the service constructs a supervisor yet, for the same reason nothing constructs an executor
-// (docs/EXECUTION.md). See docs/RECOVERY.md.
+// The service keeps one supervisor across controller connections. See docs/RECOVERY.md.
 
 /// Nanoseconds that keep counting while this Mac sleeps, so a sleep cannot stretch an authorization.
 struct SleepCountingClock: MonotonicClock {
@@ -118,6 +117,7 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
     private let inspector: any OwnedProcessInspecting
     private let lock = NSLock()
     private var authority: AttemptAuthority
+    private var receiver: PairedAuthority?
     private var record: RecoveryRecord
     private var state: JournalState
     private var headers: [String: Data] = [:]
@@ -381,12 +381,47 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
     @discardableResult func controllerPresented(_ controller: ControllerIdentity) -> AttemptRejection? {
         lock.lock(); defer { lock.unlock() }
         advance()
+        return present(controller)
+    }
+
+    private func present(_ controller: ControllerIdentity) -> AttemptRejection? {
         guard controller != authority.controller else { return nil }
         if let rejection = apply(.controllerChanged(controller)) { return rejection }
         record.controller = controller
         settle()
         persist()
         return nil
+    }
+
+    /// Preserve Core's per-attempt high-water marks across new presentations of this epoch.
+    /// The lane already authenticated both streams. Check its current approval again at use.
+    func receive(_ frame: ControlFrame, presentation: PairedAuthority,
+                 peer: PresentedController, approval: ControllerApproval) throws {
+        lock.lock(); defer { lock.unlock() }
+        advance()
+        let bytes = try ControlFrameCodec.encode(frame)
+        if case .presentController = frame.operation, let error = present(presentation.controller) {
+            throw AuthorityRefusal.core(error)
+        }
+        var session = presentation
+        if let receiver, receiver.controller == presentation.controller { session = receiver }
+        var trial = authority
+        let transition = try session.receive(bytes, approval: approval, peer: peer,
+            authority: &trial, clock: FixedMonotonicClock(nanoseconds: authority.snapshot.atNanoseconds))
+        if let error = transition.rejection { throw AuthorityRefusal.core(error) }
+        if case .renewAttempt(let attempt, let sequence) = frame.operation {
+            guard state == .current, let journal,
+                  let index = record.attempts.lastIndex(where: { $0.identity == attempt }) else { throw AuthorityRefusal.journal }
+            var next = record
+            next.attempts[index].renewalSequence = sequence
+            do { try journal.store(next) }
+            catch { state = .unwritable; throw AuthorityRefusal.journal }
+            record = next
+        }
+        authority = trial
+        receiver = session
+        settle()
+        guard state == .current else { throw AuthorityRefusal.journal }
     }
 
     // MARK: Reading

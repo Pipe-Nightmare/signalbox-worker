@@ -1,4 +1,5 @@
 import Foundation
+import SignalboxCore
 
 /// Local IPC only; these records convey no controller or execution authority.
 enum WorkerServiceIdentity {
@@ -98,6 +99,89 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
     }
 }
 
+/// Open the owned journal before taking work. On a new installation only an
+/// authenticated presentation can supply the initial controller identity.
+@MainActor final class ServiceAuthority {
+    private let journal: RecoveryJournal
+    private let owner: QualifiedProcessIdentity
+    private let clock: any MonotonicClock
+    private(set) var supervisor: AuthoritySupervisor?
+    private let processes: any OwnedProcessInspecting
+
+    static func localOwner(_ machine: MachineIdentity) throws -> QualifiedProcessIdentity {
+        var boot = [CChar](repeating: 0, count: 64), length = boot.count
+        guard sysctlbyname("kern.bootsessionuuid", &boot, &length, nil, 0) == 0,
+              let generation = UUID(uuidString: String(cString: boot)),
+              let process = OwnedProcessInspector.record(of: getpid()) else { throw JournalFailure.storage }
+        return .init(machine: machine, bootGeneration: generation, processID: process.processID,
+                     startNanoseconds: process.startMicroseconds * 1000)
+    }
+
+    init(storage: WorkerStorage, owner: QualifiedProcessIdentity,
+         clock: any MonotonicClock = SleepCountingClock(),
+         processes: any OwnedProcessInspecting = OwnedProcessInspector()) throws {
+        guard let directory = storage.journal else { throw JournalFailure.storage }
+        journal = try RecoveryJournal(directory: directory)
+        self.owner = owner
+        self.clock = clock
+        self.processes = processes
+        if let prior = try journal.load() {
+            supervisor = try AuthoritySupervisor(controller: prior.controller, clock: clock, localOwner: owner,
+                                                 journal: journal, processes: processes)
+        }
+    }
+
+    /// No active runner exists at startup. Only a prior grant can be recovered.
+    func recover(cache: ArtifactCache?, admission: AdmissionCoordinator) async {
+        guard let supervisor, supervisor.journalState == .current, supervisor.report.quarantined else { return }
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                supervisor.reconcile(.init(reference: { attempt in
+                    if let digest = try? ArtifactDigest(sha256: attempt.manifestDigest) {
+                        _ = cache?.pin(digest, owner: attempt.binding.backendAttemptID.uuidString)
+                    }
+                }, recover: { admission.reconcile($0) }, confirmed: { attempt in
+                    if let digest = try? ArtifactDigest(sha256: attempt.manifestDigest) {
+                        cache?.unpin(digest, owner: attempt.binding.backendAttemptID.uuidString)
+                    }
+                }))
+                continuation.resume()
+            }
+        }
+    }
+
+    var canAdmit: Bool {
+        // A new, empty journal has nothing to recover. Admission alone cannot start an attempt.
+        guard let supervisor else { return true }
+        return supervisor.current().snapshot.admission == .accepting && !supervisor.report.quarantined
+    }
+
+    func receive(_ frame: ControlFrame, presentation: PairedAuthority,
+                 peer: PresentedController, approval: ControllerApproval) throws {
+        if supervisor == nil {
+            guard case .presentController = frame.operation else { throw PairingFailure.wrongOperation }
+            supervisor = try AuthoritySupervisor(controller: presentation.controller, clock: clock,
+                                                 localOwner: owner, journal: journal, processes: processes)
+        }
+        try supervisor?.receive(frame, presentation: presentation, peer: peer, approval: approval)
+    }
+
+    static func connect(_ pairing: PairingService, authority: ServiceAuthority?, admission: AdmissionService) {
+        admission.blockers = {
+            guard authority?.canAdmit == true else { return ["Worker recovery unavailable"] }
+            return ReadinessService.shared.admissionBlockers()
+        }
+        admission.send = { [weak pairing] response in
+            guard let pairing else { throw PairingFailure.closed }
+            try await pairing.publishAdmission(response)
+        }
+        pairing.onControl = { frame, lane in
+            if try lane.route(frame, capabilities: ReadinessService.shared.artifactCapabilities, service: authority) { return }
+            try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
+        }
+    }
+}
+
 #if SERVICE_HELPER
 @main enum WorkerServiceMain {
     static func main() {
@@ -107,18 +191,17 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { exit(0) }
         }
         Task { @MainActor in
-            PairingService.shared.artifactCache = storage.cache.flatMap { try? ArtifactCache(root: $0) }
+            let machine = ReadinessService.installationSource().machine
+            let admission = AdmissionService.production(machine: machine, holdService: { supervisor.setActiveWork($0) })
+            let cache = storage.cache.flatMap { try? ArtifactCache(root: $0) }
+            let authority = try? ServiceAuthority(storage: storage, owner: ServiceAuthority.localOwner(machine))
+            await authority?.recover(cache: cache, admission: admission.coordinator)
+            PairingService.shared.artifactCache = cache
+            ServiceAuthority.connect(.shared, authority: authority, admission: admission)
             ReadinessService.shared.controllerContactAge = { PairingService.shared.contactAge() }
             ReadinessService.shared.activeWork = { supervisor.state().activeWorkID }
             ReadinessService.shared.onPublication = { value in try await PairingService.shared.publish(value) }
             ReadinessService.shared.onSnapshotResponse = { value in try await PairingService.shared.publishSnapshot(value) }
-            // One admission owner for the service lifetime; any ticket or reservation keeps the service alive.
-            let admission = AdmissionService.production(machine: ReadinessService.installationSource().machine, holdService: { supervisor.setActiveWork($0) })
-            admission.blockers = { ReadinessService.shared.admissionBlockers() }
-            admission.send = { response in try await PairingService.shared.publishAdmission(response) }
-            PairingService.shared.onControl = { frame in
-                try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
-            }
             // Clears the context at once and does not wait for the observation that follows: this runs
             // in the middle of the reply to "Request pairing".
             PairingService.shared.onDisconnect = { _ = ReadinessService.shared.clearControllerContext() }

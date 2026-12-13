@@ -196,7 +196,7 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
 
 /// Serialized: this suite starts real processes and restarts stand-in service lifetimes over one directory.
 @Suite(.serialized) struct RecoveryTests {
-    @Test func anEarlierGrantNeedsBothProcessCleanupAndTheBackendsOwnConfirmation() throws {
+    @Test @MainActor func anEarlierGrantNeedsBothProcessCleanupAndTheBackendsOwnConfirmation() async throws {
         let scratch = try Scratch()
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let replay = try JSONDecoder().decode(RecoveryTranscript.self, from: Data(contentsOf: repo.appendingPathComponent("Resources/Fixtures/recovery.json")))
@@ -204,7 +204,8 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         let steps = try AdmissionFixture.transcript("cancelled").exchanges
         let old = AdmissionFixture.binding(steps[0].step), next = AdmissionFixture.binding(steps[1].step)
         for (queued, exchanges) in [(false, replay.confirmed), (true, replay.neighbour)] {
-            let directory = try scratch.directory()
+            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+            let directory = try #require(storage.journal).path
             let first = LifetimeBackend(4242, exchanges.prefix(1))
             let admission = AdmissionCoordinator(source: AdmissionFixture.source, open: { first })
             let answer = admission.handle(.init(binding: old, sequence: 1, action: .acquire(label: steps[1].step.label)),
@@ -223,11 +224,14 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
             let processes = RecordedProcesses()
             processes.stops(false)
             processes.set(Fixture.recordedProcess, .running)
-            let restarted = try supervisor(directory, owner: Fixture.restartedOwner, processes: processes)
+            let service = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner, processes: processes)
+            let restarted = try #require(service.supervisor)
+            #expect(!service.canAdmit)
             let second = LifetimeBackend(4243, exchanges.dropFirst())
             let current = AdmissionCoordinator(source: AdmissionFixture.source, open: { second })
             let effects = RecoveryEffects(recover: { current.reconcile($0) })
-            #expect(restarted.reconcile(effects).quarantined && second.remaining == 5)
+            await service.recover(cache: nil, admission: current)
+            #expect(!service.canAdmit && second.remaining == 5)
             processes.set(Fixture.recordedProcess, .gone)
             #expect(restarted.reconcile(effects).quarantined && second.remaining == 4)
             func ask(_ sequence: UInt64) -> AdmissionResponse {
@@ -241,7 +245,9 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
                 return false
             }))
             #expect(lost.quarantined)
-            let settled = restarted.reconcile(effects)
+            await service.recover(cache: nil, admission: current)
+            let settled = restarted.report
+            #expect(service.canAdmit)
             #expect(!settled.quarantined && settled.attempts.map(\.claim) == [.released])
             #expect(restarted.reconcile(effects) == settled)
             let following = ask(2)
@@ -1017,5 +1023,146 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         #expect(throws: Fixture.Invalid.self) { try RecoveryFixture.run("live", scratch: root) }
         #expect(throws: Fixture.Invalid.self) { try RecoveryFixture.run("restart", scratch: URL(fileURLWithPath: scratch.root + "/missing")) }
         #expect(names(scratch.root).isEmpty)
+    }
+}
+
+extension RecoveryTests {
+    @MainActor private func pairedReplay(_ storage: WorkerStorage, clock: FixtureClock, expire: Bool) async throws {
+        let peer = PairingFixture.peer
+        let store = try PairingStore(persistence: MemoryPairingPersistence())
+        let candidate = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64))
+        try store.approve(token: candidate.token)
+        let dialer = ControllerFixtureDialer()
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
+        defer { connection.close() }
+        let pairing = PairingService(store: store, dialer: dialer, worker: PairingFixture.worker, identity: PairingFixture.identity())
+        let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: clock)
+        let admission = AdmissionService(coordinator: .init(source: AdmissionFixture.source, open: { throw AdmissionFailure.unavailable }))
+        ServiceAuthority.connect(pairing, authority: service, admission: admission)
+        #expect(service.canAdmit)
+        let binding = Fixture.binding(controller: peer.identity), attempt = binding.attempt
+        let url = try #require(storage.journal).appendingPathComponent(RecoveryJournal.fileName)
+        func disk() throws -> JournaledAttempt {
+            let record = try JSONDecoder().decode(RecoveryRecord.self, from: Data(contentsOf: url))
+            return try #require(record.attempts.first)
+        }
+        func bytes(_ operation: ControlOperation) throws -> Data {
+            try ControlFrameCodec.encode(.init(version: .init(minor: 3), requestID: UUID(), operation: operation))
+        }
+        func stream(_ operations: [ControlOperation]) async throws -> ProductLane {
+            dialer.controlBytes = try operations.reduce(Data()) { try $0 + bytes($1) }
+            try await connection.reconnect(.init(host: "fixture.invalid", port: 4433))
+            return try connection.productLane(cache: nil)
+        }
+        func deliver(_ lane: ProductLane) async throws {
+            try await pairing.onControl(connection.receiveControl(), lane)
+        }
+
+        let present = ControlOperation.presentController(peer.identity)
+        let renewal = ControlOperation.renewAttempt(attempt, sequence: 7)
+        let acquire = ControlOperation.admissionRequest(.init(binding: binding, sequence: 1, action: .acquire(label: "fixture")))
+        let first = try await stream([acquire, .heartbeat(sequence: 1), present, renewal])
+        // The pre-presentation 1.2 route still reaches admission and attempts
+        // to publish its reply. This replay does not start a live sender.
+        await #expect(throws: PairingFailure.closed) { try await deliver(first) }
+        try await deliver(first)
+        try await deliver(first)
+        let owner = try #require(service.supervisor)
+        try #require(owner.begin(attempt, binding: binding, manifestDigest: digest) == nil)
+        clock.advance(seconds: 80)
+        try await deliver(first)
+        let renewed = try disk()
+        #expect(renewed.renewalSequence == 7 && !renewed.finished)
+        first.cancel()
+        connection.close()
+        clock.advance(seconds: 20)
+        let other = Fixture.binding(generation: 2, controller: peer.identity).attempt
+        let second = try await stream([renewal, present, renewal, renewal, .invalidateAttempt(other),
+                                      expire ? .renewAttempt(attempt, sequence: 8) : .invalidateAttempt(attempt)])
+        await #expect(throws: PairingFailure.wrongOperation) { try await deliver(second) }
+        try await deliver(second)
+        await #expect(throws: PairingFailure.closed) { try await deliver(first) }
+        await #expect(throws: PairedAuthorityRejection.replayedRenewal) { try await deliver(second) }
+        await #expect(throws: AuthorityRefusal.self) { try await deliver(second) }
+        #expect(service.supervisor === owner)
+        #expect(try disk() == renewed)
+        #expect(owner.fence(of: attempt) == nil)
+        if expire {
+            clock.advance(seconds: 70)
+            await #expect(throws: AuthorityRefusal.self) { try await deliver(second) }
+        } else {
+            try await deliver(second)
+        }
+        let reason: FenceReason = expire ? .authorizationExpired : .superseded
+        #expect(owner.standing(of: attempt) == .fenced(reason))
+        #expect(try disk().fence == reason)
+        #expect(!service.canAdmit)
+        #expect(admission.blockers() == ["Worker recovery unavailable"])
+        #expect(throws: TrustRejection.controllerMismatch) {
+            try store.frame(bytes(.invalidateAttempt(Fixture.binding().attempt)), peer: peer)
+        }
+        let wrongEpoch = ControllerIdentity(machine: peer.identity.machine, instanceID: peer.identity.instanceID, epoch: 2)
+        #expect(throws: TrustRejection.controllerMismatch) {
+            try store.frame(bytes(renewal), peer: .init(identity: wrongEpoch, fingerprint: peer.fingerprint))
+        }
+        #expect(throws: TrustRejection.pinMismatch) {
+            try store.frame(bytes(renewal), peer: .init(identity: peer.identity, fingerprint: ControllerFixtureStream.workerKey))
+        }
+    }
+
+    @Test @MainActor func aFailedWriteNeverExtendsAnAttempt() throws {
+        let scratch = try Scratch()
+        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+        let directory = try #require(storage.journal).path
+        let clock = FixtureClock()
+        let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: clock)
+        let peer = PairingFixture.peer
+        let approval = ControllerApproval.approved(.init(machine: peer.identity.machine, instanceID: peer.identity.instanceID,
+                                                          fingerprint: peer.fingerprint))
+        func send(_ identity: ControllerIdentity, operation: ControlOperation? = nil) throws {
+            let live = PresentedController(identity: identity, fingerprint: peer.fingerprint)
+            let frame = ControlFrame(version: .init(minor: 3), requestID: UUID(), operation: .presentController(identity))
+            let presentation = try PairedAuthority(presentation: ControlFrameCodec.encode(frame), approval: approval, peer: live)
+            let command = operation.map { ControlFrame(version: .init(minor: 3), requestID: UUID(), operation: $0) }
+            try service.receive(command ?? frame, presentation: presentation, peer: live, approval: approval)
+        }
+        try send(peer.identity)
+        let later = ControllerIdentity(machine: peer.identity.machine, instanceID: peer.identity.instanceID, epoch: 2)
+        try send(later)
+        #expect(throws: AuthorityRefusal.core(.invalidControllerChange)) { try send(peer.identity) }
+        let owner = try #require(service.supervisor)
+        let current = Fixture.binding(controller: later)
+        try #require(owner.begin(current.attempt, binding: current, manifestDigest: digest) == nil)
+        let directoryMode = try FileManager.default.attributesOfItem(atPath: directory)[.posixPermissions] as? NSNumber
+        try #require(directoryMode?.intValue == 0o700)
+        try #require(chmod(directory, 0o500) == 0)
+        defer { _ = chmod(directory, 0o700) }
+        clock.advance(seconds: 80)
+        #expect(throws: AuthorityRefusal.journal) { try send(later, operation: .renewAttempt(current.attempt, sequence: 1)) }
+        clock.advance(seconds: 10)
+        owner.tick()
+        #expect(owner.fence(of: current.attempt) == .authorizationExpired)
+        #expect(owner.journalState == .unwritable)
+        #expect(!service.canAdmit)
+    }
+
+    @Test @MainActor func pairedJournalRetainsItsFenceAcrossReconnectSleepAndRestart() async throws {
+        let scratch = try Scratch()
+        let local = try ServiceAuthority.localOwner(AdmissionFixture.source.machine)
+        #expect(local.processID == getpid())
+        #expect(local.startNanoseconds / 1000 == OwnedProcessInspector.record(of: getpid())?.startMicroseconds)
+        #expect(throws: JournalFailure.storage) {
+            try ServiceAuthority(storage: WorkerStorage(buildDrive: URL(fileURLWithPath: "/")), owner: local)
+        }
+        for expire in [false, true] {
+            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+            try await pairedReplay(storage, clock: FixtureClock(), expire: expire)
+            let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner)
+            let restored = try #require(restarted.supervisor?.journaled.first)
+            #expect(restored.renewalSequence == 7)
+            #expect(restored.fence == (expire ? .authorizationExpired : .superseded))
+            #expect(restored.claim == .stranded)
+            #expect(!restarted.canAdmit)
+        }
     }
 }
