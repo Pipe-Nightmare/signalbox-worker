@@ -178,9 +178,10 @@ What is never done:
 - A legacy journal without the grant fingerprint cannot recover a stranded claim.
   Missing evidence, a reused process number or uncertain shutdown keeps capacity
   unavailable. The startup route is still pending in S-33.
-- The adapter does not tell the owner which process it started. The recorded runner
-  does, through the same call the binding would use. Until the real adapter reports its
-  process, an attempt it leaves unconfirmed records nothing to stop.
+- The pinned adapter reports its group before launch through
+  [the owner dialogue](EXECUTION.md#during-a-run). If its leader disappeared but
+  descendants remain, the Worker signals nothing and keeps the reservation.
+  An interrupted dialogue with no recorded process still needs owner review.
 - Nothing presents the controller, renews an attempt or invalidates one outside the
   tests. Those calls belong to the controller route, which is not built.
 - No journal location is chosen for production.

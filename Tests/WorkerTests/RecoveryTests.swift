@@ -601,6 +601,14 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         kill(orphaned.record.processID, SIGKILL)
         #expect(settles { inspector.state(orphaned.record) == .gone })
         #expect(!inspector.stopGroup(orphaned.record) && orphaned.childAlive)
+        let scratch = try Scratch(), binding = Fixture.binding()
+        let recovery = try supervisor(scratch.directory(), processes: inspector)
+        try #require(recovery.begin(binding.attempt, binding: binding, manifestDigest: "fixture") == nil)
+        try #require(recovery.note(orphaned.record, for: binding))
+        try #require(recovery.complete(binding.attempt, .infrastructureInconclusive) == nil)
+        recovery.cleanup(binding.attempt, confirmed: false, released: false)
+        let report = recovery.reconcile(.init(release: { _ in Issue.record("A descendant still holds the group"); return true }))
+        #expect(report.quarantined && report.attempts.first?.processes == [.unknown] && orphaned.childAlive)
         #expect(bystander.alive && bystander.childAlive)
     }
 

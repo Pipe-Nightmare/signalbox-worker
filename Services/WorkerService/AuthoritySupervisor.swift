@@ -295,6 +295,26 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
         persist()
     }
 
+    /// The adapter cannot receive launch data until the exact assignment and leader are on disk.
+    /// A failed write must not leave an in-memory process eligible for recovery.
+    func note(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        advance()
+        guard let journal, state == .current, process.processID > 1, process.processID != localOwner.processID,
+              process.startMicroseconds > 0,
+              let index = record.attempts.lastIndex(where: { $0.binding == binding && $0.identity == binding.attempt }),
+              record.attempts[index].owner == localOwner, !record.attempts[index].finished,
+              record.attempts[index].processes.isEmpty,
+              authority.snapshot.attempts.contains(where: {
+                  $0.assignment.identity == binding.attempt && $0.assignment.owner == localOwner && $0.isActive && $0.phase == .running
+              }) else { return false }
+        var next = record
+        next.attempts[index].processes.append(process)
+        do { try journal.store(next) } catch { state = .unwritable; return false }
+        record = next
+        return true
+    }
+
     /// A process the attempt's runner started. Recorded so a later run can tell it from a stranger.
     func note(_ process: OwnedProcessRecord, for identity: AttemptIdentity) {
         lock.lock(); defer { lock.unlock() }
@@ -455,6 +475,7 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
                 guard attempt.owner.bootGeneration == localOwner.bootGeneration else { states.append(.gone); continue }
                 var found = inspector.state(process)
                 if found == .running { found = inspector.stopGroup(process) ? .gone : inspector.state(process) }
+                if found == .gone, !inspector.groupEmpty(process) { found = .unknown }
                 states.append(found)
             }
             // An attempt that started and recorded nothing gives nothing to confirm.

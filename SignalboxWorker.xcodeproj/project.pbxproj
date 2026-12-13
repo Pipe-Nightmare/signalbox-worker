@@ -72,9 +72,13 @@
 		A8C0D1E2F3A4B5C6D7E80C02 /* UnitExecutorChild.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */; };
 		A8C0D1E2F3A4B5C6D7E80C03 /* UnitExecutorChild.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */; };
 		A8C0D1E2F3A4B5C6D7E80C05 /* UnitExecutorChildTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */; };
-		A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v1-passed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */; };
-		A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v1-failed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */; };
-		A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v1-refused.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v3-passed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v3-passed.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v3-failed.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v3-failed.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v3-refused.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v3-refused.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E83D0B /* unit-executor-v3-denied.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83D0A /* unit-executor-v3-denied.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E83D1B /* unit-executor-v3-foreign.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83D1A /* unit-executor-v3-foreign.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E83D2B /* unit-executor-v3-interrupted.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83D2A /* unit-executor-v3-interrupted.jsonl */; };
+		A8C0D1E2F3A4B5C6D7E83D3B /* unit-executor-v3-remote.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83D3A /* unit-executor-v3-remote.jsonl */; };
 		D99D889A827DE668C5E72222 /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
 		C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */; };
 		644E4F56AE1FF8213D45BC1D /* ExecutionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */; };
@@ -209,9 +213,13 @@
 		551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/PartitionExecutor.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/UnitExecutorChild.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/UnitExecutorChildTests.swift; sourceTree = "<group>"; };
-		A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-passed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-passed.jsonl"; sourceTree = "<group>"; };
-		A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-failed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-failed.jsonl"; sourceTree = "<group>"; };
-		A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v1-refused.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v1-refused.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v3-passed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-passed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-passed.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v3-failed.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-failed.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-failed.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v3-refused.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-refused.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-refused.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E83D0A /* unit-executor-v3-denied.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-denied.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-denied.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E83D1A /* unit-executor-v3-foreign.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-foreign.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-foreign.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E83D2A /* unit-executor-v3-interrupted.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-interrupted.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-interrupted.jsonl"; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E83D3A /* unit-executor-v3-remote.jsonl */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "unit-executor-v3-remote.jsonl"; path = "Resources/UnitExecutorFixtures/unit-executor-v3-remote.jsonl"; sourceTree = "<group>"; };
 		64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/OwnedProcessRunner.swift; sourceTree = "<group>"; };
 		62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ExecutionFixture.swift; sourceTree = "<group>"; };
 		BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Apps/Worker/AttemptDetailView.swift; sourceTree = "<group>"; };
@@ -291,9 +299,13 @@
 				551B07E9A4E9577A24D93205 /* PartitionExecutor.swift */,
 				A8C0D1E2F3A4B5C6D7E80C01 /* UnitExecutorChild.swift */,
 				A8C0D1E2F3A4B5C6D7E80C04 /* UnitExecutorChildTests.swift */,
-				A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v1-passed.jsonl */,
-				A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v1-failed.jsonl */,
-				A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v1-refused.jsonl */,
+				A8C0D1E2F3A4B5C6D7E80C06 /* unit-executor-v3-passed.jsonl */,
+				A8C0D1E2F3A4B5C6D7E80C08 /* unit-executor-v3-failed.jsonl */,
+				A8C0D1E2F3A4B5C6D7E80C0A /* unit-executor-v3-refused.jsonl */,
+				A8C0D1E2F3A4B5C6D7E83D0A /* unit-executor-v3-denied.jsonl */,
+				A8C0D1E2F3A4B5C6D7E83D1A /* unit-executor-v3-foreign.jsonl */,
+				A8C0D1E2F3A4B5C6D7E83D2A /* unit-executor-v3-interrupted.jsonl */,
+				A8C0D1E2F3A4B5C6D7E83D3A /* unit-executor-v3-remote.jsonl */,
 				64235BE0830BDB969ECF71F7 /* OwnedProcessRunner.swift */,
 				62D2A250940C29688EEF4F21 /* ExecutionFixture.swift */,
 				BB983A5101030C7A1C187D3A /* AttemptDetailView.swift */,
@@ -516,9 +528,13 @@
 			files = (
 				E9355BC383BBC4CEA20D2881 /* test-only.cer in Resources */,
 				31A2FE091B55F9629A7D1517 /* test-only.p12 in Resources */,
-				A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v1-passed.jsonl in Resources */,
-				A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v1-failed.jsonl in Resources */,
-				A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v1-refused.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C07 /* unit-executor-v3-passed.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C09 /* unit-executor-v3-failed.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E80C0B /* unit-executor-v3-refused.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E83D0B /* unit-executor-v3-denied.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E83D1B /* unit-executor-v3-foreign.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E83D2B /* unit-executor-v3-interrupted.jsonl in Resources */,
+				A8C0D1E2F3A4B5C6D7E83D3B /* unit-executor-v3-remote.jsonl in Resources */,
 				A8C0D1E2F3A4B5C6D7E81006 /* studio-palette.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

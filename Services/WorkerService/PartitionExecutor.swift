@@ -6,7 +6,7 @@ import SignalboxCore
 // The adapter is claude-config's `UnitExecutor` (`scripts/PreparedArtifacts`, result `verifier-unit-execution-v1`,
 // commit 139fd6b). It owns the fixed `xcodebuild … test-without-building` invocation, the test process group and
 // the result extraction. This file is the native owner around it. It decides whether an order may run at all,
-// answers the adapter's three owner questions from this service's own cache, reservation and Core attempt
+// answers the adapter's four owner questions from this service's own cache, reservation and Core attempt
 // authority, and checks the returned result against what was admitted. It holds no command, argument list,
 // test filter or build step, and nothing here can make one.
 //
@@ -43,6 +43,7 @@ struct UnitRunAuthorization: Sendable {
     let manifest: ArtifactManifest
     let package: URL
     let location: ArtifactExecutionLocation
+    let remoteEvidence: ArtifactRemoteEvidence?
     let capabilities: WorkerCapabilities
 }
 
@@ -51,6 +52,7 @@ protocol UnitRunOwner: AnyObject {
     func currentExecution(for binding: AdmissionBinding) throws -> UnitRunAuthorization
     /// The lease backend's own current reply for this reservation, original token included.
     func currentAdmission(for binding: AdmissionBinding) throws -> Data
+    func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool
     /// With `processExited` the owner stops its reserved simulator and releases; without, it holds everything.
     func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool
 }
@@ -201,7 +203,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         let object: ArtifactCacheObject
         let manifest: ArtifactManifest
         var finished = false
-        /// True once the adapter has asked any of the owner's three questions. It starts nothing before one.
+        /// True once the adapter has asked any of the owner's four questions. It starts nothing before one.
         var asked = false
     }
     private let cache: ArtifactCache
@@ -456,7 +458,8 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         guard cache.lookup(active.order.offer.manifestDigest) == active.object else { throw ExecutionRefusal.artifactChanged }
         return UnitRunAuthorization(authority: authority, envelope: active.order.envelope, manifestDigest: active.order.offer.manifestDigest,
                                     provenanceDigest: active.order.offer.provenanceDigest, manifest: active.manifest,
-                                    package: active.object.package, location: .remote, capabilities: observed)
+                                    package: active.object.package, location: .remote, remoteEvidence: active.order.offer.remoteEvidence,
+                                    capabilities: observed)
     }
 
     func currentAdmission(for binding: AdmissionBinding) throws -> Data {
@@ -465,6 +468,12 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         lock.unlock()
         guard known != nil, let claim = try? admission.claim(for: binding) else { throw ExecutionRefusal.notReserved }
         return claim
+    }
+
+    func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let known = try? running(binding), !known.finished, supervisor.localOwner == localOwner else { return false }
+        return supervisor.note(process, for: binding)
     }
 
     func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool {

@@ -192,3 +192,11 @@ the admission fixture recorder and transcripts, the recovery recording, tests,
 and admission, recovery, readiness, acceptance and agent guidance. Core stays at
 4638947. See [the lease pin](ADMISSION.md#what-decides). No project membership,
 startup, executor helper pin, paired route or host acceptance change.
+
+## S-32 — Record the process started by the adapter
+
+The sole W1 worker held W0 serially on `3081b8262927dc358af4cec83437091090bfc6c1`.
+The execution owner, journal supervisor, process inspector and its fixture now
+support the [pinned v3 handoff](EXECUTION.md#the-pinned-adapter-child).
+Seven recordings belong only to the hosted tests. The service composition, Core
+and lease pins, signing and rollout stay unchanged. No host was activated.
