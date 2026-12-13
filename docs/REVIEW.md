@@ -36,7 +36,7 @@ the two menus, the real one (`service-*`) and the fixture one, 290 points wide a
 other panel 440 points. Nothing drives the pointer, opens a window on screen, installs a service,
 contacts a Studio or runs Xcode, and every picture carries a visible line saying it is a fixture.
 
-The current set is the menu hierarchy's set, made when S-24, the last of S-18 to S-24, drew both menus 290 points
+The S-24 set is the menu hierarchy's set, made when S-24, the last of S-18 to S-24, drew both menus 290 points
 wide, each ending in one footer, and is in `~/BuildDrive/evidence/signalbox-worker/S-24-review-set/`. It supersedes
 the set made when S-23 made contact ages appear only when contact is stale,
 `~/BuildDrive/evidence/signalbox-worker/S-23-review-set/`, whose menus are still 440 points wide with Refresh service,
@@ -67,9 +67,9 @@ test fails if a fixture is added and left out.
 
 | Group | States | What they are drawn from |
 |---|---|---|
-| Idle | 5 | the real menu connected to a stand-in service, its simulator place free; the Settings window of that paired Mac; the fixture menu; readiness; admission |
-| Busy | 6 | the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
-| Paused | 1 | the controls, part-way through a recorded pause |
+| Idle | 6 | the simulated ready icon, the real menu connected to a stand-in service, its simulator place free; the Settings window of that paired Mac; the fixture menu; readiness; admission |
+| Busy | 8 | two samples of a simulator being acquired, the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
+| Paused | 2 | the simulated paused icon and the controls, part-way through a recorded pause |
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 2 | the real menu of a paired Mac the Studio last heard from 35 seconds ago; readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
@@ -105,6 +105,17 @@ test fails if a fixture is added and left out.
 - **The Settings window shows no owned storage or evidence locations.** The specification lists them, but the
   service chooses none yet, so there is nothing true to show. Since S-22 the window itself exists: see
   `settings-connected`, `settings-unpaired` and `settings-not-installed`.
+
+## Simulator place replay (S-26)
+
+In the Busy group, `place-0` and `place-1` show one acquisition. The fraction appears in the index
+and in the English state records as `placeFraction`. Use `--place-fixture 0` or `--place-fixture 1`
+with `--capture` to draw one endpoint. An ordinary capture has no fraction.
+
+An agent inspected both appearances in `~/BuildDrive/evidence/worker-s26-20261213-163604/index.html`.
+At 0 the place is hollow with an open lock and Free. At 1 it is yellow with a closed lock, Held and
+the supplied job title. The twelve pictures match the corresponding ordinary `service-connected` and
+`service-connected-busy` pictures byte for byte. Live changes remain instantaneous.
 
 ## Menu bar states (S-25)
 
@@ -318,7 +329,7 @@ The status the menu opens on still draws its small mark beside Working, Eligible
 it. Two states were added: `service-connected-busy`, a paired Mac whose simulator is held by a supplied job
 (Working), and `service-connected-lease-unknown`, a paired Mac whose lease cannot be read (Can't take work, the
 place hatched). With `service-connected` they show the three places. Motion on the place, filling on acquire and
-draining on release, is F-09's remaining work: a picture draws only the final frame.
+draining on release, remains for S-27. S-26 draws the endpoints separately.
 
 Not in any picture: whether the place reads at a glance, the real menu on a Mac, and the installed menu, which
 this slice did not change or look at.

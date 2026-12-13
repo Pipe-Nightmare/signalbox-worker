@@ -34,13 +34,13 @@ enum ReviewFamily: String, CaseIterable, Sendable {
 
 /// One registry of fixtures and the launcher argument that draws from it.
 enum ReviewKind: String, CaseIterable, Sendable {
-    case menu, service, settings, pairing, readiness, admission, artifact, execution, receipt, recovery, controls, drain
+    case menu, service, place, settings, pairing, readiness, admission, artifact, execution, receipt, recovery, controls, drain
     var option: String { self == .menu ? "--fixture" : "--" + rawValue + "-fixture" }
     /// The argument naming an owned scratch directory, for the replays that write and remove files.
     var scratchOption: String? {
         switch self {
         case .artifact, .execution, .receipt, .recovery, .controls, .drain: "--" + rawValue + "-scratch"
-        case .menu, .service, .settings, .pairing, .readiness, .admission: nil
+        case .menu, .service, .place, .settings, .pairing, .readiness, .admission: nil
         }
     }
     var prefix: String { self == .menu ? "" : rawValue + "-" }
@@ -49,6 +49,7 @@ enum ReviewKind: String, CaseIterable, Sendable {
         switch self {
         case .menu: ["active", "idle", "unknown", "long-title"]
         case .service: ServiceMenuFixture.names
+        case .place: PlaceSample.allCases.map { String($0.rawValue) }
         case .settings: SettingsFixture.names
         case .pairing: PairingFixture.modes
         case .readiness: ReadinessFixture.names
@@ -64,7 +65,7 @@ enum ReviewKind: String, CaseIterable, Sendable {
     /// The words drawn on the picture that say it is not a real Worker.
     var labelKey: String {
         switch self {
-        case .menu, .service, .settings, .readiness: "Fixture preview"
+        case .menu, .service, .place, .settings, .readiness: "Fixture preview"
         case .pairing: "Fixture — no real peer approval"
         case .admission: "Fixture — recorded backend replay"
         case .artifact: "Fixture — synthetic package"
@@ -101,6 +102,8 @@ enum InterfaceReview {
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
+        .init(family: .busy, kind: .place, fixture: "0", shows: "Free to Held, fraction 0. The open lock and hollow place show Free before the job starts."),
+        .init(family: .busy, kind: .place, fixture: "1", shows: "Free to Held, fraction 1. The closed lock and yellow place show Held with the job title."),
         .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
         .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
@@ -194,6 +197,19 @@ final class PreviewServiceTransport: ServiceTransport {
     func close() {}
 }
 
+/// The two recorded contacts of one acquisition. Select the entire contact so the status,
+/// place, job title and spoken text all describe the same instant. No live connection reads this.
+enum PlaceSample: Int, CaseIterable, Sendable {
+    case free = 0, held = 1
+
+    var serviceFixture: String {
+        switch self {
+        case .free: "connected"
+        case .held: "connected-busy"
+        }
+    }
+}
+
 /// The menu a person really opens, in the states its service can be in. The menu and its connection are the
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
@@ -208,6 +224,7 @@ enum ServiceMenuFixture {
         let status: String
         /// The one status the menu opens on (S-18). `status` is the connection's own line, kept for the record.
         let menuStatus: MenuStatus
+        var placeFraction: Int? = nil
         var menuBarStatus: MenuBarStatus? = nil
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot

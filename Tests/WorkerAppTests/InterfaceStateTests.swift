@@ -89,7 +89,7 @@ private struct Drawn {
 }
 
 /// How wide a kind of panel is drawn: both menus are 290 points since S-24, every other panel 440.
-private func width(_ kind: ReviewKind) -> CGFloat { [.menu, .service].contains(kind) ? MenuFooter.width : 440 }
+private func width(_ kind: ReviewKind) -> CGFloat { [.menu, .service, .place].contains(kind) ? MenuFooter.width : 440 }
 
 @MainActor private func state(_ stem: String) throws -> ReviewState { try #require(InterfaceReview.states.first { $0.stem == stem }, "no state named \(stem)") }
 
@@ -112,7 +112,7 @@ private func sections(_ kind: ReviewKind) -> [String] {
     switch kind {
     case .menu: ["Signalbox Worker"]
     // Since S-18 the real menu opens on this Mac's name, or the app's own before the service has said it.
-    case .service: ["Readiness"]
+    case .service, .place: ["Readiness"]
     // The Settings window's four sections, in order (S-22).
     case .settings: WorkerSettingsView.sections
     case .pairing: []
@@ -477,7 +477,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                     #expect(drawn.headings.contains(WorkerStrings.text(section, language)), "\(state.stem) \(language): \(drawn.headings)")
                 }
                 // The real menu's one status is written in this language, never in the English key.
-                if state.kind == .service {
+                if state.kind == .service || state.kind == .place {
                     let shown = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: drawn.record).menuStatus
                     #expect(drawn.has(WorkerStrings.text(shown.key, language)) && !drawn.has(shown.key), "\(state.stem) \(language): \(drawn.texts)")
                 }
@@ -836,6 +836,19 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             #expect(pending.has("Compare both Macs") && pending.has("Verification code: 42274C48") && pending.has("Controller: " + String(repeating: "a", count: 64)), "\(look): \(pending.texts)")
             #expect(pending.buttons == ["Codes match — approve controller", "Cancel pairing"] && titles.filter { pending.has($0) }.isEmpty, "\(look): \(pending.elements)")
             #expect(try pixels(pending.image, of: .held, dark: dark).count < 10, "pairing-pending \(look)")
+        }
+    }
+
+    @Test func acquisitionCapturesKeepTheOrdinaryMenusSizeAndSpokenWork() async throws {
+        for (fraction, stem) in [(0, "service-connected"), (1, "service-connected-busy")] {
+            let frame = try await draw(state("place-\(fraction)"), in: scratch)
+            let ordinary = try await draw(state(stem), in: scratch)
+            #expect(frame.size == ordinary.size && frame.texts == ordinary.texts)
+            #expect(ordinary.has(fraction == 0 ? "Free" : "Held"))
+            #expect(ordinary.has(ServiceMenuFixture.busyWork) == (fraction == 1))
+            let decoder = JSONDecoder()
+            #expect(try decoder.decode(ServiceMenuFixture.Record.self, from: frame.record).placeFraction == fraction)
+            #expect(try decoder.decode(ServiceMenuFixture.Record.self, from: ordinary.record).placeFraction == nil)
         }
     }
 
