@@ -238,7 +238,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
     @discardableResult func renew(_ attempt: AttemptIdentity) -> AttemptRejection? { supervisor.renew(attempt) }
 
     /// Before new work, and whenever asked: settles what earlier attempts left unconfirmed. Nothing is run
-    /// again. A reservation is given back only for an attempt of this service lifetime whose recorded
+    /// again. A reservation is given back only for an attempt whose recorded
     /// processes are confirmed gone, and only the lease backend's answer frees the place.
     @discardableResult func reconcile() -> RecoveryReport {
         lock.lock()
@@ -258,6 +258,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
                     .first(where: { !FileManager.default.fileExists(atPath: $0.path) }) { _ = simulator.shutdown(udid, log: log) }
                 return admission.finish(attempt.binding) == .released
             },
+            recover: { admission.reconcile($0) },
             confirmed: { attempt in if let digest = digest(attempt) { cache.unpin(digest, owner: attempt.binding.backendAttemptID.uuidString) } }))
     }
 
@@ -369,7 +370,8 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         else { throw ExecutionRefusal.eligibility(.invalidManifest) }
         guard eligibility.eligible else { throw ExecutionRefusal.eligibility(eligibility.rejection ?? .invalidManifest) }
         guard let reserved = admission.snapshot().records.first(where: { $0.binding.attempt == identity && $0.state == .admitted }),
-              reserved.binding.resource.machine == localOwner.machine else { throw ExecutionRefusal.notReserved }
+              reserved.binding.resource.machine == localOwner.machine,
+              let grant = admission.priorGrant(for: reserved.binding) else { throw ExecutionRefusal.notReserved }
         for root in [roots.arena.path, roots.evidence.path] {
             guard ArtifactTree.canonical(root) == root, ArtifactTree.isOwnedDirectory(root) else { throw ExecutionRefusal.storage }
         }
@@ -379,7 +381,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         guard cache.pin(digest, owner: reference) else { throw ExecutionRefusal.artifactNotAdmitted }
         // This Worker is here now; Core then decides whether the attempt is new, current and allowed, and
         // the journal has the attempt before it counts as begun.
-        if let refusal = supervisor.begin(identity, binding: reserved.binding, manifestDigest: digest.sha256) {
+        if let refusal = supervisor.begin(identity, binding: reserved.binding, manifestDigest: digest.sha256, grant: grant) {
             cache.unpin(digest, owner: reference)
             switch refusal {
             case .core(let rejection): throw ExecutionRefusal.authority(rejection)

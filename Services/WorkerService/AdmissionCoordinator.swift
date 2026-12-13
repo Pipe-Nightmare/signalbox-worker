@@ -162,6 +162,50 @@ final class AdmissionCoordinator: @unchecked Sendable {
         return journal(&entry, request, requestID, outcome)
     }
 
+    func priorGrant(for binding: AdmissionBinding) -> PriorGrant? {
+        serial.lock(); defer { serial.unlock() }
+        guard !fenced, let owner, let entry = entries[binding.backendAttemptID],
+              entry.record.binding == binding, entry.record.state == .admitted, let token = entry.token else { return nil }
+        return PriorGrant(binding: binding, owner: owner, token: token)
+    }
+
+    /// Only called after the supervisor proves process cleanup. The backend independently
+    /// checks its previous owner, the grant, simulator shutdown and neighbouring tickets.
+    func reconcile(_ grant: PriorGrant) -> Bool {
+        serial.lock(); defer { serial.unlock() }
+        guard !fenced, grant.binding.resource.machine == source.machine else { return false }
+        do {
+            if backend == nil { backend = try open() }
+            guard let backend else { return false }
+            let answer = try checkedReply(.reconcile(grant), backend)
+            if answer.state == .blocked || answer.state == .rejected { return false }
+            guard answer.state == .reconciled, answer.udid == grant.binding.resource.localResourceID,
+                  let current = answer.owner, current.machine_id == grant.owner.machine_id,
+                  current.execution_uid == grant.owner.execution_uid, current.boot_session_id == grant.owner.boot_session_id,
+                  current.pid != grant.owner.pid else { throw AdmissionFailure.ownership }
+            return true
+        } catch {
+            fenced = true
+            backend?.close()
+            return false
+        }
+    }
+
+    private func checkedReply(_ wire: LeaseRequest, _ backend: any LeaseBackend) throws -> LeaseReply {
+        let answer = try LeaseReply.decode(try backend.exchange(try wire.line()))
+        if let reported = answer.owner {
+            if let owner { guard reported == owner else { throw AdmissionFailure.ownership } }
+            else {
+                let known = backend.identity
+                guard reported.machine_id == known.machine_id, reported.execution_uid == known.execution_uid,
+                      reported.pid == known.process_id, !reported.boot_session_id.isEmpty,
+                      !reported.process_start.isEmpty else { throw AdmissionFailure.ownership }
+                owner = reported
+            }
+        }
+        return answer
+    }
+
     private enum Outcome {
         case answered(AdmissionState, token: String?, order: UInt64?, position: UInt64?, [String])
         /// Nothing was sent: no backend could be started, or it is already fenced.
@@ -177,17 +221,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
         }
         do {
             guard let backend else { throw AdmissionFailure.unavailable }
-            let answer = try LeaseReply.decode(try backend.exchange(try wire.line()))
-            if let reported = answer.owner {
-                if let owner { guard reported == owner else { throw AdmissionFailure.ownership } }
-                else {
-                    let known = backend.identity
-                    guard reported.machine_id == known.machine_id, reported.execution_uid == known.execution_uid,
-                          reported.pid == known.process_id, !reported.boot_session_id.isEmpty,
-                          !reported.process_start.isEmpty else { throw AdmissionFailure.ownership }
-                    owner = reported
-                }
-            }
+            let answer = try checkedReply(wire, backend)
             guard answer.udid == nil || answer.udid == udid.uuidString,
                   entry.token == nil || answer.token == nil || answer.token == entry.token,
                   entry.record.order == nil || answer.order == nil || answer.order == entry.record.order else {
@@ -195,6 +229,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
             }
             let kind = request.action.kind
             switch answer.state {
+            case .reconciled: throw AdmissionFailure.invalid
             case .queued:
                 guard [.acquire, .poll].contains(kind) else { throw AdmissionFailure.invalid }
                 return .answered(.waiting, token: answer.token, order: answer.order, position: answer.position, [])

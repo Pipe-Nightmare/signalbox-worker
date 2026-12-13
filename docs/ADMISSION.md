@@ -11,8 +11,8 @@ no real host has been observed. Execution stays disabled; see
 
 The decision belongs to the private lease script in `claude-config`, pinned by exact
 digest (D-04): `scripts/simulator-lease.py`, SHA-256
-`94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2`, revision
-`9ce89dc892f865b2c068b54a815b33e01c944a1f`. Its `worker-service` operation is the only
+`143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088`, revision
+`9975a357cbc1db0c9be42d2d1e289b3c70087142`. Its `worker-service` operation is the only
 one the Worker starts. That script owns the one-simulator policy, the queue order, the
 unmanaged-simulator and stale-inventory checks, the exclusive per-machine supervisor
 lock and the ownership checks on release. The Worker reimplements none of them.
@@ -55,7 +55,8 @@ accepts `admissionRequest` only from the pinned, authenticated controller.
 - **Nothing borrowed.** The child runs `/usr/bin/python3 -B <script> worker-service
   --enrollment <file>` with only `PATH`, `LC_ALL`, `PYTHONDONTWRITEBYTECODE` and `HOME`.
   No compilation slot, Studio simulator place, frontend PID or capacity override can be
-  named, and the request vocabulary is `acquire`, `poll`, `cancel`, `release` only.
+  named, and clients can request only `acquire`, `poll`, `cancel` and `release`.
+  The local supervisor alone can request [reconciliation](RECOVERY.md#after-a-restart).
 - **Bounded.** Request lines are under 4096 bytes, replies under 65,536; the journal
   holds 64 reservations and only finished ones leave it. Diagnostics are inert text
   with paths withheld.
@@ -95,6 +96,13 @@ After a reviewed re-pin, re-record and commit them:
 ```sh
 python3 -B tools/record-admission-fixtures.py --scratch "$HOME/BuildDrive/scratch/signalbox-worker-admission"
 ```
+
+Use `--tool-root` for the reviewed checkout if the default one has a different digest.
+The recorder also writes the test-only `Resources/Fixtures/recovery.json`. It starts
+two backend owners in turn over the same isolated state. Both recordings keep the
+next job blocked until shutdown. Repeating the confirmed request returns the same
+receipt without replacing the state file. With a live neighbouring ticket the next
+job waits second, otherwise it receives the place.
 
 The recorder refuses a script whose digest differs from the Worker's pin and writes
 nothing into the tooling checkout.

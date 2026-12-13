@@ -164,8 +164,113 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
     func commit(reference: String) throws -> ReceiptAnswer { try studio.commit(reference: reference) }
 }
 
+private struct RecoveryTranscript: Decodable {
+    struct Exchange: Decodable, Sendable {
+        let request: JSONValue
+        let response: JSONValue
+    }
+    let backend: ReplayLeaseBackend.Transcript.Backend
+    let confirmed: [Exchange]
+    let neighbour: [Exchange]
+}
+
+/// Match every byte of meaning against the private backend recording, including the nested prior owner.
+private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
+    let identity: LeaseBackendIdentity
+    private let lock = NSLock()
+    private var exchanges: ArraySlice<RecoveryTranscript.Exchange>
+    init(_ pid: Int32, _ exchanges: ArraySlice<RecoveryTranscript.Exchange>) {
+        identity = .init(machine_id: "fixture-physical-host", execution_uid: 501, process_id: pid)
+        self.exchanges = exchanges
+    }
+    func exchange(_ line: Data) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        guard let next = exchanges.first, try JSONDecoder().decode(JSONValue.self, from: line) == next.request
+        else { throw AdmissionFailure.invalid }
+        exchanges.removeFirst()
+        return try JSONEncoder().encode(next.response)
+    }
+    var remaining: Int { lock.lock(); defer { lock.unlock() }; return exchanges.count }
+    func close() {}
+}
+
 /// Serialized: this suite starts real processes and restarts stand-in service lifetimes over one directory.
 @Suite(.serialized) struct RecoveryTests {
+    @Test func anEarlierGrantNeedsBothProcessCleanupAndTheBackendsOwnConfirmation() throws {
+        let scratch = try Scratch()
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let replay = try JSONDecoder().decode(RecoveryTranscript.self, from: Data(contentsOf: repo.appendingPathComponent("Resources/Fixtures/recovery.json")))
+        try #require(replay.backend == .init(revision: AuthoritativeLeaseObserver.sourceRevision, sha256: AuthoritativeLeaseObserver.sourceHash, api_version: 1))
+        let steps = try AdmissionFixture.transcript("cancelled").exchanges
+        let old = AdmissionFixture.binding(steps[0].step), next = AdmissionFixture.binding(steps[1].step)
+        for (queued, exchanges) in [(false, replay.confirmed), (true, replay.neighbour)] {
+            let directory = try scratch.directory()
+            let first = LifetimeBackend(4242, exchanges.prefix(1))
+            let admission = AdmissionCoordinator(source: AdmissionFixture.source, open: { first })
+            let answer = admission.handle(.init(binding: old, sequence: 1, action: .acquire(label: steps[1].step.label)),
+                                          requestID: UUID(), origin: .controller)
+            try #require(answer.state == .admitted)
+            let grant = try #require(admission.priorGrant(for: old))
+            #expect(admission.priorGrant(for: next) == nil)
+            do {
+                let previous = try supervisor(directory)
+                try #require(previous.begin(old.attempt, binding: old, manifestDigest: "fixture", grant: grant) == nil)
+                previous.note(Fixture.recordedProcess, for: old.attempt)
+            }
+            let journal = directory + "/recovery.json"
+            let text = try String(contentsOfFile: journal, encoding: .utf8)
+            #expect(!text.contains("00000000-0000-0000-0000-000070ce0001"))
+            let processes = RecordedProcesses()
+            processes.stops(false)
+            processes.set(Fixture.recordedProcess, .running)
+            let restarted = try supervisor(directory, owner: Fixture.restartedOwner, processes: processes)
+            let second = LifetimeBackend(4243, exchanges.dropFirst())
+            let current = AdmissionCoordinator(source: AdmissionFixture.source, open: { second })
+            let effects = RecoveryEffects(recover: { current.reconcile($0) })
+            #expect(restarted.reconcile(effects).quarantined && second.remaining == 5)
+            processes.set(Fixture.recordedProcess, .gone)
+            #expect(restarted.reconcile(effects).quarantined && second.remaining == 4)
+            func ask(_ sequence: UInt64) -> AdmissionResponse {
+                current.handle(.init(binding: next, sequence: sequence, action: .acquire(label: steps[0].step.label)),
+                               requestID: UUID(), origin: .local)
+            }
+            #expect(ask(1).state == .blocked)
+            // The backend removed the grant but the reply was lost before the journal could record it.
+            let lost = restarted.reconcile(.init(recover: { prior in
+                #expect(current.reconcile(prior))
+                return false
+            }))
+            #expect(lost.quarantined)
+            let settled = restarted.reconcile(effects)
+            #expect(!settled.quarantined && settled.attempts.map(\.claim) == [.released])
+            #expect(restarted.reconcile(effects) == settled)
+            let following = ask(2)
+            #expect(following.state == (queued ? .waiting : .admitted))
+            #expect(following.position == (queued ? 2 : nil))
+            #expect(second.remaining == 0)
+            print("Recovered earlier reservation after blocked shutdown and retry. Next:", following.state, following.position as Any)
+        }
+    }
+
+    @Test func aMissingOrMismatchedJournalCannotAttestCleanup() throws {
+        let scratch = try Scratch()
+        let binding = Fixture.binding()
+        let owner = LeaseOwner(machine_id: "fixture", execution_uid: 501, boot_session_id: "boot", pid: 4242, process_start: "start")
+        for mismatch in [false, true] {
+            let directory = try scratch.directory()
+            let grant = PriorGrant(binding: mismatch ? Fixture.binding(2) : binding, owner: owner, token: UUID().uuidString)
+            do {
+                let first = try supervisor(directory)
+                try #require(first.begin(binding.attempt, binding: binding, manifestDigest: "fixture", grant: grant) == nil)
+                first.note(Fixture.recordedProcess, for: binding.attempt)
+            }
+            let restarted = try supervisor(directory, owner: Fixture.restartedOwner)
+            if !mismatch { try FileManager.default.removeItem(atPath: directory + "/recovery.json") }
+            let report = restarted.reconcile(.init(recover: { _ in Issue.record("Unexpected recovery"); return true }))
+            #expect(report.journal == .unreadable && report.quarantined)
+        }
+    }
+
     // MARK: Expiry
 
     @Test func anExpiredAttemptStopsOnlyItsOwnProcessGroupAndLeavesItsEvidenceAsItWas() async throws {
@@ -402,7 +507,7 @@ private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
             #expect(!text.contains("00000000-0000-0000-0000-000000000001") && names(root + "/journal") == ["recovery.json", "recovery.lock"])
         }
         // The service is stopped and started again. The place is still unavailable, and stays so: the
-        // reservation belongs to the earlier run and the backend lets nobody else give it back.
+        // stand-in backend cannot confirm cleanup of the earlier grant.
         let again = try Bench(root: root, lifetime: .init(journaled: true, restarted: true, staleLease: true, clock: clock))
         again.processes.set(process, .running); again.processes.stops(false)
         let restored = try #require(again.supervisor.journaled.first)

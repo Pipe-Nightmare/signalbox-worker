@@ -1,0 +1,357 @@
+{
+  "backend": {
+    "api_version": 1,
+    "revision": "9975a357cbc1db0c9be42d2d1e289b3c70087142",
+    "sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+  },
+  "confirmed": [
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "client": "controller",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "schema_version": 1,
+        "state": "granted",
+        "token": "00000000-0000-0000-0000-000070ce0001",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "shutdown or remaining lease state unconfirmed"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "simulator": "Booted"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005052",
+        "client": "local",
+        "label": "Local simulator job",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "owner identity stale",
+          "ownerless or uncertain claim requires owning backend reconciliation"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "simulator": "Booted"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "reconciled",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "reconciled",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005052",
+        "client": "local",
+        "label": "Local simulator job",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "granted",
+        "token": "00000000-0000-0000-0000-000070ce0002",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "simulator": "Shutdown"
+    }
+  ],
+  "neighbour": [
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "client": "controller",
+        "label": "Unit partition 1 of 2 — supplied title",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "schema_version": 1,
+        "state": "granted",
+        "token": "00000000-0000-0000-0000-000070ce0001",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "shutdown or remaining lease state unconfirmed"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "simulator": "Booted"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005052",
+        "client": "local",
+        "label": "Local simulator job",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "response": {
+        "api_version": 1,
+        "blockers": [
+          "owner identity stale",
+          "ownerless or uncertain claim requires owning backend reconciliation"
+        ],
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "blocked"
+      },
+      "simulator": "Booted"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "reconciled",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005051",
+        "cleanup_confirmed": true,
+        "operation": "reconcile",
+        "prior_owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4242,
+          "process_start": "fixture-start"
+        },
+        "token_sha256": "43a10a165a1511f9b8b32839fabfd79cb32cd6b2223359fa9d2fbc18508b1b6c",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "schema_version": 1,
+        "state": "reconciled",
+        "udid": "00000000-0000-0000-0000-000000000001"
+      },
+      "simulator": "Shutdown"
+    },
+    {
+      "request": {
+        "attempt_id": "00000000-0000-0000-0000-000000005052",
+        "client": "local",
+        "label": "Local simulator job",
+        "operation": "acquire",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "response": {
+        "api_version": 1,
+        "kind": "worker_admission",
+        "order": 3,
+        "owner": {
+          "boot_session_id": "fixture-boot",
+          "execution_uid": 501,
+          "machine_id": "fixture-physical-host",
+          "pid": 4243,
+          "process_start": "next-start"
+        },
+        "position": 2,
+        "schema_version": 1,
+        "state": "queued",
+        "token": "00000000-0000-0000-0000-000070ce0002",
+        "udid": "00000000-0000-0000-0000-000000000002"
+      },
+      "simulator": "Shutdown"
+    }
+  ]
+}
