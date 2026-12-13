@@ -132,3 +132,36 @@ This documents the Worker implementation. `signalbox-control:S-20` built its lis
 `tools/run-worker.sh --built --pairing-fixture approved|pending|unpaired|error|identity --language en|es|de|fr|ja --appearance light|dark --capture <new-absolute.png> --state <new-absolute.json>` exports actual native composition with a visible **Fixture — no real peer approval** label. The fixture approves an in-memory controller only and records successful approval/reconnect plus unpaired, pending, changed-key, revoked, malformed, oversized, unsupported-major and wrong-operation rejections. It never accesses the production pin or TLS identity. Its state file also holds the introduction this Mac would send on each lane (`hello`), who it names (`worker`), the source its readiness reports would carry (`readinessSource`) and the menu's name (`snapshot.workerName`), all read from one fixed identity held in memory, never from this Mac's preferences. `error` is the menu of a Mac with no link identity, offering the create action; `identity` runs that action once against a keychain held in memory and exports the menu after it, with the status before and after, the fingerprint, what a second action returned and the certificate under `identity`. Each export makes a fresh key in memory that is gone when the process exits; no fixed private key ships in the app, and the login Keychain is never read.
 
 App-hosted tests additionally run actual Network.framework mutual TLS against an owned loopback-only test listener using the public test identity imported **into process memory only** (macOS 15+). That listener exists only in the test bundle; the shipping Worker has none. The create action's real Keychain calls run in one test against a keychain file that the test makes and deletes: it is never added to the user's keychain list and never uses the product's label, and that test also runs loopback mutual TLS with the identity it made. Native certificate checks, loopback TLS and isolated test-only Keychain persistence are construction evidence, separate from real Control/Worker approval, signed two-host transport, MacBook lifecycle and Greg's visual approval.
+
+## Local execution enrolment (S-28)
+
+Only the pilot operator enrols a Mac, after explicit opt-in. Pairing and the
+generated hello identifiers do not enrol it. Choose one execution account per
+physical Mac. Its single simulator place includes local unmanaged use.
+
+1. Stop new requests, let existing work finish and stop the idle service. Sign in
+   locally as the execution user. Read the numeric UID with `id -u` and the exact
+   `IOPlatformUUID` from `/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice`. Keep both
+   local. Never copy a record from the Studio or use a pairing ID.
+2. In that user's private `~/Library/Application Support/Signalbox` directory,
+   inspect any existing record before proceeding. With a private umask (`077`),
+   create `worker-enrollment.json` as a regular file owned by this user, mode
+   `0600`, no shared ACL or links in its path, at most 4096 bytes. Replace the
+   example UUID and number with the exact local values. Use only these keys.
+
+   ```json
+   {"machine_id":"00000000-0000-0000-0000-000000000000","execution_uid":501,"context":"worker-one-simulator-v1"}
+   ```
+
+3. Restart the service. Check a fresh report against observed simulator use.
+   Missing identity or unavailable observation blocks new work. Inspect the file,
+   current user, probes and reviewed script pin locally before continuing.
+   A current observation grants no reservation or permission to execute.
+4. To remove enrolment, drain and stop the idle service first. Verify this exact
+   file and move it to private storage outside the service directory. Restart and
+   confirm a fresh report shows unknown occupancy and unavailable lease observation.
+   Revoke pairing separately if retiring the Mac. Removing the file does not
+   release an outstanding claim or revoke a controller.
+
+The operator never stores a boot value. Readiness reads `kern.bootsessionuuid`
+each sample. The admission backend independently checks `kern.boottime` text.
