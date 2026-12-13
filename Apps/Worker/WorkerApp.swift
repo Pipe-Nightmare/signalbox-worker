@@ -25,6 +25,7 @@ struct WorkerOptions: Equatable {
     var controlsFixture: String?
     var controlsScratch: String?
     var serviceFixture: String?
+    var placeSample: PlaceSample?
     var settingsFixture: String?
     var reviewPlan = false
     var capture: String?
@@ -51,6 +52,11 @@ struct WorkerOptions: Equatable {
             case "--drain-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.drainScratch = value
             case "--controls-fixture": guard ControlsFixture.names.contains(value) else { throw Invalid.arguments }; result.controlsFixture = value
             case "--controls-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.controlsScratch = value
+            case "--place-fixture":
+                guard result.placeSample == nil, let fraction = Int(value), let sample = PlaceSample(rawValue: fraction) else {
+                    throw Invalid.arguments
+                }
+                result.placeSample = sample
             case "--service-fixture": guard ServiceMenuFixture.names.contains(value) else { throw Invalid.arguments }; result.serviceFixture = value
             case "--settings-fixture": guard SettingsFixture.names.contains(value) else { throw Invalid.arguments }; result.settingsFixture = value
             case "--review-plan": guard value == "tsv" else { throw Invalid.arguments }; result.reviewPlan = true
@@ -63,6 +69,14 @@ struct WorkerOptions: Equatable {
             default: throw Invalid.arguments
             }
             index += 2
+        }
+        if let sample = result.placeSample {
+            // Only an isolated export may select a frame. Never override another source of readiness.
+            let allowed = ["--place-fixture", "--capture", "--state", "--language", "--appearance"]
+            guard result.capture != nil,
+                  stride(from: 0, to: arguments.count, by: 2).allSatisfy({ allowed.contains(arguments[$0]) })
+            else { throw Invalid.arguments }
+            result.serviceFixture = sample.serviceFixture
         }
         guard result.readinessToolRoot == nil || result.readinessLocal else { throw Invalid.arguments }
         guard result.capture != nil || result.stateOutput == nil else { throw Invalid.arguments }
@@ -205,7 +219,9 @@ struct WorkerOptions: Equatable {
             .write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(ServiceMenuFixture.record(name, connection)).write(to: URL(fileURLWithPath: stateOutput))
+            var record = ServiceMenuFixture.record(name, connection)
+            record.placeFraction = placeSample?.rawValue
+            try encoder.encode(record).write(to: URL(fileURLWithPath: stateOutput))
         }
     }
 }

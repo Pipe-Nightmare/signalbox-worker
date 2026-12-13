@@ -142,3 +142,13 @@ The shared paths were `Apps/Worker/WorkerApp.swift` (label and refresh loop),
 `Resources/Localizable.xcstrings`, `SignalboxWorker.xcodeproj/project.pbxproj` (app membership),
 this record and `docs/REVIEW.md`. The app polls its existing connection while the menu is closed.
 The preview alone supplies an enabled input. Neither service authority nor dependency pins changed.
+
+## Simulator place endpoints (S-26)
+
+W3 held exclusive W0 integration on `a5916c6dc818a6faf8153521ce21e4e02d9ee201`.
+In `Apps/Worker/InterfaceReview.swift`, `PlaceSample` selects a recorded service contact for each
+endpoint. `Apps/Worker/WorkerApp.swift` accepts that input only during an isolated fixture export
+and records the fraction beside the image. The existing native menu draws the whole contact,
+so the place, status and spoken title agree. The review registry and its `InterfaceStateTests`
+include both endpoints. `SimulatorPlaceTests` checks repeated drawings and invalid inputs.
+See [the review set](REVIEW.md). The project, service, dependency pins and live views are unchanged.

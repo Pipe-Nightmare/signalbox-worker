@@ -24,6 +24,36 @@ private func contact(lease: LeasePresentation, values: SnapshotValues = simulato
 }
 
 @MainActor struct SimulatorPlaceTests {
+    @Test func acquisitionSamplesRepeatTheNormalNativeDrawings() async throws {
+        for (fraction, name, symbol) in [("0", "connected", "lock.open"), ("1", "connected-busy", "lock.fill")] {
+            let options = try WorkerOptions.parse(["--place-fixture", fraction, "--capture", "/dev/null"])
+            let sampled = try #require(options.serviceFixture)
+            let ordinary = try await ServiceMenuFixture.connection(name)
+            #expect(SimulatorPlace.of(ordinary.readiness).symbol == symbol)
+            for dark in [false, true] {
+                let expected = try NativeServiceMenuCapture.png(connection: ordinary, language: "en", dark: dark)
+                for _ in 0..<2 {
+                    let connection = try await ServiceMenuFixture.connection(sampled)
+                    let frame = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: dark)
+                    #expect(frame == expected, "Fraction \(fraction), dark \(dark)")
+                }
+            }
+        }
+    }
+
+    @Test func onlyFixtureCapturesCanSampleTheTwoRecordedEndpoints() {
+        let sample = ["--place-fixture", "0"]
+        let capture = ["--capture", "/dev/null"]
+        for value in ["-1", "2", "0.5", "nan", "inf", "unknown"] {
+            #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(["--place-fixture", value] + capture) }
+        }
+        #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(sample) }
+        for other in [["--service-fixture", "connected"], ["--readiness-observation", "local"], sample] {
+            #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(other + sample + capture) }
+        }
+        #expect(throws: WorkerOptions.Invalid.self) { try ServiceCommandOptions.parse(["--service", "capture", "en", "light"] + sample) }
+    }
+
     @Test func eachLeaseHasItsRoleWordAndSymbol() {
         let leases: [LeasePresentation] = [.occupied, .available, .unknown, .conflicting]
         let places = leases.map { SimulatorPlace.of(contact(lease: $0)) }
