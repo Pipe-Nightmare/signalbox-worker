@@ -472,6 +472,104 @@ struct ReadinessTests {
         let options = try WorkerOptions.parse(["--readiness-fixture", "stale", "--capture", "/dev/null", "--state", "/dev/null"])
         try options.export()
     }
+    @Test @MainActor func enrolledOccupancyFollowsTheCurrentHostAndBootOnly() async throws {
+        let files = FileManager.default
+        let root = files.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch")
+            .resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let file = root.appendingPathComponent("worker-enrollment.json")
+        let boot = root.appendingPathComponent("boot")
+        let machine = UUID(), session = UUID()
+        let platform = try PropertyListSerialization.data(fromPropertyList: [["IOPlatformUUID": machine.uuidString]],
+                                                           format: .xml, options: 0)
+        func enroll(_ name: UUID, uid: UInt32 = getuid(), context: String = WorkerEnrollment.context) throws {
+            let record = WorkerEnrollment(machine_id: name.uuidString, execution_uid: uid, context: context)
+            try JSONEncoder().encode(record).write(to: file, options: .atomic)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+        try enroll(machine)
+        try Data((session.uuidString + "\n").utf8).write(to: boot)
+        #expect(try WorkerEnrollment.read(file).machine_id == machine.uuidString)
+        let nextBoot = UUID()
+        let observer = AuthoritativeLeaseObserver(enrollment: file, probe: { query in
+            switch query {
+            case .platformIdentity: return platform
+            case .bootSession: return try Data(contentsOf: boot)
+            case .worker(_, let host, let current, let sequence):
+                if sequence == 1 {
+                    #expect(host == machine && current == session)
+                } else if sequence == 2 || sequence == 3 {
+                    #expect(host == machine && current == nextBoot)
+                    if sequence == 2 { throw ReadinessFailure.unavailable }
+                } else {
+                    #expect(host == nil && current == nil)
+                }
+                // Even a producer replaying the original occupied claim cannot restore trust.
+                return try producer(machine: machine, session: session, sequence: sequence, occupied: 1,
+                                    observedAt: Date().timeIntervalSince1970)
+            default: throw ReadinessFailure.unavailable
+            }
+        }, sourceDigest: { _ in AuthoritativeLeaseObserver.sourceHash })
+        let service = ReadinessService(collector: .init(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+                                                       leases: observer), source: ReadinessFixture.source)
+        service.policy = ReadinessFixture.policy
+        func sample() async throws -> ReadinessPublication {
+            try JSONDecoder().decode(ReadinessPublication.self, from: await service.perform("reconcile", payload: Data()))
+        }
+        func expectUnknown() async throws {
+            let publication = try await sample()
+            #expect(publication.report.lease == .unknown && publication.report.blockers.contains(.leaseUnavailable))
+            #expect(publication.leaseObservation?.blockers == ["machine/session identity unavailable"])
+            #expect(!publication.report.eligible)
+        }
+        let first = try await sample()
+        #expect(first.event.source == ReadinessFixture.source)
+        #expect(first.leaseObservation?.available == true && first.leaseObservation?.occupied == 1)
+        #expect(first.report.lease == .occupied && first.report.blockers == [.capacityOccupied])
+        try Data(nextBoot.uuidString.utf8).write(to: boot)
+        let failed = try await sample()
+        #expect(failed.leaseObservation == nil && failed.report.lease == .unknown)
+        #expect(failed.report.blockers.contains(.leaseUnavailable))
+        try await expectUnknown()
+        try files.removeItem(at: file)
+        try await expectUnknown()
+        #expect(!files.fileExists(atPath: file.path))
+        try enroll(UUID())
+        try await expectUnknown()
+        try enroll(machine, uid: getuid() + 1)
+        try await expectUnknown()
+        try JSONSerialization.data(withJSONObject: ["machine_id": machine.uuidString, "execution_uid": getuid(),
+                                                   "context": WorkerEnrollment.context, "extra": 1]).write(to: file)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(throws: AdmissionFailure.unavailable) { _ = try WorkerEnrollment.read(file) }
+        try enroll(machine, context: "studio")
+        try await expectUnknown()
+        try enroll(machine)
+        try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        try await expectUnknown()
+        try enroll(machine)
+        let other = root.appendingPathComponent("other")
+        try files.linkItem(at: file, to: other)
+        try await expectUnknown()
+        try files.removeItem(at: file)
+        try files.createSymbolicLink(at: file, withDestinationURL: other)
+        try await expectUnknown()
+        try files.removeItem(at: file)
+        try files.moveItem(at: other, to: file)
+        try Data("kern.boottime text".utf8).write(to: boot)
+        try await expectUnknown()
+        try files.removeItem(at: boot)
+        try await expectUnknown()
+        let changed = AuthoritativeLeaseObserver(enrollment: file, probe: { query in
+            switch query {
+            case .platformIdentity: return platform
+            case .bootSession: return Data(session.uuidString.utf8)
+            default: Issue.record("unreviewed producer invoked"); throw ReadinessFailure.unavailable
+            }
+        }, sourceDigest: { _ in "changed" })
+        #expect(throws: ReadinessFailure.unavailable) { _ = try changed.observe() }
+    }
     private func producer(machine: UUID?, session: UUID?, sequence: UInt64, complete: Bool = true,
                           occupied: Int = 0, status: String = "available", observedAt: Double = 100,
                           blockers: [String]? = nil) throws -> Data {

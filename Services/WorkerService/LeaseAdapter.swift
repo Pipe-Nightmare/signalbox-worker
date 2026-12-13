@@ -104,6 +104,25 @@ struct WorkerEnrollment: Codable, Equatable, Sendable {
     let machine_id: String
     let execution_uid: UInt32
     let context: String
+
+    /// Check and read the same open file, refusing links anywhere along the path.
+    static func read(_ url: URL) throws -> Self {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw AdmissionFailure.unavailable }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_nlink == 1, info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+              info.st_size > 0, info.st_size <= 4096,
+              let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: 4097),
+              data.count == info.st_size,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              Set(object.keys) == ["machine_id", "execution_uid", "context"],
+              let enrolled = try? JSONDecoder().decode(Self.self, from: data),
+              enrolled.execution_uid == getuid(), enrolled.context == Self.context,
+              !enrolled.machine_id.isEmpty else { throw AdmissionFailure.unavailable }
+        return enrolled
+    }
 }
 
 /// The pinned backend as one owned child on owned pipes. A failed exchange closes this
@@ -127,16 +146,7 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
                        digest: (URL) throws -> String = { SHA256.hash(data: try Data(contentsOf: $0)).map { String(format: "%02x", $0) }.joined() }) throws -> Launch {
         let script = toolRoot.appendingPathComponent("scripts/simulator-lease.py")
         guard (try? digest(script)) == AuthoritativeLeaseObserver.sourceHash else { throw AdmissionFailure.unavailable }
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: enrollment.path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
-              let mode = attributes[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0,
-              let size = attributes[.size] as? NSNumber, size.intValue <= 4096,
-              enrollment.resolvingSymlinksInPath().path == enrollment.standardizedFileURL.path,
-              let bytes = try? Data(contentsOf: enrollment),
-              let enrolled = try? JSONDecoder().decode(WorkerEnrollment.self, from: bytes),
-              enrolled.execution_uid == getuid(), enrolled.context == WorkerEnrollment.context,
-              !enrolled.machine_id.isEmpty else { throw AdmissionFailure.unavailable }
+        let enrolled = try WorkerEnrollment.read(enrollment)
         return .init(executable: URL(fileURLWithPath: "/usr/bin/python3"),
                      arguments: ["-B", script.path, "worker-service", "--enrollment", enrollment.path],
                      environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1",

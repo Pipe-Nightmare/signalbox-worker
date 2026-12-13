@@ -10,7 +10,32 @@ S-04 landed on 2026-12-08. It consumes Core exactly `456a8f3d6ce4b8642cd727480ec
 
 `AuthoritativeLeaseObserver` calls only the versioned `verification-fleet.py --mode worker` producer and verifies the mature backend source digest before invoking it. It validates schema 1, kind `worker_resource_observation`, API 1, producer digest and caller-owned sequence. Source statuses map conservatively to Core source status and canonical lease/blocker values. The mature producer owns occupancy interpretation, including unmanaged/transitional simulators; Swift neither parses lease-state files nor substitutes policy. Even observed availability grants no admission. A failed read retains the original last-good source timestamp and occupied lower bound while withdrawing availability. Local XPC/export records retain source statuses and blockers separately from canonical network values.
 
-The default root is the active private `~/.claude` checkout. No private script is copied into this public repository. The observer accepts genuinely supplied machine/session provenance through its injected initializer; the current production composition has no approved Worker enrollment provenance, so it supplies none and explicitly blocks readiness. It never promotes a locally generated source ID, a live process or a successful connection into enrollment. Actual target-MacBook enrollment and host acceptance remain pending.
+The default root is the active private `~/.claude` checkout. No private script is copied into this public repository.
+
+### Enrolled service observations (S-28)
+
+The service alone reads [local execution enrolment](INSTALLATION.md#local-execution-enrolment-s-28)
+on each observation, using the same private file checks as admission. It compares
+the exact platform UUID from `ioreg` with the enrolled machine and reads the
+current `kern.bootsessionuuid` through bounded local probes. Only a matching
+record and two valid UUIDs supply `--machine-id` and `--boot-id` to the pinned
+producer. The backend continues to use its own `kern.boottime` text for claim
+ownership. The hello and report source still share the generated installation
+identity. Neither that identity nor pairing can authorise a local observation.
+The app's standalone diagnostic with a selectable tooling root receives neither
+local UUID.
+
+Changing or losing the identity clears the last good count before the next
+producer call. A replay for another boot or a missing record reports unknown
+occupancy and blocks new work. A failed observation under unchanged identity
+retains the last known lower bound and its original age. Only a verified current
+observation can report a free slot. Nothing here starts a reservation.
+
+The app-hosted `ReadinessTests.enrolledOccupancyFollowsTheCurrentHostAndBootOnly`
+replay uses one observer and service. A private scratch record gives one occupied
+place and a capacity blocker. After the boot changes, a failed probe and a reply
+naming the old boot each yield unknown occupancy. Removing the record leaves
+lease observation unavailable. Actual host enrolment and acceptance are pending.
 
 ## Shared context, publication and recovery
 

@@ -93,7 +93,7 @@ struct NativeReadinessReceiver: Sendable {
     /// constructs one; until then this Worker is always taking work.
     var admission: () -> AttemptAdmission = { .accepting }
     var onPublication: (ReadinessPublication) async throws -> Void = { _ in }
-    init(collector: ReadinessCollector = .init(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver()),
+    init(collector: ReadinessCollector = .init(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver(enrollment: LeaseChild.enrollmentURL)),
          clock: any MonotonicClock = WorkerMonotonicClock(), source: SourceIdentity? = nil, defaults: any IdentityDefaults = UserDefaults.standard,
          generation: UUID = UUID(), batteryAllowed: Bool = UserDefaults.standard.bool(forKey: "com.signalbox.worker.allow-battery"),
          saveBattery: @escaping (Bool) -> Void = { UserDefaults.standard.set($0, forKey: "com.signalbox.worker.allow-battery") }) {

@@ -225,6 +225,7 @@ struct NativeHostReadinessObserver: HostReadinessObserving {
 /// Closed read-only command vocabulary. No caller shell, boot, build or mutable lease API.
 enum ReadOnlyProbe {
     enum Query {
+        case platformIdentity, bootSession
         case developerDirectory
         case runtimes
         case worker(root: URL, machine: UUID?, session: UUID?, sequence: UInt64)
@@ -246,6 +247,10 @@ enum ReadOnlyProbe {
     static let deadline: TimeInterval = 25
     static func run(_ query: Query) throws -> Data {
         switch query {
+        case .platformIdentity:
+            return try run("/usr/sbin/ioreg", ["-a", "-rd1", "-c", "IOPlatformExpertDevice"])
+        case .bootSession:
+            return try run("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"])
         case .developerDirectory:
             return try run("/usr/bin/xcode-select", ["-p"])
         case .runtimes:
@@ -284,23 +289,48 @@ final class AuthoritativeLeaseObserver: LeaseReadinessObserving, @unchecked Send
     static let sourceRevision = "9ce89dc892f865b2c068b54a815b33e01c944a1f"
     static let sourceHash = "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2"
     let root: URL
-    let machine: UUID?
-    let session: UUID?
+    private struct Identity: Equatable {
+        let machine: UUID
+        let session: UUID
+    }
+    private let enrollment: URL?
+    private let fixtureIdentity: Identity?
+    private var lastIdentity: Identity?
+    // The backend uses kern.boottime text for ownership. This observation needs a UUID.
+    private func identity() -> Identity? {
+        guard let enrollment else { return fixtureIdentity }
+        guard let record = try? WorkerEnrollment.read(enrollment),
+              let platform = try? PropertyListSerialization.propertyList(
+                from: probe(.platformIdentity), format: nil) as? [[String: Any]],
+              let name = platform.first?["IOPlatformUUID"] as? String, name == record.machine_id,
+              let machine = UUID(uuidString: name),
+              let boot = try? probe(.bootSession),
+              let session = UUID(uuidString: String(decoding: boot, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return Identity(machine: machine, session: session)
+    }
+
     private let probe: @Sendable (ReadOnlyProbe.Query) throws -> Data
     private let sourceDigest: @Sendable (URL) throws -> String
     private let lock = NSLock()
     private var sequence: UInt64 = 0
     private var lastGood: LeaseReadiness?
     init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
-         machine: UUID? = nil, session: UUID? = nil,
+         enrollment: URL? = nil, machine: UUID? = nil, session: UUID? = nil,
          probe: @escaping @Sendable (ReadOnlyProbe.Query) throws -> Data = { try ReadOnlyProbe.run($0) },
          sourceDigest: @escaping @Sendable (URL) throws -> String = { root in
              SHA256.hash(data: try Data(contentsOf: root.appendingPathComponent("scripts/simulator-lease.py"))).map { String(format: "%02x", $0) }.joined()
          }) {
-        self.root = root; self.machine = machine; self.session = session; self.probe = probe; self.sourceDigest = sourceDigest
+        self.root = root; self.enrollment = enrollment
+        if let machine, let session { fixtureIdentity = Identity(machine: machine, session: session) }
+        else { fixtureIdentity = nil }
+        self.probe = probe; self.sourceDigest = sourceDigest
     }
     func observe() throws -> LeaseReadiness {
         lock.lock(); defer { lock.unlock() }
+        let current = identity()
+        if current != lastIdentity { lastGood = nil; lastIdentity = current }
+        let machine = current?.machine, session = current?.session
         do {
             guard try sourceDigest(root) == Self.sourceHash,
                   sequence < UInt64.max else { throw ReadinessFailure.unavailable }
@@ -353,7 +383,7 @@ final class AuthoritativeLeaseObserver: LeaseReadinessObserving, @unchecked Send
         // is not this Worker's is something only the Worker can see (B-01).
         let identityBlocker = "machine/session identity unavailable"
         let ownBlockers = identityMatches || pool.blockers.contains(identityBlocker) ? [] : [identityBlocker]
-        return .init(available: available, occupied: pool.occupied_observed_minimum, source: "simulator-lease.observe_resources/v1",
+        return .init(available: available, occupied: identityMatches ? pool.occupied_observed_minimum : 0, source: "simulator-lease.observe_resources/v1",
                      sourceObservedAt: value.observed_at, sourceStatus: complete ? "available" : state.rawValue, status: state, sourceStates: sourceStates,
                      blockers: pool.blockers + ownBlockers)
     }
