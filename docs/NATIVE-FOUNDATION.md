@@ -182,3 +182,13 @@ ControllerFixtureStream.feed supports scripted reads in ArtifactAdmissionTests.
 All 18 hosted artifact tests passed, including replay, corruption and a paused bulk read.
 S-33 must share the presentation when integrating authority. No renewal,
 execution, local RPC, lease or adapter changes. See [artifact admission](ARTIFACTS.md).
+
+## S-31 — Recover an earlier service’s reservation
+
+Sole W1 worker with serial W0 integration on `2341eb0883157d9747dd916bf4cdd000ed2a4bbe`.
+The admission coordinator and adapter supply private grant evidence to the executor,
+journal and authority supervisor. Shared changes cover the ReadinessCollector pin,
+the admission fixture recorder and transcripts, the recovery recording, tests,
+and admission, recovery, readiness, acceptance and agent guidance. Core stays at
+4638947. See [the lease pin](ADMISSION.md#what-decides). No project membership,
+startup, executor helper pin, paired route or host acceptance change.

@@ -67,3 +67,11 @@ Fixture names are `capabilities`, `power-loss`, `missing-runtime`, `stale`, `una
 The parent granted the sole worker W1 and serial W0 integration on the original branch, first at `e0847aa`, then at rebased candidate `25a79f2` on migration `08fa3b6`. Changes cover observer/publisher/fixture/view, app and helper composition, exact pins, PairingStore vocabulary and ControllerConnection callbacks, native receipt wrapper names, compiled catalogue and hosted tests. S-01 host-only package linkage and S-03 native renderer are preserved. No security/signing/team/entitlement, installed service or global storage setting changes.
 
 The continuation receipt records the new actual gate, app-only coverage and inspected native evidence. The default backend export was produced on 2026-12-08 after the D-04 re-pin, and the slice is struck. Real-unit/whole-gate/lifecycle/simulator-UI/visual first-look/target-host acceptance remain separately pending in their owning slices. S-05 consumes the owning admission contract through the pinned backend's worker-service operation, documented in [ADMISSION.md](ADMISSION.md); observed free capacity is never that contract.
+
+## S-31 lease update
+
+The current [admission pin](ADMISSION.md#what-decides) supersedes the S-04 pin.
+The read-only function was byte-identical. The two schema 1, API 1 producers agreed
+on idle, held, stranded and incomplete fixtures after excluding the source digest.
+An older default checkout still reports the observation unavailable. An explicit
+tool root affects only that local observation and never activates admission.

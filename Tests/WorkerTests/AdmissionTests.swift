@@ -411,6 +411,9 @@ struct AdmissionTests {
             for (key, value) in changes { object[key] = value }
             return try LeaseReply.decode(JSONSerialization.data(withJSONObject: object))
         }
+        #expect(try reply(["state": "reconciled", "token": nil, "order": nil, "position": nil]).state == .reconciled)
+        #expect(throws: AdmissionFailure.invalid) { _ = try reply(["state": "reconciled", "order": nil, "position": nil]) }
+        #expect(throws: AdmissionFailure.invalid) { _ = try reply(["state": "reconciled", "token": nil, "order": nil, "position": nil, "udid": nil]) }
         let queued = try reply([:])
         #expect(queued.state == .queued && queued.order == 3 && queued.position == 2 && queued.owner?.pid == 9)
         for change in [["schema_version": 2], ["api_version": 2], ["kind": "worker_resource_observation"], ["state": "ready"], ["surprise": true],

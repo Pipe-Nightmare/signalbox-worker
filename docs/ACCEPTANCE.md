@@ -18,7 +18,7 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core admission contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (protocol 1.2) |
-| Lease script | `claude-config` `9ce89dc892f865b2c068b54a815b33e01c944a1f`, `scripts/simulator-lease.py` SHA-256 `94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2` |
+| Lease script | `claude-config` `9975a357cbc1db0c9be42d2d1e289b3c70087142`, `scripts/simulator-lease.py` SHA-256 `143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088` |
 | Host enrolment | Not created. Needs the per-user enrolment file and an explicit one-simulator policy on the MacBook. |
 
 Pending:
@@ -235,7 +235,7 @@ Not yet possible on any host, and why:
 
 | Item | What is missing |
 |---|---|
-| Releasing a reservation after a service restart | The pinned lease backend has no operation that reconciles an earlier run's reservation. Until it has one, a restart with a reservation held leaves the Worker unavailable, by design. |
+| Releasing a reservation after a service restart | S-31 covers recorded backend replies. Service startup and the real process handoff are pending. |
 | Stopping a real test process after a restart | The execution adapter does not report the process it started. |
 | Expiry, replacement and a restarted Studio from a real controller | No controller route renews, invalidates or presents itself to the Worker. |
 
@@ -287,7 +287,7 @@ Not yet possible on any host, and why:
 | Item | What is missing |
 |---|---|
 | Any of the controls on an installed service | The service does not construct the drain owner, and the menu has no route to one. |
-| A stop that completes after an attempt was left unconfirmed | The pinned lease backend has no operation that reconciles a quarantined or earlier run's reservation. |
+| A stop that completes after an attempt was left unconfirmed | The installed service still needs the recovery and drain owners connected. |
 
 Pending:
 

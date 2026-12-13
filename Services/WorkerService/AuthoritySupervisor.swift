@@ -84,6 +84,8 @@ struct RecoveryEffects {
     /// Gives back what the attempt reserved, after its processes are confirmed gone. True only when the
     /// lease backend itself confirmed.
     var release: (JournaledAttempt) -> Bool = { _ in false }
+    /// Different lifetime: no release token or authority to stop a simulator.
+    var recover: (PriorGrant) -> Bool = { _ in false }
     /// The attempt's cleanup is now confirmed.
     var confirmed: (JournaledAttempt) -> Void = { _ in }
 }
@@ -158,7 +160,9 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
         for index in restored.attempts.indices {
             var attempt = restored.attempts[index]
             let identity = attempt.identity
-            guard attempt.owner.machine == machine else { throw JournalFailure.unreadable }
+            guard attempt.owner.machine == machine, attempt.binding.attempt == identity,
+                  attempt.binding.resource.machine == machine,
+                  attempt.grant == nil || attempt.grant?.binding == attempt.binding else { throw JournalFailure.unreadable }
             if identity.run.controller != authority.controller { try apply(.controllerChanged(identity.run.controller)) }
             try apply(.assign(.init(identity: identity, owner: attempt.owner)))
             if attempt.started { try apply(.start(identity)) }
@@ -240,7 +244,7 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
 
     /// Takes an attempt: this Worker is here now, Core assigns and starts it, and the journal has it before
     /// either counts. Nothing is taken when Core refuses or the journal cannot be written.
-    func begin(_ identity: AttemptIdentity, binding: AdmissionBinding, manifestDigest: String) -> AuthorityRefusal? {
+    func begin(_ identity: AttemptIdentity, binding: AdmissionBinding, manifestDigest: String, grant: PriorGrant? = nil) -> AuthorityRefusal? {
         lock.lock(); defer { lock.unlock() }
         guard state == .none || state == .current else { return .journal }
         advance()
@@ -251,7 +255,7 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
             if let rejection = trial.apply(.init(atNanoseconds: now, action: action)).rejection { return .core(rejection) }
         }
         var next = record
-        next.attempts.append(.init(identity: identity, owner: localOwner, binding: binding, manifestDigest: manifestDigest, started: true))
+        next.attempts.append(.init(identity: identity, owner: localOwner, binding: binding, manifestDigest: manifestDigest, started: true, grant: grant))
         if let journal {
             do { try journal.store(next) } catch {
                 // A full journal still takes the end of what it holds. Any other failure means it cannot be trusted.
@@ -426,6 +430,15 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
 
     // MARK: Reconciling
 
+    private func currentOnDisk(_ attempt: JournaledAttempt) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard state == .current, let journal, let stored = try? journal.load(), stored == record else {
+            state = .unreadable
+            return false
+        }
+        return stored.attempts.contains(attempt)
+    }
+
     /// Decides what became of everything whose cleanup is still unconfirmed, before any new work. A recorded
     /// process is stopped only while it is still the recorded one; a reservation is given back only after
     /// every recorded process is confirmed gone; cleanup is confirmed to Core only after that. Whatever cannot
@@ -448,6 +461,9 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
             let dead = !attempt.started || (!attempt.processes.isEmpty && states.allSatisfy { $0 == .gone })
             var claim = attempt.claim
             if dead, claim == .held, attempt.owner == localOwner, effects.release(attempt) { claim = .released }
+            if dead, claim == .stranded, attempt.started, attempt.owner.bootGeneration == localOwner.bootGeneration,
+               let grant = attempt.grant, grant.binding == attempt.binding, currentOnDisk(attempt),
+               effects.recover(grant) { claim = .released }
             let confirmed = dead && claim == .released
             lock.lock()
             findings[attempt.identity] = states

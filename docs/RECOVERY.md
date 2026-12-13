@@ -151,8 +151,15 @@ work:
    the recorded start time, it belongs to this user, it leads its own process group, and
    that group is not the one this service runs in. Its group is asked to stop and then
    killed, with the identity checked again before each signal.
-3. A reservation is given back only when every recorded process is confirmed gone, only
-   by the service lifetime that made it, and only the lease backend's answer counts.
+3. Only after every recorded process is confirmed gone can the owner request a release.
+   The original service uses its token. A later service on the same boot checks that
+   the private journal still matches, then sends the attempt ID, simulator ID, earlier
+   backend owner and SHA-256 of the original token to the backend's `reconcile`
+   operation. These facts were saved with the full binding before execution.
+   The new service never tries to shut down the earlier service's simulator.
+   The backend checks the earlier owner's death, exact grant, shutdown and queue.
+   Only a `reconciled` reply for this simulator from the current backend counts.
+   If that reply was lost, retry the same request before taking new work.
 4. Cleanup is confirmed to Core only after both. Otherwise the Worker stays unavailable.
 
 What is never done:
@@ -168,12 +175,9 @@ What is never done:
 
 ## Limits
 
-- **A reservation held when the service stops cannot be released by the next lifetime.**
-  The pinned lease backend answers every request as blocked while an earlier run's
-  reservation is on record, and offers no operation that reconciles it. The Worker shows
-  such a reservation as held by an earlier service run and stays unavailable. Releasing
-  it needs a lifecycle-reconciliation operation in the lease backend, which this
-  repository does not own.
+- A legacy journal without the grant fingerprint cannot recover a stranded claim.
+  Missing evidence, a reused process number or uncertain shutdown keeps capacity
+  unavailable. The startup route is still pending in S-33.
 - The adapter does not tell the owner which process it started. The recorded runner
   does, through the same call the binding would use. Until the real adapter reports its
   process, an attempt it leaves unconfirmed records nothing to stop.

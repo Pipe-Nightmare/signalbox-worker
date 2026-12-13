@@ -55,7 +55,7 @@ enum ClaimStanding: String, Codable, Sendable, CaseIterable {
     /// The lease backend confirmed it was given back.
     case released
     /// Still held when an earlier run of this service stopped. This run holds no token for it and the
-    /// backend lets nobody else release it.
+    /// backend must independently reconcile it.
     case stranded
     var label: String {
         switch self {
@@ -75,6 +75,8 @@ struct JournaledAttempt: Codable, Equatable, Sendable {
     let binding: AdmissionBinding
     let manifestDigest: String
     var started: Bool
+    /// Missing on legacy records. Such a claim stays stranded.
+    var grant: PriorGrant?
     var finished = false
     var outcome: AttemptOutcome?
     /// Nil when the attempt ended by reporting its own result while Core still held it as current.

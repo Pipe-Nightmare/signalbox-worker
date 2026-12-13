@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import SignalboxCore
 import Darwin
 
 /// The lease backend's own process identity, exactly as it reports it. It is never a
@@ -29,19 +30,38 @@ protocol LeaseBackend: AnyObject, Sendable {
 
 enum LeaseClient: String, Codable, Sendable { case local, controller }
 
-/// The whole backend vocabulary (API v1). There is no path, command, PID, capacity,
-/// compilation slot or Studio place to ask for.
+/// Service-private evidence of an exact grant. A fingerprint cannot be used as a release token.
+struct PriorGrant: Codable, Equatable, Sendable {
+    let binding: AdmissionBinding
+    let owner: LeaseOwner
+    let fingerprint: String
+
+    init(binding: AdmissionBinding, owner: LeaseOwner, token: String) {
+        self.binding = binding
+        self.owner = owner
+        fingerprint = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// API v1. Only the local recovery path may attest cleanup of an earlier grant.
 enum LeaseRequest: Equatable, Sendable {
     case acquire(attempt: UUID, udid: UUID, client: LeaseClient, label: String)
     case poll(attempt: UUID)
     case cancel(attempt: UUID, token: String)
     case release(attempt: UUID, token: String)
+    case reconcile(PriorGrant)
+
     func line() throws -> Data {
-        let object: [String: String]
+        let object: [String: Any]
         switch self {
         case .acquire(let attempt, let udid, let client, let label):
             object = ["operation": "acquire", "attempt_id": attempt.uuidString.lowercased(),
                       "udid": udid.uuidString, "client": client.rawValue, "label": label]
+        case .reconcile(let grant):
+            object = ["operation": "reconcile", "attempt_id": grant.binding.backendAttemptID.uuidString.lowercased(),
+                      "udid": grant.binding.resource.localResourceID, "cleanup_confirmed": true,
+                      "prior_owner": try JSONSerialization.jsonObject(with: JSONEncoder().encode(grant.owner)),
+                      "token_sha256": grant.fingerprint]
         case .poll(let attempt):
             object = ["operation": "poll", "attempt_id": attempt.uuidString.lowercased()]
         case .cancel(let attempt, let token):
@@ -58,7 +78,7 @@ enum LeaseRequest: Equatable, Sendable {
 
 /// A strictly validated backend reply. Anything unexpected is a failure, never a grant.
 struct LeaseReply: Equatable, Sendable {
-    enum State: String, Sendable { case queued, granted, blocked, rejected, cancelled, released, quarantined }
+    enum State: String, Sendable { case queued, granted, blocked, rejected, cancelled, released, quarantined, reconciled }
     let state: State
     let owner: LeaseOwner?
     let token: String?
@@ -88,6 +108,8 @@ struct LeaseReply: Equatable, Sendable {
         switch state {
         case .queued: complete = owned && token != nil && udid != nil && (wire.order ?? 0) > 0 && (wire.position ?? 0) > 0
         case .granted, .cancelled, .released, .quarantined: complete = owned && token != nil && udid != nil && wire.position == nil
+        case .reconciled:
+            complete = owned && udid != nil && Set(object.keys) == ["schema_version", "kind", "api_version", "state", "owner", "udid"]
         case .blocked: complete = owned && token == nil
         case .rejected: complete = !owned && token == nil && wire.reason != nil
         }

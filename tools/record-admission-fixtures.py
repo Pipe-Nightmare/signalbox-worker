@@ -126,6 +126,65 @@ def record(module, scratch, steps):
     return exchanges
 
 
+def recovery(module, scratch, queued):
+    """Two service lifetimes share one private root. The simulator shuts down between attempts."""
+    root = Path(tempfile.mkdtemp(dir=scratch))
+    policy = root / 'policy'
+    policy.write_text('simulator_slots=1\n')
+    state = root / 'state.json'
+    state.write_text(json.dumps({'next': 0, 'claims': {}, 'tickets': []}) + '\n')
+    host = dict(HOST)
+    starts = {host['pid']: host['process_start']}
+    device = {'udid': A, 'state': 'Shutdown'}
+    devices = [device, {'udid': B, 'state': 'Shutdown'}]
+    exchanges = []
+    counter = iter(range(1, 100))
+    module.uuid.uuid4 = lambda: uuid.UUID(int=0x70CE0000 + next(counter))
+
+    def lifetime():
+        return module.WorkerAdmission(root=root, config_path=policy,
+            enrollment={'machine_id': HOST['machine_id'], 'execution_uid': HOST['execution_uid'],
+                        'context': 'worker-one-simulator-v1'},
+            host=lambda: dict(host), processes=lambda: dict(starts), now=lambda: 100.0,
+            inventory=lambda: ({'devices': {'fixture-runtime': devices}},
+                               {'status': 'available', 'provider': 'fixture', 'observed_at': 100.0}))
+
+    def call(authority, request):
+        outgoing = io.StringIO()
+        module.serve_worker(authority, io.BytesIO(json.dumps(request).encode() + b'\n'), outgoing)
+        reply = json.loads(outgoing.getvalue())
+        exchanges.append(dict(request=request, response=reply, simulator=device['state']))
+        return reply
+
+    with lifetime() as first:
+        grant = call(first, dict(operation='acquire', attempt_id=attempt(1), client='controller',
+                                 udid=A, label=CONTROLLER))
+    host.update(pid=4243, process_start='next-start')
+    starts = {host['pid']: host['process_start']}
+    if queued:
+        starts[999] = 'live'
+        data = json.loads(state.read_text())
+        module.Pool.enqueue(data, dict(pid=999, start='live', label='neighbour', at=90), '999', B)
+        state.write_text(json.dumps(data) + '\n')
+    with lifetime() as second:
+        prior = dict(operation='reconcile', attempt_id=attempt(1), udid=A, prior_owner=grant['owner'],
+                     cleanup_confirmed=True, token_sha256=hashlib.sha256(grant['token'].encode()).hexdigest())
+        following = dict(operation='acquire', attempt_id=attempt(2), client='local', udid=B, label=LOCAL)
+        device['state'] = 'Booted'
+        assert call(second, prior)['state'] == 'blocked'
+        assert call(second, following)['state'] == 'blocked'
+        device['state'] = 'Shutdown'
+        assert call(second, prior)['state'] == 'reconciled'
+        inode = state.stat().st_ino
+        assert call(second, prior)['state'] == 'reconciled'
+        assert state.stat().st_ino == inode
+        if queued:
+            assert json.loads(state.read_text())['tickets'] == data['tickets']
+        answer = call(second, following)
+        assert answer.get('position') == 2 if queued else answer['state'] == 'granted'
+    return exchanges
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tool-root', default=str(Path.home() / '.claude'))
@@ -133,6 +192,10 @@ def main():
     parser.add_argument('--out', default=str(REPO / 'Resources/Fixtures'))
     args = parser.parse_args()
     module, provenance = backend(Path(args.tool_root))
+    transcript = {'backend': provenance, 'confirmed': recovery(module, args.scratch, False),
+                  'neighbour': recovery(module, args.scratch, True)}
+    path = Path(args.out) / 'recovery.json'
+    path.write_text(json.dumps(transcript, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
     for name, steps in SCENARIOS.items():
         fixture = {'fixture': name,
                    'label': 'Fixture — recorded from the pinned lease backend with injected host, '
