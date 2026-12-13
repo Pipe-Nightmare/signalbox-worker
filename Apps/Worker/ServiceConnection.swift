@@ -248,16 +248,10 @@ struct WorkerServiceMenu: View {
             if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
-            // No Refresh service: the task below asks every five seconds. The footer names the paired Studio, then
+            // No Refresh service: the menu bar asks every five seconds. The footer names the paired Studio, then
             // Settings… and Quit menu, whose help says the service keeps running (S-24).
             MenuFooter(studio: MenuFooter.studio(connection.pairing, language: language), language: language)
         }.padding(20).frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
-            .task {
-                while !Task.isCancelled {
-                    await connection.refresh()
-                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                }
-            }
     }
 }

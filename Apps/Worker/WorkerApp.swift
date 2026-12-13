@@ -201,7 +201,7 @@ struct WorkerOptions: Equatable {
         }
         guard let capture, let name = serviceFixture else { try export(); return }
         let connection = try await ServiceMenuFixture.connection(name)
-        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name))
+        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name), simulateEnabled: name == "connected-ready")
             .write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -212,8 +212,10 @@ struct WorkerOptions: Equatable {
 @main struct SignalboxWorkerApp: App {
     private let options: WorkerOptions
     private let fixtureMode: Bool
-    @StateObject private var service = ServiceConnection()
+    @StateObject private var service: ServiceConnection
     init() {
+        let connection = ServiceConnection()
+        _service = StateObject(wrappedValue: connection)
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
         fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--controls-fixture") || args.contains("--service-fixture") || args.contains("--settings-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if args.first == "--service" {
@@ -256,12 +258,23 @@ struct WorkerOptions: Equatable {
             do { try options.export(); exit(0) }
             catch { fputs("Native export failed: \(error)\n", stderr); exit(1) }
         }
+        // Poll once for the lifetime of the menu bar item, even while the popover is closed.
+        if !fixtureMode {
+            Task { @MainActor in
+                while !Task.isCancelled {
+                    await connection.refresh()
+                    try await Task.sleep(for: .seconds(5))
+                }
+            }
+        }
     }
     var body: some Scene {
-        MenuBarExtra("Signalbox Worker", image: "SignalboxMenuBar") {
+        MenuBarExtra {
             // Each menu ends in its own footer (S-24), with Quit menu in it, so the scene adds no row of its own.
             if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
             else { WorkerServiceMenu(connection: service, language: options.language) }
+        } label: {
+            MenuBarStatus.of(service).icon(options.language)
         }.menuBarExtraStyle(.window)
         // This Mac's details (S-22), opened from the menu's Settings…. It reads the menu's own connection, so it opens
         // no other connection and asks the service nothing on a timer of its own.

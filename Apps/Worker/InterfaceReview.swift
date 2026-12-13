@@ -96,6 +96,7 @@ enum InterfaceReview {
 
     static let states: [ReviewState] = [
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
+        .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible with execution disabled."),
         .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac: its name, key and Studio with Unpair controller; the service and its session with Copy and Stop idle service; Allow work on battery; and this Mac's architecture, macOS, Xcode, simulator runtime and free storage."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
@@ -106,6 +107,7 @@ enum InterfaceReview {
         .init(family: .busy, kind: .admission, fixture: "competing", shows: "Two requests for the one simulator: the local job holds it and the controller's earlier reservation is released."),
         .init(family: .busy, kind: .admission, fixture: "cancelled", shows: "A local job holds the simulator and the controller's request was cancelled."),
         .init(family: .busy, kind: .artifact, fixture: "receiving", shows: "An artifact part-way through its transfer, with files and bytes received so far."),
+        .init(family: .paused, kind: .service, fixture: "connected-paused", shows: "Paused icon with a simulated pause blocking new work on a free Mac."),
         .init(family: .paused, kind: .controls, fixture: "paused", shows: "New work paused while the running partition carries on: Resume, Stop service after current work and Stop current work are offered."),
         .init(family: .draining, kind: .controls, fixture: "draining", shows: "Stopping after current work, with what it is still waiting for: Resume and Stop current work are offered."),
         .init(family: .draining, kind: .drain, fixture: "stop-held", shows: "A stop that cannot finish: the simulator place is not yet released, so the service stays up and says why."),
@@ -196,7 +198,7 @@ final class PreviewServiceTransport: ServiceTransport {
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
-                        "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale"]
+                        "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -206,6 +208,7 @@ enum ServiceMenuFixture {
         let status: String
         /// The one status the menu opens on (S-18). `status` is the connection's own line, kept for the record.
         let menuStatus: MenuStatus
+        var menuBarStatus: MenuBarStatus? = nil
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot
         let readiness: NativeReadinessContact?
@@ -216,7 +219,7 @@ enum ServiceMenuFixture {
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
         case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked",
-             "connected-stale": .enabled
+             "connected-stale", "connected-ready", "connected-paused": .enabled
         default: nil
         }
     }
@@ -262,6 +265,10 @@ enum ServiceMenuFixture {
                 leases: FixtureLeaseReadinessObserver(value: nil)).collect(policy: nil, batteryAllowed: false)
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: blocked, event: base.event, controllerContactAgeNanoseconds: 0)
+        case "connected-paused":
+            let base = ReadinessFixture.publication("capabilities")
+            return .init(report: .init(lease: .available, advice: .blocked, blockers: [.paused]),
+                         event: base.event, controllerContactAgeNanoseconds: 0)
         case "connected-stale":
             // The Studio last heard from 35 seconds ago, while this Mac's own observation is current: contact is
             // stale, and the menu names its age in one line (S-23). The connection reads its own observation's age
@@ -278,7 +285,8 @@ enum ServiceMenuFixture {
     /// each blocker; every other state draws the list as the menu starts it, closed (S-21).
     static func drawnOpen(_ name: String) -> Bool { name == "connected-blocked" }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
-        Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection), session: connection.session,
+        Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection),
+               menuBarStatus: MenuBarStatus.of(connection, simulateEnabled: name == "connected-ready"), session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
     }
 }
@@ -306,10 +314,16 @@ enum SettingsFixture {
     }
 }
 @MainActor enum NativeServiceMenuCapture {
-    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false) throws -> Data {
+    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false, simulateEnabled: Bool = false) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 0) {
-            Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 20).padding(.top, 20)
+            HStack {
+                Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                MenuBarStatus.of(connection, simulateEnabled: simulateEnabled).icon(language).font(.system(size: 16))
+            }.padding(.horizontal, 20).padding(.top, 20)
+            if simulateEnabled {
+                Text(WorkerStrings.text("Simulated execution enabled", language)).font(.caption).padding(.horizontal, 20)
+            }
             WorkerServiceMenu(connection: connection, language: language, blockersExpanded: blockersExpanded)
         }.frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
