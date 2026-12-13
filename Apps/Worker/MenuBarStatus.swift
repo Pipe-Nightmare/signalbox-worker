@@ -1,0 +1,41 @@
+import SwiftUI
+import SignalboxCore
+
+/// The bar shares the open menu's precedence. A free place alone promises no execution.
+enum MenuBarStatus: String, Codable, CaseIterable {
+    case ready = "Ready", busy = "Busy", paused = "Paused", unavailable = "Unavailable"
+
+    static func derive(_ status: MenuStatus, contact: NativeReadinessContact?) -> Self {
+        guard let contact, let report = contact.report else { return .unavailable }
+        switch status {
+        case .working: return .busy
+        case .cannotTakeWork where report.blockers.contains(.paused): return .paused
+        case .eligible where contact.executionEnabled && contact.controllerAgeNanoseconds != nil && report.eligible:
+            return .ready
+        default: return .unavailable
+        }
+    }
+
+    @MainActor static func of(_ connection: ServiceConnection, simulateEnabled: Bool = false) -> Self {
+        var contact = connection.readiness
+        if simulateEnabled { contact?.executionEnabled = true }
+        return derive(MenuStatus.of(connection), contact: contact)
+    }
+
+    var symbol: String {
+        switch self {
+        case .ready: "checkmark.circle"
+        case .busy: "lock.fill"
+        case .paused: "pause.fill"
+        case .unavailable: "exclamationmark.triangle"
+        }
+    }
+
+    func spoken(_ language: String) -> String {
+        WorkerStrings.text("Signalbox Worker", language) + " — " + WorkerStrings.text(rawValue, language)
+    }
+
+    @MainActor func icon(_ language: String) -> some View {
+        Image(systemName: symbol).accessibilityLabel(Text(verbatim: spoken(language)))
+    }
+}

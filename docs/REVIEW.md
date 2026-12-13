@@ -102,13 +102,23 @@ test fails if a fixture is added and left out.
 
 ## What does not exist to look at
 
-- **The menu bar icon has one fixed form.** The specification asks for ready, busy, paused and unavailable
-  forms. They are not built and no slice holds them, so the set has no icon pictures.
 - **The Settings window shows no owned storage or evidence locations.** The specification lists them, but the
   service chooses none yet, so there is nothing true to show. Since S-22 the window itself exists: see
   `settings-connected`, `settings-unpaired` and `settings-not-installed`.
-- The documented sizes are the menu's and the Settings window's: each 440 points wide, with each picture's height
-  in the index. Both gaps are recorded as unsliced construction under F-01.
+
+## Menu bar states (S-25)
+
+The native set at `~/BuildDrive/evidence/worker-s25-20261213-154839/index.html` shows each static icon at
+the top right of a 290-point menu preview. An agent inspected these four pairs in light and dark.
+
+| Preview | Icon | Menu |
+|---|---|---|
+| service-connected | Warning triangle | Eligible, execution disabled |
+| service-connected-ready | Check in a circle | Eligible, enabled input simulated only for the icon |
+| service-connected-busy | Closed lock | Working, one held place |
+| service-connected-paused | Two vertical bars | Can’t take work, one free place |
+
+The service still cannot execute work. Live stages belong to S-38. Greg’s review remains pending.
 
 ## What was changed after looking (S-12)
 

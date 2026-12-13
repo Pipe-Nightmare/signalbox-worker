@@ -312,7 +312,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // A paired Mac with three blockers, its list drawn open (S-21).
             ("connected-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
             // A paired Mac the Studio last heard from 35 seconds ago (S-23).
-            ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller")]
+            ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller"),
+            ("connected-ready", .enabled, "Service connected", .eligible, "Paired controller"),
+            ("connected-paused", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -450,6 +452,17 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(disconnect.mentions("Attempt fenced: ") && disconnect.has("Its result cannot count toward a gate") && disconnect.has("Receipt withheld — attempt no longer current"), "\(disconnect.texts)")
         #expect(quarantined.has("Capacity quarantined — cleanup not confirmed") && quarantined.has("Order refused: workerQuarantined") && quarantined.has("Cleanup not confirmed"), "\(quarantined.texts)")
         #expect(interrupted.has("Upload interrupted — evidence kept on this Mac") && interrupted.has("Evidence complete"), "\(interrupted.texts)")
+    }
+
+    @Test func menuBarIconsSpeakTheirStatusInTheDrawnPreview() async throws {
+        for name in ["connected-ready", "connected-busy", "connected-paused", "connected"] {
+            for language in WorkerStrings.languages {
+                let drawn = try await draw(state("service-" + name), language: language, in: scratch)
+                let record = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: drawn.record)
+                let bar = try #require(record.menuBarStatus)
+                #expect(drawn.all("AXImage").contains { $0.label == bar.spoken(language) }, "\(name) \(language): \(drawn.elements)")
+            }
+        }
     }
 
     @Test func everyStateFitsInAllFiveLanguages() async throws {

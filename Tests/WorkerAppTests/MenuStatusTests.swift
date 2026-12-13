@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import Foundation
 import SignalboxCore
@@ -158,5 +159,49 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
         object["snapshotRequired"] = false; object["status"] = "partial"
         let partial = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
         #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: partial)) == .unconfirmed)
+    }
+}
+
+extension MenuStatusTests {
+    @Test func staticBarIconsAreDistinctAndSpokenInEachLanguage() async throws {
+        let samples: [(String, MenuStatus, MenuBarStatus)] = [
+            ("connected-ready", .eligible, .ready), ("connected-busy", .working, .busy),
+            ("connected-paused", .cannotTakeWork, .paused), ("connected", .eligible, .unavailable)
+        ]
+        var pictures: Set<Data> = []
+        for (name, menu, bar) in samples {
+            let connection = try await ServiceMenuFixture.connection(name)
+            let record = ServiceMenuFixture.record(name, connection)
+            #expect(record.menuStatus == menu && record.menuBarStatus == bar)
+            #expect(connection.readiness?.executionEnabled == false)
+            for language in WorkerStrings.languages {
+                let word = WorkerStrings.text(bar.rawValue, language)
+                #expect(language == "en" || word != bar.rawValue)
+                #expect(bar.spoken(language) == "Signalbox Worker — " + word)
+            }
+            func draw() throws -> Data {
+                let status = try #require(ServiceMenuFixture.record(name, connection).menuBarStatus)
+                return try NativePairingCapture.render(status.icon("en").frame(width: 24, height: 24), width: 24)
+            }
+            let picture = try draw()
+            await connection.refresh()
+            #expect(try draw() == picture)
+            pictures.insert(picture)
+        }
+        #expect(pictures.count == 4)
+    }
+
+    @Test func onlyConfirmedEnabledWorkCanShowReady() async throws {
+        for name in ["not-installed", "connected-unpaired", "connected-stale", "connected-lease-unknown", "connected-blocked"] {
+            let connection = try await ServiceMenuFixture.connection(name)
+            #expect(MenuBarStatus.of(connection, simulateEnabled: true) == .unavailable)
+        }
+        let occupied = contact(lease: .occupied, blockers: [.paused])
+        #expect(MenuBarStatus.derive(status(readiness: occupied), contact: occupied) == .busy)
+        for var uncertain in [contact(lease: .available, controller: nil), contact(lease: .unknown),
+                              contact(lease: .available, blockers: [.capacityOccupied])] {
+            uncertain.executionEnabled = true
+            #expect(MenuBarStatus.derive(status(readiness: uncertain), contact: uncertain) == .unavailable)
+        }
     }
 }
