@@ -128,6 +128,7 @@ final class XPCServiceTransport: ServiceTransport {
     init(registrar: any ServiceRegistering, transport: any ServiceTransport) {
         self.registrar = registrar; self.transport = transport
     }
+    var storage: WorkerStorageLocations? { session?.storage }
     var label: String { issue ?? (session == nil ? registration.label : "Service connected") }
     func refresh() async {
         registration = registrar.status; issue = nil

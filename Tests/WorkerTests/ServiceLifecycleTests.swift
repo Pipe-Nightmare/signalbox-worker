@@ -40,11 +40,97 @@ private final class FakeTransport: ServiceTransport {
     func close() { disconnected = true }
 }
 
+private final class StorageScratch {
+    let root: URL
+    let drive: URL
+
+    init() throws {
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath()
+        root = base.appendingPathComponent("signalbox-storage-" + UUID().uuidString)
+        drive = root.appendingPathComponent("drive")
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+    }
+    deinit { ArtifactTree.remove(root.path) }
+}
+
 struct ServiceLifecycleTests {
+    @Test @MainActor func ownedStorageSurvivesRestartAndStaysPrivate() async throws {
+        let scratch = try StorageScratch()
+        let link = scratch.root.appendingPathComponent("configured")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: scratch.drive)
+        let storage = WorkerStorage(buildDrive: link)
+        let roots = [storage.cache, storage.arena, storage.evidence, storage.journal].compactMap { $0?.path }
+        #expect(Set(roots).count == 4)
+        #expect(roots.allSatisfy { $0.hasPrefix(scratch.drive.path + "/") })
+        let journal = try #require(storage.journal)
+        let recovery = try RecoveryJournal(directory: journal)
+        #expect(try recovery.load() == nil)
+
+        let cache = try ArtifactCache(root: #require(storage.cache))
+        let package = try ArtifactPackageFixture.makePackage()
+        let receiver = ArtifactReceiver(cache: cache, capabilities: { ArtifactPackageFixture.capabilities })
+        let digest = package.offer.manifestDigest
+        _ = try #require(try ArtifactPackageFixture.send(package, to: receiver))
+        #expect(cache.pin(digest, owner: "active"))
+        let restarted = WorkerStorage(buildDrive: link)
+        #expect(restarted.locations == storage.locations && restarted.journal == journal)
+        #expect(cache.isPinned(digest) && cache.lookup(digest) != nil)
+
+        let supervisor = ServiceSupervisor(storage: storage) {}
+        let client = ServiceConnection(registrar: FakeRegistration(), transport: FakeTransport(supervisor))
+        await client.refresh()
+        #expect(client.storage == storage.locations)
+        client.disconnect()
+        #expect(client.storage == nil)
+        let bytes = try JSONEncoder().encode(supervisor.state())
+        let json = String(decoding: bytes, as: UTF8.self)
+        #expect(!json.contains("journal"))
+        print("Owned storage fixture", json)
+    }
+
+    @Test func storageNeverAdoptsForeignDirectoriesOrFollowsChildLinks() throws {
+        let scratch = try StorageScratch()
+        let fm = FileManager.default
+        let sibling = scratch.root.appendingPathComponent("sibling")
+        try fm.createDirectory(at: sibling, withIntermediateDirectories: false)
+        let sentinel = sibling.appendingPathComponent("keep")
+        try Data("unchanged".utf8).write(to: sentinel)
+        let missing = scratch.root.appendingPathComponent("missing")
+        let unavailable = WorkerStorage(buildDrive: missing)
+        let snapshot = ServiceSupervisor(storage: unavailable) {}.state()
+        #expect(snapshot.storage == WorkerStorageLocations(cache: nil, arena: nil, evidence: nil))
+        #expect(unavailable.journal == nil && !fm.fileExists(atPath: missing.path))
+        print("Absent storage fixture", String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self))
+
+        let foreign = scratch.drive.appendingPathComponent("SignalboxWorker")
+        try fm.createDirectory(at: foreign, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let linked = scratch.drive.appendingPathComponent("evidence")
+        try fm.createSymbolicLink(at: linked, withDestinationURL: sibling)
+        let refused = WorkerStorage(buildDrive: scratch.drive)
+        #expect(refused.locations == unavailable.locations && refused.journal == nil)
+        #expect(try fm.contentsOfDirectory(atPath: foreign.path).isEmpty)
+
+        let other = scratch.root.appendingPathComponent("another")
+        try fm.createDirectory(at: other, withIntermediateDirectories: false)
+        let owned = WorkerStorage(buildDrive: other)
+        let arena = try #require(owned.arena)
+        try fm.moveItem(at: arena, to: scratch.root.appendingPathComponent("saved"))
+        try fm.createSymbolicLink(at: arena, withDestinationURL: sibling)
+        let partial = WorkerStorage(buildDrive: other)
+        #expect(partial.arena == nil && partial.cache != nil && partial.evidence != nil && partial.journal != nil)
+        #expect(try fm.contentsOfDirectory(atPath: sibling.path) == ["keep"])
+        let saved = try String(contentsOf: sentinel, encoding: .utf8)
+        #expect(saved == "unchanged")
+        print("Sibling sentinel", saved)
+    }
+
+
     @Test func lifecycleCommandsRefuseAmbiguousOrUnsupportedInput() throws {
         #expect(try ServiceCommandOptions.parse(["--service", "probe"]).action == "probe")
         #expect(try ServiceCommandOptions.parse(["--service", "capture", "ja", "dark"]).dark)
-        for args in [[], ["--service"], ["other", "status"], ["--service", "shell"], ["--service", "install", "extra"], ["--service", "capture", "xx", "light"], ["--service", "capture", "en", "other"]] {
+        for args in [[], ["--service"], ["other", "status"], ["--service", "probe", "/alternate"], ["--service", "shell"], ["--service", "install", "extra"], ["--service", "capture", "xx", "light"], ["--service", "capture", "en", "other"]] {
             #expect(throws: WorkerOptions.Invalid.self) { try ServiceCommandOptions.parse(args) }
         }
     }
@@ -118,7 +204,9 @@ struct ServiceLifecycleTests {
         #expect(client.registration == .enabled && client.label == "Service stop failed")
     }
     @Test @MainActor func genuineAuthenticatedXPCSharesSupervisorAcrossReconnections() async throws {
-        let supervisor = ServiceSupervisor {}
+        let scratch = try StorageScratch()
+        let storage = WorkerStorage(buildDrive: scratch.drive)
+        let supervisor = ServiceSupervisor(storage: storage) {}
         #expect(supervisor.setActiveWork("native-xpc-work"))
         let delegate = WorkerServiceListener(supervisor: supervisor)
         let listener = NSXPCListener.anonymous()
@@ -132,12 +220,15 @@ struct ServiceLifecycleTests {
         let second = client(); defer { second.close() }
         #expect(try await second.snapshot() == before)
         #expect(try await first.snapshot() == before)
+        #expect(before.storage == storage.locations && before.storage?.cache != nil)
+        print("Signed storage fixture", String(decoding: try JSONEncoder().encode(before), as: UTF8.self))
         #expect(before.activeWorkID == "native-xpc-work")
         #expect(try await !second.stopIfIdle())
         withExtendedLifetime(delegate) {}
     }
-    @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async {
-        let delegate = WorkerServiceListener(supervisor: ServiceSupervisor {})
+    @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {
+        let scratch = try StorageScratch()
+        let delegate = WorkerServiceListener(supervisor: ServiceSupervisor(storage: WorkerStorage(buildDrive: scratch.drive)) {})
         for wrongClient in [true, false] {
             let listener = NSXPCListener.anonymous()
             listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(wrongClient ? WorkerServiceIdentity.helper : WorkerServiceIdentity.client))

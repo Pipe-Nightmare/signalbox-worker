@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1E58E98CD58295150BDB04EA /* ControllerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4801D04565D0B7B2EC262D /* ControllerConnection.swift */; };
 		22BED8586EBAB97084715211 /* ServiceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */; };
+		6771EC593D95A484B4D36D4C /* WorkerStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CDB9DC61E783B2CC4497370 /* WorkerStorage.swift */; };
 		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
 		4A1BD402818746DE3F327590 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 04223848375878C5FBB630E0 /* InfoPlist.xcstrings */; };
 		275E34AAAF3959E1E7F92483 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92EF263C435B1FB3499A19DF /* SignalboxCore */; };
@@ -19,6 +20,7 @@
 		63C26B0D7CDB8199A22A77E9 /* unknown.json in Resources */ = {isa = PBXBuildFile; fileRef = 6D5B3C7D31C8372F481E7CA4 /* unknown.json */; };
 		64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
 		6938D06C2DF8A1C16C1AC301 /* ServiceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */; };
+		79195C8E8571EA8167E94071 /* WorkerStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CDB9DC61E783B2CC4497370 /* WorkerStorage.swift */; };
 		76E81DC3BB763FC04BB788C0 /* active.json in Resources */ = {isa = PBXBuildFile; fileRef = D5C0EB95F6FDE0C7E684F783 /* active.json */; };
 		79CD6860E5C52FFF1D61059A /* WorkerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10101A7ACDF2CB13966FC /* WorkerApp.swift */; };
 		8A915F4A004580A5B3A8C755 /* ControllerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4801D04565D0B7B2EC262D /* ControllerConnection.swift */; };
@@ -164,6 +166,7 @@
 		4536CAAAA57A72B5AA6DF451 /* FixtureSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureSession.swift; path = Services/WorkerService/FixtureSession.swift; sourceTree = "<group>"; };
 		652B998575CECD843B9BFF50 /* ServiceLifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceLifecycleTests.swift; path = Tests/WorkerTests/ServiceLifecycleTests.swift; sourceTree = "<group>"; };
 		6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceLifecycle.swift; path = Services/WorkerService/ServiceLifecycle.swift; sourceTree = "<group>"; };
+		9CDB9DC61E783B2CC4497370 /* WorkerStorage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerStorage.swift; path = Services/WorkerService/WorkerStorage.swift; sourceTree = "<group>"; };
 		6D5B3C7D31C8372F481E7CA4 /* unknown.json */ = {isa = PBXFileReference; includeInIndex = 1; name = unknown.json; path = Resources/Fixtures/unknown.json; sourceTree = "<group>"; };
 		8A4801D04565D0B7B2EC262D /* ControllerConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ControllerConnection.swift; path = Services/WorkerService/ControllerConnection.swift; sourceTree = "<group>"; };
 		8A941B9A364029F5DFECA61A /* FixtureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureTests.swift; path = Tests/WorkerTests/FixtureSessionTests.swift; sourceTree = "<group>"; };
@@ -354,6 +357,7 @@
 				0DEA1761EBEC0851AF9E883B /* long-title.json */,
 				6D5B3C7D31C8372F481E7CA4 /* unknown.json */,
 				6B910C5B66BECEF994EA016D /* ServiceLifecycle.swift */,
+				9CDB9DC61E783B2CC4497370 /* WorkerStorage.swift */,
 				ABAF7A22B16DB290B742FF09 /* ServiceConnection.swift */,
 				652B998575CECD843B9BFF50 /* ServiceLifecycleTests.swift */,
 				F745EEBC5FB8D953E968E915 /* com.signalbox.worker.service.plist */,
@@ -563,6 +567,7 @@
 				61603EA21B1254592055AD91 /* FixtureSession.swift in Sources */,
 				4338C36AB07BF6F5B4F8F852 /* WorkerMenu.swift in Sources */,
 				22BED8586EBAB97084715211 /* ServiceLifecycle.swift in Sources */,
+				6771EC593D95A484B4D36D4C /* WorkerStorage.swift in Sources */,
 				5921C20896A099841580B1C9 /* ServiceConnection.swift in Sources */,
 				B0925A2EBF55DE5CF8F88AC3 /* PairingStore.swift in Sources */,
 				8A915F4A004580A5B3A8C755 /* ControllerConnection.swift in Sources */,
@@ -619,6 +624,7 @@
 				06AFEAA035F09B82C8F6FD71 /* HeartbeatPublisher.swift in Sources */,
 				4AFA61E7A973A82AD95788BE /* ReadinessCollector.swift in Sources */,
 				6938D06C2DF8A1C16C1AC301 /* ServiceLifecycle.swift in Sources */,
+				79195C8E8571EA8167E94071 /* WorkerStorage.swift in Sources */,
 				F46120BCA98D8BFA152414E2 /* PairingStore.swift in Sources */,
 				1E58E98CD58295150BDB04EA /* ControllerConnection.swift in Sources */,
 				952A33580ABEB2D051C8F1E4 /* LinkIdentity.swift in Sources */,

@@ -152,3 +152,13 @@ and records the fraction beside the image. The existing native menu draws the wh
 so the place, status and spoken title agree. The review registry and its `InterfaceStateTests`
 include both endpoints. `SimulatorPlaceTests` checks repeated drawings and invalid inputs.
 See [the review set](REVIEW.md). The project, service, dependency pins and live views are unchanged.
+
+### S-29 storage handoff
+
+W1 took W0 after S-27 froze. From base `798f720e10474a134ad4e6c97af316739efaa61a`,
+the app and helper compile `WorkerStorage.swift`. The helper passes its storage to
+`ServiceSupervisor` at launch. The existing signed snapshot now has an optional
+`storage` field. `ServiceConnection.storage` projects it for Settings, with optional
+`cache`, `arena` and `evidence` strings. No new RPC, pairing operation or pin.
+The 11 app-hosted ServiceLifecycleTests passed, including signed reconnect, rejected
+peers and isolated scratch roots. See [storage](INSTALLATION.md#service-storage).
