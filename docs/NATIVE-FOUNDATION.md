@@ -6,7 +6,7 @@ The Worker can show supplied work in a native menu without admitting or executin
 
 `./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s01"` invokes the canonical native verifier. It builds the actual app and runs app-hosted Swift Testing, including native renders and compiled translations. The scheme lists its test target directly; there is no separate test plan, package-only suite or pointer-driving UI target.
 
-Core is a remote Swift package pinned to `21a52e517d7784c2c94d99c7d5a19e3242cf0b11` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
+Core is a remote Swift package pinned to `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
 
 ## Launch and export
 
@@ -255,3 +255,17 @@ admission, execution and receipt settlement. No project or pin change.
 W3 can use this reply in S-38. Treat transport failure as unavailable and check
 `recorded` before claiming persistence. S-39 still owns both stop actions and
 the service stop callback. See [local control](DRAIN.md#signed-local-control).
+
+## S-38 live menu handoff
+
+W3 held W0 serially at `352304ffbc8aad1b9690a3b3158d5d219534e4f7`.
+The product lane announces a validated transfer to the service owner until
+delivery settles. A matching admitted partition supplies the title if available.
+When transfer precedes admission the menu identifies the partition explicitly.
+Testing starts with the accepted order and the result is the partition's own
+execution report. These observations are local to the current service lifetime.
+The signed snapshot carries the work and mode to the existing menu connection.
+Settings, the footer and both pin checks stay in place. Dependency metadata
+now matches the existing resolved Core revision. The review catalogue reuses
+the existing translations and launcher. No new project membership.
+S-39 must keep the verified session check and add both explicit stop requests.

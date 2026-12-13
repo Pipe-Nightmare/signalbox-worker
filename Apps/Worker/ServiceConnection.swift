@@ -34,7 +34,7 @@ enum ServiceRegistration: String, Codable, CaseIterable {
     func unregister() async throws { try await service.unregister() }
 }
 protocol ServiceTransport: AnyObject {
-    func localControl(_ action: String) async throws -> DrainStatus
+    @MainActor func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot
     func snapshot() async throws -> ServiceSessionSnapshot
@@ -43,7 +43,7 @@ protocol ServiceTransport: AnyObject {
 }
 
 extension ServiceTransport {
-    func localControl(_ action: String) async throws -> DrainStatus { throw XPCServiceTransport.Failure.unavailable }
+    func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus { throw XPCServiceTransport.Failure.unavailable }
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication { throw XPCServiceTransport.Failure.unavailable }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
 }
@@ -112,10 +112,11 @@ final class XPCServiceTransport: ServiceTransport {
             }
         }
     }
-    func localControl(_ action: String) async throws -> DrainStatus {
+    func localControl(_ action: String, expected: UUID? = nil) async throws -> DrainStatus {
         // The signing check can reject the reply after a request has reached
         // the peer. Authenticate a read first, then address only that lifetime.
         let session = try await snapshot().sessionID
+        guard expected == nil || expected == session else { throw Failure.invalidReply }
         return try await request { proxy, reply in
             proxy.localControl(action: action, session: session.uuidString) { data in
                 reply.finish(Result { try JSONDecoder().decode(DrainStatus.self, from: data) })
@@ -136,24 +137,65 @@ final class XPCServiceTransport: ServiceTransport {
     private var readinessSource: SourceIdentity?
     private let registrar: any ServiceRegistering
     private let transport: any ServiceTransport
+    var preview: PreviewServiceTransport? { transport as? PreviewServiceTransport }
     convenience init() { self.init(registrar: SystemServiceRegistration(), transport: XPCServiceTransport()) }
     init(registrar: any ServiceRegistering, transport: any ServiceTransport) {
         self.registrar = registrar; self.transport = transport
     }
+    @Published private(set) var changingMode = false
+    @Published private(set) var lastWork: ServiceWork?
+    private var revision = 0
+
+    var admissionAction: WorkerControl? {
+        guard session?.stopping == false, registration == .enabled else { return nil }
+        switch session?.mode {
+        case .accepting: return .pause
+        case .paused: return .resume
+        default: return nil
+        }
+    }
+
+    func request(_ control: WorkerControl) async {
+        guard !changingMode, admissionAction == control, let id = session?.sessionID else { return }
+        guard registrar.status == .enabled else { await refresh(); return }
+        revision += 1
+        let sent = revision
+        changingMode = true
+        defer { changingMode = false }
+        do {
+            let reply = try await transport.localControl(control.rawValue, expected: id)
+            guard sent == revision else { return }
+            guard registrar.status == .enabled else { disconnect(); registration = registrar.status; return }
+            session?.mode = reply.phase
+            session?.recorded = reply.recorded
+        } catch {
+            guard sent == revision else { return }
+            disconnect()
+            issue = "Service connection unavailable"
+        }
+    }
+
     var storage: WorkerStorageLocations? { session?.storage }
     var label: String { issue ?? (session == nil ? registration.label : "Service connected") }
     func refresh() async {
-        registration = registrar.status; issue = nil
+        registration = registrar.status
+        guard !changingMode || registration != .enabled else { return }
+        revision += 1
+        let poll = revision
+        issue = nil
         guard registration == .enabled else { disconnect(); return }
         do {
             let value = try await transport.snapshot()
+            guard revision == poll else { return }
             // Consent may have been revoked during an in-flight reply.
             registration = registrar.status
             guard registration == .enabled else { disconnect(); return }
             session = value
+            lastWork = value.work
             await refreshReadiness()
-            if let snapshot = try? await transport.pairing(action: "snapshot", payload: Data()) { pairing = snapshot }
+            if let snapshot = try? await transport.pairing(action: "snapshot", payload: Data()), revision == poll { pairing = snapshot }
         } catch {
+            guard revision == poll else { return }
             disconnect(); registration = registrar.status
             if registration == .enabled { issue = "Service connection unavailable" }
         }
@@ -189,7 +231,7 @@ final class XPCServiceTransport: ServiceTransport {
         do { pairing = try await transport.pairing(action: action, payload: payload) }
         catch { pairing = .init(status: "Pairing failed") }
     }
-    func disconnect() { transport.close(); session = nil; pairing = .init(status: "Unpaired") }
+    func disconnect() { revision += 1; transport.close(); session = nil; pairing = .init(status: "Unpaired") }
 }
 
 struct WorkerServiceMenu: View {
@@ -226,6 +268,7 @@ struct WorkerServiceMenu: View {
             if steps == nil && connection.session != nil {
                 SimulatorPlaceView(place: .of(connection.readiness), language: language)
             }
+            LiveWorkerControls(connection: connection, language: language)
             // What is wrong with the service, when something is; a connected service is the status's to say, and a
             // service still to install or allow is step 1's (S-19).
             if connection.issue != nil || (connection.session == nil && steps == nil) {

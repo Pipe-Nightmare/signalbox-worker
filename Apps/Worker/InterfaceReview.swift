@@ -110,12 +110,16 @@ enum InterfaceReview {
         .init(family: .busy, kind: .place, fixture: "release-1", shows: "Held to Free, fraction 1. The place is hollow."),
         .init(family: .busy, kind: .place, fixture: "reduce-acquire", shows: "Reduce Motion halfway through acquisition. Already filled."),
         .init(family: .busy, kind: .place, fixture: "reduce-release", shows: "Reduce Motion halfway through release. Already hollow."),
+        .init(family: .busy, kind: .service, fixture: "work-transfer", shows: "A labelled product arriving before tests begin."),
+        .init(family: .busy, kind: .service, fixture: "work-testing", shows: "The same title during testing, with Pause new work."),
         .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
         .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
         .init(family: .busy, kind: .admission, fixture: "competing", shows: "Two requests for the one simulator: the local job holds it and the controller's earlier reservation is released."),
         .init(family: .busy, kind: .admission, fixture: "cancelled", shows: "A local job holds the simulator and the controller's request was cancelled."),
         .init(family: .busy, kind: .artifact, fixture: "receiving", shows: "An artifact part-way through its transfer, with files and bytes received so far."),
+        .init(family: .paused, kind: .service, fixture: "work-paused", shows: "The service acknowledged Pause. Testing continues and Resume is offered."),
+        .init(family: .paused, kind: .service, fixture: "work-resumed", shows: "The service acknowledged Resume. Testing continues and Pause new work returns."),
         .init(family: .paused, kind: .service, fixture: "connected-paused", shows: "Paused icon with a simulated pause blocking new work on a free Mac."),
         .init(family: .paused, kind: .controls, fixture: "paused", shows: "New work paused while the running partition carries on: Resume, Stop service after current work and Stop current work are offered."),
         .init(family: .draining, kind: .controls, fixture: "draining", shows: "Stopping after current work, with what it is still waiting for: Resume and Stop current work are offered."),
@@ -164,6 +168,7 @@ enum InterfaceReview {
         .init(family: .finished, kind: .execution, fixture: "passed", shows: "A unit partition finished and its tests passed; cleanup confirmed and the simulator released."),
         .init(family: .finished, kind: .receipt, fixture: "delivered", shows: "A passing attempt whose receipt the stand-in Studio holds; gate, landing and acceptance are still the Studio's to say."),
         .init(family: .finished, kind: .receipt, fixture: "repeated", shows: "The same receipt sent twice is held once."),
+        .init(family: .finished, kind: .service, fixture: "work-result", shows: "A passing partition, with no gate verdict."),
         .init(family: .finished, kind: .drain, fixture: "pause", shows: "The end of a pause: paused, resumed, then stopped after current work, with the passing attempt and its receipt kept."),
     ]
 
@@ -202,7 +207,26 @@ final class PreviewServiceTransport: ServiceTransport {
         guard action == "snapshot" else { throw XPCServiceTransport.Failure.unavailable }
         return pairing
     }
-    func snapshot() async throws -> ServiceSessionSnapshot { Self.session }
+    var value = session
+    private(set) var replies: [Reply] = []
+    struct Reply: Codable, Equatable {
+        let action: String
+        let phase: DrainPhase
+        let recorded: Bool
+    }
+    func snapshot() async throws -> ServiceSessionSnapshot { value }
+    func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus {
+        guard expected == value.sessionID else { throw XPCServiceTransport.Failure.invalidReply }
+        let phase: DrainPhase
+        switch (value.mode, action) {
+        case (.accepting, "pause"): phase = .paused
+        case (.paused, "resume"): phase = .accepting
+        default: throw XPCServiceTransport.Failure.unavailable
+        }
+        value.mode = phase
+        replies.append(.init(action: action, phase: phase, recorded: true))
+        return DrainStatus(admission: phase == .paused ? .paused : .accepting, phase: phase, recorded: true)
+    }
     func stopIfIdle() async throws -> Bool { false }
     func close() {}
 }
@@ -246,7 +270,8 @@ enum PlaceSample: String, CaseIterable, Sendable {
 /// product's own; only the system's registration and the service's answers are stand-ins.
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
-                        "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused"]
+                        "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused",
+                        "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -260,6 +285,7 @@ enum ServiceMenuFixture {
         var placeSample: String? = nil
         var placeFill: Double? = nil
         var menuBarStatus: MenuBarStatus? = nil
+        var replies: [PreviewServiceTransport.Reply] = []
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot
         let readiness: NativeReadinessContact?
@@ -270,17 +296,27 @@ enum ServiceMenuFixture {
         case "approval-required": .approvalRequired
         case "unavailable": .unavailable
         case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked",
-             "connected-stale", "connected-ready", "connected-paused": .enabled
+             "connected-stale", "connected-ready", "connected-paused",
+             "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result": .enabled
         default: nil
         }
     }
     /// The menu's own connection after it has asked once, exactly as the menu asks when it is opened.
     @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
         guard let registration = registration(name) else { throw WorkerOptions.Invalid.arguments }
-        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration),
-                                           transport: PreviewServiceTransport(pairing: try PairingFixture.record(mode: pairing(name)).snapshot,
-                                                                              readiness: readiness(name)))
+        let preview = PreviewServiceTransport(pairing: try PairingFixture.record(mode: pairing(name)).snapshot,
+                                              readiness: readiness(name))
+        if name.hasPrefix("work-") {
+            let stage: ServiceWork.Stage = name == "work-transfer" ? .transfer : name == "work-result" ? .result : .testing
+            preview.value.work = ServiceWork(partition: "unit-a", title: busyWork, stage: stage,
+                                             verdict: stage == .result ? .testsPassed : nil)
+            preview.value.mode = .accepting
+            preview.value.recorded = true
+        }
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration), transport: preview)
         await connection.refresh()
+        if name == "work-paused" || name == "work-resumed" { await connection.request(.pause) }
+        if name == "work-resumed" { await connection.request(.resume) }
         return connection
     }
     /// The pairing fixture the stand-in service answers with: paired; for the menu Greg reviewed on 2026-12-09, a Mac
@@ -298,13 +334,13 @@ enum ServiceMenuFixture {
     /// held by `busyWork`; or, as the lease-unknown readiness fixture, a lease that cannot be read (S-20).
     static func readiness(_ name: String) -> ReadinessPublication {
         switch name {
-        case "connected-busy":
+        case "connected-busy", "work-testing", "work-paused", "work-resumed":
             let held = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
                 leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 1, source: "authoritative-fixture")))
                 .collect(policy: ReadinessFixture.policy, batteryAllowed: false)
             let base = ReadinessFixture.publication("capabilities")
             let values = SnapshotValues(resources: ["simulator": .init(identity: .init(machine: ReadinessFixture.source.machine, poolKind: "simulator",
-                localResourceID: "fixture-held-slot"), jobKey: busyWork)])
+                localResourceID: "fixture-held-slot"), jobKey: name == "connected-busy" ? busyWork : nil)])
             return .init(report: held, event: .init(source: base.event.source, generation: base.event.generation, sequence: base.event.sequence,
                 observedAtNanoseconds: base.event.observedAtNanoseconds, receivedAtNanoseconds: base.event.receivedAtNanoseconds, kind: .full, values: values),
                 controllerContactAgeNanoseconds: 0)
@@ -337,7 +373,8 @@ enum ServiceMenuFixture {
     static func drawnOpen(_ name: String) -> Bool { name == "connected-blocked" }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
         Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection),
-               menuBarStatus: MenuBarStatus.of(connection, simulateEnabled: name == "connected-ready"), session: connection.session,
+               menuBarStatus: MenuBarStatus.of(connection, simulateEnabled: name == "connected-ready"),
+               replies: connection.preview?.replies ?? [], session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
     }
 }

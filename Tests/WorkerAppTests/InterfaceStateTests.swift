@@ -330,7 +330,12 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // A paired Mac the Studio last heard from 35 seconds ago (S-23).
             ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller"),
             ("connected-ready", .enabled, "Service connected", .eligible, "Paired controller"),
-            ("connected-paused", .enabled, "Service connected", .cannotTakeWork, "Paired controller")]
+            ("connected-paused", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            ("work-transfer", .enabled, "Service connected", .eligible, "Paired controller"),
+            ("work-testing", .enabled, "Service connected", .working, "Paired controller"),
+            ("work-paused", .enabled, "Service connected", .working, "Paired controller"),
+            ("work-resumed", .enabled, "Service connected", .working, "Paired controller"),
+            ("work-result", .enabled, "Service connected", .eligible, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -1334,6 +1339,53 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
             let draws = file == "SetupSteps.swift" ? #"\bPalette\.held\.color\b"# : file == "SimulatorPlaceView.swift" ? #"\bPlaceGround\("# : #"\bPlaceLabel\("#
             #expect(source.range(of: draws, options: .regularExpression) != nil, "\(file)")
+        }
+    }
+}
+
+extension InterfaceStateTests {
+    @Test func liveMenuSpeaksAndAcceptsTheShortcutInEveryLanguage() async throws {
+        Reader.switchOn()
+        for language in WorkerStrings.languages {
+            let menu = try await ServiceMenuFixture.connection("work-testing")
+            let hosting = NSHostingView(rootView: WorkerServiceMenu(connection: menu, language: language))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 290, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            defer { window.contentView = nil; window.close() }
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "p",
+                charactersIgnoringModifiers: "p", isARepeat: false, keyCode: 35))
+            for action in [WorkerControl.pause, .resume] {
+                let spoken = WorkerStrings.text(action.label, language)
+                hosting.layoutSubtreeIfNeeded()
+                let nodes = Reader.elements(hosting)
+                #expect(nodes.contains { $0.text == ServiceMenuFixture.busyWork })
+                #expect(nodes.contains { $0.role == "AXButton" && $0.label == spoken && $0.enabled }, "\(nodes)")
+                #expect(language == "en" || spoken != action.label)
+                try #require(window.performKeyEquivalent(with: key), "\(language) \(action)")
+                for _ in 0..<20 where menu.admissionAction == action { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(menu.admissionAction == (action == .pause ? .resume : .pause))
+            }
+            #expect(ServiceMenuFixture.record("shortcut", menu).replies.map(\.action) == ["pause", "resume"])
+        }
+    }
+
+    @Test func staleServiceWorkIsLastKnown() async throws {
+        let preview = PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot,
+                                              readiness: ServiceMenuFixture.readiness("connected-stale"))
+        preview.value.work = ServiceWork(partition: "unit-a", title: nil, stage: .transfer)
+        let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: preview)
+        await menu.refresh()
+        Reader.switchOn()
+        var lines: [String] = []
+        NativePairingCapture.inspector = { lines = Reader.elements($0).map(\.text) }
+        defer { NativePairingCapture.inspector = nil }
+        for _ in 0..<2 {
+            _ = try NativeServiceMenuCapture.png(connection: menu, language: "en", dark: false)
+            #expect(lines.contains("Last known: Receiving artifact") && lines.contains("Partition · unit-a"), "\(lines)")
+            #expect(MenuBarStatus.of(menu) == .unavailable && menu.admissionAction == nil)
+            menu.disconnect()
         }
     }
 }

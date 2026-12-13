@@ -150,7 +150,14 @@ the top right of a 290-point menu preview. An agent inspected these four pairs i
 | service-connected-busy | Closed lock | Working, one held place |
 | service-connected-paused | Two vertical bars | Can’t take work, one free place |
 
-The service still cannot execute work. Live stages belong to S-38. Greg’s review remains pending.
+Execution stays disabled in the installed service. Greg’s review remains pending.
+
+The `service-work-` captures show the same supplied title during transfer, testing
+and a partition result. In `paused`, testing continues while new work is paused.
+In `resumed`, Pause new work returns. The records include the stand-in service’s
+ordered replies. Compare them with the button and menu icon in each image.
+A stale observation or disconnect marks work last known. Disconnect removes the
+action. The keyboard equivalent is ⇧⌘P in all five languages.
 
 ## What was changed after looking (S-12)
 

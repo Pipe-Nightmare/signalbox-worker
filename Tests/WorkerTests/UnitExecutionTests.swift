@@ -1048,8 +1048,10 @@ extension UnitExecutionTests {
         let offer = try ProductOffer(session: session, manifest: package.manifest, evidence: #require(package.offer.remoteEvidence),
             byteCount: UInt64(bytes.count), packageDigest: ArtifactDigest(content: bytes))
         try await send(4, .productOffer(offer))
+        #expect(service.work == ServiceWork(partition: carve.identifier, title: nil, stage: .transfer))
         let delivery = try #require(lane.delivery)
         _ = try await delivery.value
+        #expect(service.work == nil)
         guard case .productAcknowledgement(let ack) = dialer.first().frames().last?.operation else {
             Issue.record("Missing product acknowledgement"); return
         }
@@ -1061,7 +1063,8 @@ extension UnitExecutionTests {
         func request(_ sequence: UInt64, _ action: AdmissionAction) async throws {
             try await send(2, .admissionRequest(.init(binding: binding, sequence: sequence, action: action)))
         }
-        try await request(1, .acquire(label: carve.identifier))
+        let suppliedTitle = "Suite — 原文 [A]"
+        try await request(1, .acquire(label: suppliedTitle))
         let waiting = try #require(admission.snapshot().records.last)
         try #require(waiting.state == .waiting)
         let ticket = try #require(waiting.ticket)
@@ -1101,6 +1104,14 @@ extension UnitExecutionTests {
         try await request(3, .poll(ticket: ticket))
         #expect(admission.snapshot().records.last?.state == .admitted)
         #expect(admission.snapshot().records.last?.ticket == ticket)
+        if mode == .ordered {
+            // This time the reservation supplied its title before the transfer.
+            let transfer = UUID()
+            service.receiving(carve.identifier, request: transfer)
+            service.received(UUID())
+            #expect(service.work == ServiceWork(partition: carve.identifier, title: suppliedTitle, stage: .transfer))
+            service.received(transfer)
+        }
         if mode == .disabled {
             await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
             #expect(service.execution == nil && service.supervisor?.journaled.isEmpty == true)
@@ -1123,6 +1134,7 @@ extension UnitExecutionTests {
             await #expect(throws: ExecutionRefusal.adapterUnavailable) { try await task.value }
             try await settled(uploads: 0)
             #expect(simulator.stopped.isEmpty)
+            #expect(service.work?.verdict == .unableToVerify)
             try await request(4, .release(ticket: ticket))
             #expect(admission.snapshot().records.last?.state == .released)
             return
@@ -1131,6 +1143,7 @@ extension UnitExecutionTests {
             defer { resume.signal() }
             for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
             try #require(entered.value)
+            #expect(service.work == ServiceWork(partition: carve.identifier, title: suppliedTitle, stage: .testing))
             let paused = try #require(service.localControl("pause"))
             #expect(paused.activeAttempt == binding.attempt && paused.recorded && !service.canAdmit)
             try await send(3, .renewAttempt(binding.attempt, sequence: 1))
@@ -1146,6 +1159,8 @@ extension UnitExecutionTests {
             try await send(3, .invalidateAttempt(binding.attempt))
         }
         let result = try await task.value
+        #expect(service.work == ServiceWork(partition: carve.identifier, title: suppliedTitle,
+                                            stage: .result, verdict: result.report.verdict))
         let entry = try #require(service.supervisor?.journaled.first)
         #expect(entry.orderID == key && entry.binding == binding && entry.claim == .released)
         #expect(service.supervisor?.journaled.count == 1)

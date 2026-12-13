@@ -9,7 +9,7 @@ import SignalboxCore
 struct WorkerControlsView: View {
     let status: DrainStatus
     var language = "en"
-    /// Where a chosen control goes. Nothing in the menu supplies one yet, so a fixture render acts on nothing.
+    /// The standalone replay panel acts on nothing. The live menu below uses the signed service.
     var perform: (WorkerControl) -> Void = { _ in }
 
     static func symbol(_ phase: DrainPhase) -> String {
@@ -112,5 +112,52 @@ struct WorkerControlsView: View {
             .environment(\.locale, Locale(identifier: language))
             .environment(\.colorScheme, dark ? .dark : .light)
         return try NativePairingCapture.render(view)
+    }
+}
+
+/// No stop action here. A stale Studio observation never prevents a local pause.
+struct LiveWorkerControls: View {
+    @ObservedObject var connection: ServiceConnection
+    let language: String
+    private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+
+    static func stage(_ work: ServiceWork, language: String) -> String {
+        func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+        switch work.stage {
+        case .transfer: return text("Receiving artifact")
+        case .testing: return text("Testing")
+        case .result: return text("Partition") + " · " + text((work.verdict ?? .unableToVerify).label)
+        }
+    }
+
+    var body: some View {
+        if let work = connection.lastWork {
+            VStack(alignment: .leading, spacing: 4) {
+                let title = work.title ?? (text("Partition") + " · " + work.partition)
+                Text(verbatim: title).textSelection(.enabled).spoken(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                let current = connection.session != nil && connection.readiness.map {
+                    !MenuStatus.outOfContact($0) && !$0.source.snapshotRequired &&
+                    ($0.source.status == .current || $0.source.status == .empty)
+                } == true
+                Text(verbatim: (current ? "" : text("Last known") + ": ") + Self.stage(work, language: language))
+                    .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if let action = connection.admissionAction {
+            VStack(alignment: .leading, spacing: 4) {
+                if action == .resume {
+                    PausedStatus(language: language, recorded: connection.session?.recorded == true)
+                }
+                Button {
+                    Task { await connection.request(action) }
+                } label: {
+                    Label(text(action.label), systemImage: WorkerControlsView.symbol(action))
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .accessibilityLabel(text(action.label)).accessibilityHint(text(action.hint)).help(text(action.hint))
+                .disabled(connection.changingMode)
+            }
+        }
     }
 }

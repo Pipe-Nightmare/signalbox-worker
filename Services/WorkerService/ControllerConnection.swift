@@ -557,7 +557,9 @@ final class ControllerConnection: @unchecked Sendable {
             let transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,
                                                worker: worker, approval: .approved(store.pin()), peer: peer)
             confirmed = nil
+            service?.receiving(transfer.offer.manifest.partition.identifier, request: frame.requestID)
             delivery = Task { [control, bulk, store, peer] in
+                defer { service?.received(frame.requestID) }
                 do {
                     let receiver = ArtifactReceiver(cache: cache, capabilities: { capabilities })
                     let (admission, reply) = try await receiver.receive(transfer, from: bulk) {
