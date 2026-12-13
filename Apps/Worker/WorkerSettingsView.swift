@@ -5,8 +5,7 @@ import SignalboxCore
 /// The Settings window (S-22): this Mac's details, moved out of the menu so the menu can lead with what the Mac is
 /// doing. Four sections in order: Pairing, Service, Work and This Mac. Every value is the menu's own connection's,
 /// read from the same object the menu reads, so the window opens no connection and asks the service nothing on a
-/// timer; its buttons make the requests the menu used to make. Owned storage and evidence locations are not shown:
-/// the service chooses none yet.
+/// timer; its buttons make the requests the menu used to make. Only the local service can supply the folder paths.
 struct WorkerSettingsView: View {
     @ObservedObject var connection: ServiceConnection
     var language = "en"
@@ -34,10 +33,28 @@ struct WorkerSettingsView: View {
                 if let capabilities = connection.readiness?.report?.capabilities {
                     MacFactsView(capabilities: capabilities, language: language)
                 } else { Text(text("Observation unknown")) }
+                if let storage = connection.storage {
+                    folder("Cache folder", storage.cache)
+                    folder("Working folder", storage.arena)
+                    folder("Evidence folder", storage.evidence)
+                } else {
+                    Text(text("Folder locations unavailable")).font(.caption)
+                }
             }
         }.padding(20).frame(width: 440, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
     }
+    private func folder(_ key: String, _ path: String?) -> some View {
+        let label = text(key)
+        let value = path ?? text("Unavailable")
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+            Text(verbatim: value).font(.caption.monospaced()).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .spoken(WorkerStrings.labelled(label, value, language))
+        }
+    }
+
     /// This Mac's name and key, the Studio it is paired with, and the one way to end that pairing.
     private var pairing: some View {
         let snapshot = connection.pairing

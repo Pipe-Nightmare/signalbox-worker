@@ -98,7 +98,7 @@ enum InterfaceReview {
     static let states: [ReviewState] = [
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
         .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible with execution disabled."),
-        .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac: its name, key and Studio with Unpair controller; the service and its session with Copy and Stop idle service; Allow work on battery; and this Mac's architecture, macOS, Xcode, simulator runtime and free storage."),
+        .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac: its name, key and Studio with Unpair controller; the service and its session with Copy and Stop idle service; Allow work on battery; and this Mac's architecture, macOS, Xcode, simulator runtime, free storage and three folder paths, including a long evidence location."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
@@ -134,7 +134,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, and the place hatched and reading Unknown, never drawn as free."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-blocked", shows: "The real menu of a paired Mac with three blockers, drawn open: the one line Can't take work · 3 issues, then each blocker with the sentence saying what would clear it, and Allow work on battery beside the power blocker."),
-        .init(family: .setupFailure, kind: .settings, fixture: "not-installed", shows: "The Settings window on a Mac with no service: Unpaired with nothing to unpair, the service's own words and no session, and this Mac's facts unknown."),
+        .init(family: .setupFailure, kind: .settings, fixture: "not-installed", shows: "The Settings window on a Mac with no service: Unpaired with nothing to unpair, the service's own words and no session, and this Mac's facts unknown with no folder locations."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: Can't take work, Environment mismatch and what would clear it."),
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: Can't take work, with the reason and what would clear it."),
@@ -187,7 +187,11 @@ enum InterfaceReview {
 /// given and the readiness it is given, the fixture's eligible one unless told otherwise. It never stops anything
 /// and has no connection to close.
 final class PreviewServiceTransport: ServiceTransport {
-    static let session = ServiceSessionSnapshot(sessionID: UUID(uuidString: "00000000-0000-0000-0000-0000005E5510")!, processID: 0, activeWorkID: nil, stopping: false)
+    static let folders = WorkerStorageLocations(
+        cache: "/Volumes/Build/SignalboxWorker/cache",
+        arena: "/Volumes/Build/SignalboxWorker/arena",
+        evidence: "/Volumes/Verification/Shared engineering workspace/Local builds/Worker data/evidence/SignalboxWorker")
+    static let session = ServiceSessionSnapshot(sessionID: UUID(uuidString: "00000000-0000-0000-0000-0000005E5510")!, processID: 0, activeWorkID: nil, stopping: false, storage: folders)
     let pairing: PairingSnapshot
     let publication: ReadinessPublication
     init(pairing: PairingSnapshot, readiness: ReadinessPublication = ReadinessFixture.publication("capabilities")) {

@@ -12,6 +12,7 @@ import Testing
 /// One thing VoiceOver is given: its role, label, value and help.
 private struct Said: Equatable, CustomStringConvertible {
     let role: String, label: String, value: String, help: String
+    let frame: CGRect
     var text: String { label.isEmpty ? value : label }
     var description: String { role + " “" + text + "”" }
 }
@@ -30,7 +31,8 @@ private struct Said: Equatable, CustomStringConvertible {
         guard let object = root as? NSObject else { return [] }
         let role = string(object, "accessibilityRole")
         let own = role.isEmpty || role == "AXGroup" || role == "AXImage" ? [] : [Said(role: role, label: string(object, "accessibilityLabel"),
-                                                                                      value: string(object, "accessibilityValue"), help: string(object, "accessibilityHelp"))]
+                                                                                      value: string(object, "accessibilityValue"), help: string(object, "accessibilityHelp"),
+                                                                                      frame: object.responds(to: NSSelectorFromString("accessibilityFrame")) ? (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero : .zero)]
         return own + children(object).flatMap(read)
     }
     /// Presses the first control labelled `label`, button or switch. False when there is none.
@@ -45,10 +47,10 @@ private struct Said: Equatable, CustomStringConvertible {
 }
 /// What a view says, hosted offscreen as the capture hosts it, in an unordered window. It does not use the capture's
 /// own inspector: that is one shared seam, and the interface tests set it across an await while these run.
-@MainActor private func said(_ view: some View) -> [Said] {
+@MainActor private func said(_ view: some View, width: CGFloat = 440) -> [Said] {
     Assistive.switchOn()
     let hosting = NSHostingView(rootView: view)
-    let frame = NSRect(x: 0, y: 0, width: 440, height: ceil(hosting.fittingSize.height))
+    let frame = NSRect(x: 0, y: 0, width: width, height: ceil(hosting.fittingSize.height))
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentView = hosting
     defer { window.contentView = nil; window.close() }
@@ -71,7 +73,8 @@ private final class RecordingTransport: ServiceTransport {
         asked.append("pairing " + action)
         return action == "snapshot" ? paired : .init(status: "Unpaired")
     }
-    func snapshot() async throws -> ServiceSessionSnapshot { asked.append("snapshot"); return PreviewServiceTransport.session }
+    var session = PreviewServiceTransport.session
+    func snapshot() async throws -> ServiceSessionSnapshot { asked.append("snapshot"); return session }
     func stopIfIdle() async throws -> Bool { asked.append("stopIfIdle"); return false }
     func close() {}
 }
@@ -87,11 +90,58 @@ private final class RecordingTransport: ServiceTransport {
             "Controller: " + PairingFixture.peer.identity.machine.installationID.uuidString, "Unpair controller",
             "Service", "Service connected", "Service session: " + PreviewServiceTransport.session.sessionID.uuidString, "Copy", "Stop idle service",
             "Work", "Allow work on battery",
-            "This Mac", "arm64 · macOS 26.1", "Xcode 26.1 (17B55)", "Simulator runtimes: 1", "iOS 26.1 (23B74)", "Available storage: 50 GB"], "\(shown)")
+            "This Mac", "arm64 · macOS 26.1", "Xcode 26.1 (17B55)", "Simulator runtimes: 1", "iOS 26.1 (23B74)", "Available storage: 50 GB",
+            "Cache folder: /Volumes/Build/SignalboxWorker/cache", "Working folder: /Volumes/Build/SignalboxWorker/arena",
+            "Evidence folder: /Volumes/Verification/Shared engineering workspace/Local builds/Worker data/evidence/SignalboxWorker"], "\(shown)")
         #expect(shown.filter { $0.role == "AXHeading" }.map(\.text) == WorkerSettingsView.sections, "\(shown)")
         #expect(shown.filter { $0.role == "AXButton" }.map(\.label) == ["Unpair controller", "Copy", "Stop idle service"], "\(shown)")
         let battery = try #require(shown.first { $0.role == "AXCheckBox" }, "\(shown)")
         #expect(battery.label == "Allow work on battery" && battery.value == (report.batteryAllowed ? "1" : "0"), "\(battery) \(battery.value)")
+    }
+
+    @Test func foldersAreSpokenInFullOnlyInSettings() async throws {
+        let connection = try await SettingsFixture.connection("connected")
+        let storage = try #require(connection.storage)
+        let paths = [try #require(storage.cache), try #require(storage.arena), try #require(storage.evidence)]
+        for language in WorkerStrings.languages {
+            let shown = said(WorkerSettingsView(connection: connection, language: language))
+            let menu = said(WorkerServiceMenu(connection: connection, language: language), width: 290)
+            let rows = try zip(["Cache folder", "Working folder", "Evidence folder"], paths).map { key, path in
+                let label = WorkerStrings.text(key, language)
+                if language != "en" { #expect(label != key) }
+                let words = WorkerStrings.labelled(label, path, language)
+                #expect(!menu.flatMap { [$0.label, $0.value, $0.help] }.contains { $0.contains(path) || $0.contains(label) })
+                return try #require(shown.first { $0.text == words })
+            }
+            #expect(rows[2].frame.height > rows[0].frame.height)
+            #expect(rows[2].frame.width <= 400)
+        }
+    }
+
+    @Test func folderValuesEnableNativeTextSelection() throws {
+        // The spoken label replaces the selectable text in the accessibility tree. Check the
+        // shared path renderer directly without dragging the pointer or touching the pasteboard.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Apps/Worker/WorkerSettingsView.swift"), encoding: .utf8)
+        let selection = #"Text\(verbatim: value\)[^{]*\.textSelection\(\.enabled\)"#
+        #expect(source.range(of: selection, options: .regularExpression) != nil)
+    }
+
+    @Test func missingFoldersAndLostServiceNeverReuseEarlierPaths() async throws {
+        let transport = RecordingTransport(pairing: try PairingFixture.record(mode: "approved").snapshot)
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: transport)
+        await connection.refresh()
+        #expect(said(connection).contains { $0.text.contains("/Volumes/") })
+        transport.session.storage = .init(cache: nil, arena: "/custom/work", evidence: nil)
+        await connection.refresh()
+        #expect(said(connection).suffix(3).map(\.text) == ["Cache folder: Unavailable", "Working folder: /custom/work", "Evidence folder: Unavailable"])
+        connection.disconnect()
+        let after = said(connection)
+        #expect(after.last?.text == "Folder locations unavailable")
+        #expect(!after.contains { $0.text.contains("/") })
+        transport.session.storage = nil
+        await connection.refresh()
+        #expect(said(connection).last?.text == "Folder locations unavailable")
     }
 
     @Test func aRuntimeIsNamedForPeopleAndKeepsItsIdentifierAsHelp() async throws {
@@ -129,7 +179,7 @@ private final class RecordingTransport: ServiceTransport {
     @Test func aDisconnectedServiceShowsItsRegistrationWordsAndNoSession() async throws {
         for (name, words) in [("not-installed", "Service not installed"), ("approval-required", "Service approval required"), ("unavailable", "Service configuration unavailable")] {
             let shown = said(try await ServiceMenuFixture.connection(name))
-            #expect(shown.map(\.text) == ["Pairing", "Unpaired", "Service", words, "Work", "Observation unknown", "This Mac", "Observation unknown"], "\(name): \(shown)")
+            #expect(shown.map(\.text) == ["Pairing", "Unpaired", "Service", words, "Work", "Observation unknown", "This Mac", "Observation unknown", "Folder locations unavailable"], "\(name): \(shown)")
             #expect(shown.allSatisfy { !["AXButton", "AXCheckBox"].contains($0.role) }, "\(name): \(shown)")
         }
     }
