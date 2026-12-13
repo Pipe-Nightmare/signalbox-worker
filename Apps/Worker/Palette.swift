@@ -139,14 +139,19 @@ struct PlaceLabel: View {
 /// unknown is never drawn hollow as free is.
 struct PlaceGround: View {
     let lease: LeasePresentation
+    let fill: Double
     static let corner: CGFloat = 8, edge: CGFloat = 1.5
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
         switch Palette.place(lease) {
-        case .held:
-            shape.fill(Palette.held.color)
-        case .freeOutline:
-            shape.strokeBorder(Palette.freeOutline.color, lineWidth: Self.edge)
+        case .held, .freeOutline:
+            if fill < 1 {
+                shape.strokeBorder(Palette.freeOutline.color, lineWidth: Self.edge)
+            }
+            if fill > 0 {
+                shape.fill(Palette.held.color)
+                    .mask(alignment: .leading) { Rectangle().scaleEffect(x: fill, anchor: .leading) }
+            }
         default:
             ZStack {
                 Hatch().stroke(Palette.unconfirmed.color, lineWidth: Hatch.line).clipShape(shape)

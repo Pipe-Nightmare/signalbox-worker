@@ -103,7 +103,13 @@ enum InterfaceReview {
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
         .init(family: .busy, kind: .place, fixture: "0", shows: "Free to Held, fraction 0. The open lock and hollow place show Free before the job starts."),
+        .init(family: .busy, kind: .place, fixture: "half", shows: "Acquiring halfway. Held with the job and a growing fill."),
         .init(family: .busy, kind: .place, fixture: "1", shows: "Free to Held, fraction 1. The closed lock and yellow place show Held with the job title."),
+        .init(family: .busy, kind: .place, fixture: "release-0", shows: "Held to Free, fraction 0. The job still holds the place."),
+        .init(family: .busy, kind: .place, fixture: "release-half", shows: "Releasing halfway. Free with a receding fill."),
+        .init(family: .busy, kind: .place, fixture: "release-1", shows: "Held to Free, fraction 1. The place is hollow."),
+        .init(family: .busy, kind: .place, fixture: "reduce-acquire", shows: "Reduce Motion halfway through acquisition. Already filled."),
+        .init(family: .busy, kind: .place, fixture: "reduce-release", shows: "Reduce Motion halfway through release. Already hollow."),
         .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
         .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
@@ -197,16 +203,38 @@ final class PreviewServiceTransport: ServiceTransport {
     func close() {}
 }
 
-/// The two recorded contacts of one acquisition. Select the entire contact so the status,
-/// place, job title and spoken text all describe the same instant. No live connection reads this.
-enum PlaceSample: Int, CaseIterable, Sendable {
-    case free = 0, held = 1
+/// Endpoints keep the S-26 contact. Mid-change the words already describe the new lease.
+enum PlaceSample: String, CaseIterable, Sendable {
+    case free = "0", acquiring = "half", held = "1"
+    case releasingStart = "release-0", releasing = "release-half", released = "release-1"
+    case reducedAcquire = "reduce-acquire", reducedRelease = "reduce-release"
+
+    var acquiringLease: Bool {
+        switch self {
+        case .free, .acquiring, .held, .reducedAcquire: true
+        default: false
+        }
+    }
+
+    var progress: Double {
+        switch self {
+        case .free, .releasingStart: 0
+        case .held, .released: 1
+        default: 0.5
+        }
+    }
 
     var serviceFixture: String {
-        switch self {
-        case .free: "connected"
-        case .held: "connected-busy"
+        (progress == 0 ? !acquiringLease : acquiringLease) ? "connected-busy" : "connected"
+    }
+
+    var fill: Double {
+        func target(_ held: Bool) -> PlaceTarget {
+            PlaceTarget(.init(lease: held ? .occupied : .available, title: nil, current: true),
+                        reduced: self == .reducedAcquire || self == .reducedRelease)
         }
+        let start = target(!acquiringLease)
+        return target(acquiringLease).fill(from: start, painted: start.endpoint, progress: progress)
     }
 }
 
@@ -224,7 +252,9 @@ enum ServiceMenuFixture {
         let status: String
         /// The one status the menu opens on (S-18). `status` is the connection's own line, kept for the record.
         let menuStatus: MenuStatus
-        var placeFraction: Int? = nil
+        var placeFraction: Double? = nil
+        var placeSample: String? = nil
+        var placeFill: Double? = nil
         var menuBarStatus: MenuBarStatus? = nil
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot
@@ -331,7 +361,7 @@ enum SettingsFixture {
     }
 }
 @MainActor enum NativeServiceMenuCapture {
-    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false, simulateEnabled: Bool = false) throws -> Data {
+    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false, simulateEnabled: Bool = false, sample: PlaceSample? = nil) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
@@ -342,6 +372,7 @@ enum SettingsFixture {
                 Text(WorkerStrings.text("Simulated execution enabled", language)).font(.caption).padding(.horizontal, 20)
             }
             WorkerServiceMenu(connection: connection, language: language, blockersExpanded: blockersExpanded)
+                .environment(\.sampledPlaceFill, sample?.fill)
         }.frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))
