@@ -21,7 +21,8 @@ enum MenuBarStatus: String, Codable, CaseIterable {
         if simulateEnabled { contact?.executionEnabled = true }
         let state = MenuStatus.of(connection)
         if state == .working || state == .eligible || state == .cannotTakeWork {
-            if connection.session?.mode == .paused { return .paused }
+            if connection.session?.mode == .stopped { return .unavailable }
+            if connection.session?.mode == .paused || connection.session?.mode == .draining { return .paused }
             if let work = connection.session?.work, work.stage != .result { return .busy }
             // A sampled paused blocker may lag a signed Resume reply.
             if connection.session?.mode == .accepting && state == .cannotTakeWork { return .unavailable }

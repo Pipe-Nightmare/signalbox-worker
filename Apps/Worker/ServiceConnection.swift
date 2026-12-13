@@ -150,24 +150,36 @@ final class XPCServiceTransport: ServiceTransport {
         guard session?.stopping == false, registration == .enabled else { return nil }
         switch session?.mode {
         case .accepting: return .pause
-        case .paused: return .resume
+        case .paused, .draining: return .resume
         default: return nil
         }
     }
 
-    func request(_ control: WorkerControl) async {
-        guard !changingMode, admissionAction == control, let id = session?.sessionID else { return }
+    var controls: [WorkerControl] {
+        guard admissionAction != nil, let phase = session?.mode else { return [] }
+        return WorkerControlsView.offered(.init(phase: phase, activeAttempt: session?.activeAttempt))
+    }
+
+    func request(_ control: WorkerControl, shown: ServiceSessionSnapshot? = nil) async {
+        guard !changingMode, controls.contains(control), let live = session,
+              shown == nil || shown?.sessionID == live.sessionID,
+              control != .stopCurrentWork || shown == nil || shown?.activeAttempt == live.activeAttempt,
+              let action = control.request(for: live.activeAttempt) else { return }
+        let id = live.sessionID
         guard registrar.status == .enabled else { await refresh(); return }
         revision += 1
         let sent = revision
         changingMode = true
         defer { changingMode = false }
         do {
-            let reply = try await transport.localControl(control.rawValue, expected: id)
+            let reply = try await transport.localControl(action, expected: id)
             guard sent == revision else { return }
             guard registrar.status == .enabled else { disconnect(); registration = registrar.status; return }
             session?.mode = reply.phase
             session?.recorded = reply.recorded
+            session?.activeAttempt = reply.activeAttempt
+            session?.holds = reply.holds
+            if reply.phase == .stopped { lastWork = nil }
         } catch {
             guard sent == revision else { return }
             disconnect()
@@ -217,7 +229,11 @@ final class XPCServiceTransport: ServiceTransport {
         readiness = readinessReceiver?.contact(clock: WorkerMonotonicClock())
     }
     func install() async {
-        do { try registrar.register(); await refresh() }
+        do {
+            try registrar.register()
+            await refresh()
+            if session?.mode == .draining { await request(.resume) }
+        }
         catch { registration = registrar.status; issue = "Service registration failed"; disconnect() }
     }
     func stop() async {

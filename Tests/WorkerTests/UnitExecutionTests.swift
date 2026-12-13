@@ -922,7 +922,66 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
     }
 }
 
+/// Exercise the same menu and encoded helper replies on ad hoc CI hosts.
+/// The team-signed listener and client have a separate local test.
+private final class ReplayTransport: ServiceTransport {
+    let local: ServiceSupervisor
+    init(_ local: ServiceSupervisor) { self.local = local }
+    func snapshot() async throws -> ServiceSessionSnapshot {
+        let bytes: Data = await withCheckedContinuation { result in local.snapshot { result.resume(returning: $0) } }
+        return try JSONDecoder().decode(ServiceSessionSnapshot.self, from: bytes)
+    }
+    func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus {
+        let bytes: Data = await withCheckedContinuation { result in
+            local.localControl(action: action, session: expected?.uuidString ?? "") { result.resume(returning: $0) }
+        }
+        return try JSONDecoder().decode(DrainStatus.self, from: bytes)
+    }
+    func close() {}
+    func stopIfIdle() async throws -> Bool { false }
+}
+
 extension UnitExecutionTests {
+    @MainActor func exerciseLocalStops() async throws {
+        for action in [WorkerControl.stopAfterCurrentWork, .stopCurrentWork] {
+            let scratch = try Scratch()
+            try await pairedOrder(action == .stopCurrentWork ? .invalidated : .rejected, scratch: scratch, stopping: action)
+            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+            let restarted = try LocalControlFixture(storage, restarting: true)
+            let file = try #require(storage.journal).appendingPathComponent(RecoveryJournal.fileName)
+            func readRecord() throws -> RecoveryRecord {
+                try JSONDecoder().decode(RecoveryRecord.self, from: Data(contentsOf: file))
+            }
+            let prior = try readRecord()
+            let attempt = try #require(prior.attempts.last)
+            let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled),
+                                         transport: ReplayTransport(restarted.local))
+            await menu.refresh()
+            menu.disconnect()
+            await menu.refresh()
+            #expect(try readRecord() == prior)
+            #expect(attempt.cleanup == .confirmed && attempt.claim == .released)
+            let evidence = try #require(storage.evidence).appendingPathComponent(attempt.binding.backendAttemptID.uuidString.lowercased())
+            #expect(FileManager.default.fileExists(atPath: evidence.appendingPathComponent("invocation.json").path))
+            print("MENU_RESTART", action, "mode", menu.session?.mode as Any, "work", menu.lastWork as Any,
+                  "outcome", attempt.outcome as Any, "fence", attempt.fence as Any, "uploads", prior.receipts.map(\.stage))
+            if action == .stopAfterCurrentWork {
+                #expect(prior.admission == .draining && attempt.outcome == .testFailed && attempt.fence == nil)
+                #expect(prior.receipts.last?.stage == .interrupted)
+                #expect(!restarted.owner.canAdmit && menu.session?.mode == .draining && menu.controls == [.resume])
+                #expect(restarted.owner.localControl("pause") == nil)
+                await menu.request(.resume)
+                #expect(menu.session?.mode == .accepting && restarted.owner.canAdmit)
+                #expect(try readRecord().admission == nil)
+            } else {
+                #expect(prior.admission == nil && attempt.outcome == .infrastructureInconclusive && attempt.fence == .operatorStopped)
+                #expect(prior.receipts.last?.stage == .withheld)
+                #expect(restarted.owner.canAdmit && menu.session?.mode == .accepting)
+                #expect(menu.lastWork?.verdict == .unableToVerify && !menu.controls.contains(.stopCurrentWork))
+            }
+        }
+    }
+
     private enum Replay { case ordered, disabled, unavailable, invalidated, failed, changed, rejected, disconnected, empty }
 
     @MainActor func exercisePausedDelivery() async throws {
@@ -962,7 +1021,7 @@ extension UnitExecutionTests {
         }
     }
 
-    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false) async throws {
+    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false, stopping: WorkerControl? = nil) async throws {
         let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
         let cache = try ArtifactCache(root: #require(storage.cache))
         let peer = PairingFixture.peer
@@ -992,7 +1051,7 @@ extension UnitExecutionTests {
         case .invalidated: runner = recorded
         case .failed, .changed, .rejected, .disconnected:
             var failure = RecordedUnitRunner.Script(tests: [Fixture.test("Suite/testFails()", .failed)], exitCode: 1)
-            if pausing {
+            if pausing || stopping != nil {
                 failure.during = {
                     entered.value = true
                     _ = resume.wait(timeout: .now() + 10)
@@ -1015,7 +1074,10 @@ extension UnitExecutionTests {
         let connection = ControllerConnection(store: store, dialer: dialer, worker: worker)
         defer { connection.close() }
         let pairing = PairingService(store: store, dialer: dialer, worker: worker, identity: PairingFixture.identity())
-        ServiceAuthority.connect(pairing, authority: service, admission: admission,
+        let exits = FixtureCounter()
+        let local = ServiceSupervisor { exits.add() }
+        let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: ReplayTransport(local))
+        ServiceAuthority.connect(pairing, authority: service, admission: admission, local: local,
                                  capabilities: { ArtifactPackageFixture.capabilities })
         admission.blockers = { service.drain?.blockers() ?? [] }
         admission.send = { try await connection.sendAdmission($0) }
@@ -1149,7 +1211,21 @@ extension UnitExecutionTests {
             try await send(3, .renewAttempt(binding.attempt, sequence: 1))
             #expect(service.localControl("status")?.phase == .paused)
         }
-        if mode == .invalidated {
+        if let stopping {
+            defer { resume.signal() }
+            for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(entered.value)
+            await menu.refresh()
+            try #require(menu.session?.activeAttempt == binding.attempt)
+            await menu.request(stopping)
+            #expect(menu.session?.recorded == true && exits.count == 0)
+            if stopping == .stopAfterCurrentWork {
+                #expect(menu.session?.mode == .draining && menu.session?.activeAttempt == binding.attempt)
+                try await send(3, .renewAttempt(binding.attempt, sequence: 1))
+            } else {
+                #expect(menu.session?.mode == .accepting && menu.session?.activeAttempt == nil)
+            }
+        } else if mode == .invalidated {
             defer { resume.signal() }
             for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
             try #require(entered.value)
@@ -1167,9 +1243,10 @@ extension UnitExecutionTests {
         #expect(simulator.stopped == [UUID(uuidString: binding.resource.localResourceID)!])
         let invocation = try Data(contentsOf: result.directory.appendingPathComponent("invocation.json"))
         if mode == .invalidated {
-            #expect(result.report.fence == .superseded && result.report.verdict == .unableToVerify)
+            #expect(result.report.fence == (stopping == nil ? .superseded : .operatorStopped) && result.report.verdict == .unableToVerify)
             #expect(recorded.calls == 1 && stopped.count == 1)
             try await ReceiptTests.awaitStage(.withheld, try #require(service.supervisor))
+            #expect(exits.count == 0)
         } else if mode == .empty {
             #expect(result.report.verdict == .unableToVerify)
             try await ReceiptTests.awaitStage(.refused, try #require(service.supervisor))
@@ -1179,6 +1256,10 @@ extension UnitExecutionTests {
                 dialer: dialer, store: store, worker: worker, order: order(), key: key, result: result,
                 change: mode == .changed, reject: mode == .rejected, disconnect: mode == .disconnected)
             try await settled(uploads: mode == .rejected ? 1 : 2)
+            if stopping == .stopAfterCurrentWork {
+                for _ in 0..<500 where drain.status.phase != .stopped { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(exits.count == 1 && drain.settle().phase == .stopped)
+            }
             if pausing {
                 #expect(service.localControl("status")?.phase == .paused)
                 #expect(service.localControl("resume")?.phase == .accepting)

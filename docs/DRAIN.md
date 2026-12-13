@@ -11,11 +11,13 @@ implies another.
 | **Resume** | Work is taken again, subject to readiness and the one simulator place. |
 
 The menu offers Pause new work or Resume (⇧⌘P) when the signed local service
-reports an accepting or paused mode. An outstanding request disables the button.
-Only the reply changes the mode. A lost connection removes the action until the
-next snapshot, and a replacement session must be read before it can be changed.
-An unrecorded pause warns that a restart will forget it. The two stop requests remain fixture controls. No real
-host has been activated or accepted. See [acceptance](ACCEPTANCE.md).
+reports an accepting, paused or draining mode. Stop service after current work
+(⇧⌘D) is available while accepting or paused. Stop current work (⇧⌘.) requires
+a running attempt. The labels and spoken hints distinguish both actions in all
+five languages. A pending request disables the controls. A lost connection removes
+them until a fresh snapshot arrives. Only an acknowledged change updates the menu.
+A warning identifies any request the journal could not record. No real host has
+been activated or accepted. See [acceptance](ACCEPTANCE.md).
 
 These controls reach this Worker's own admissions and nothing else. They cancel nothing
 in the Studio's queue and touch no other session on this Mac. Closing the menu app is
@@ -114,8 +116,11 @@ such entry and reads as taking work.
 - Asking for more work — a resume, or a pause that calls off a stop — takes effect only
   once it is written. Otherwise it is refused, and the log says so.
 
-A service started again with a stop on record still refuses work and stops again as
-soon as nothing is in the way. Only a resume clears it.
+A helper started on demand with a stop on record refuses work. Its local endpoint
+can answer status and Resume. A reconnect leaves the record in place. A successful
+explicit installation that reads a draining service requests the same Resume.
+An interrupted attempt remains inconclusive after restart. The helper recovers its
+partition identifier from the journal without inventing a title.
 
 ## What a person sees
 
@@ -131,8 +136,10 @@ The client reads the signed helper's session before sending an action. A signatu
 check can reject a reply after a request has already reached the peer. Starting
 with a read and carrying the session ID on the next call keeps a change from
 reaching an unverified peer or applying to a replacement service. The listener
-requires the same user and signed Worker client. A controller frame has no route
-to these actions.
+requires the same user and signed Worker client. An immediate stop also carries
+the full attempt identity shown at the click, including its generation. A bare
+request or delayed click targeting another attempt is refused. A controller
+frame has no route to these actions.
 
 The helper restores one drain owner from its journal or creates it at the first
 authenticated presentation. Until then the local control endpoint is unavailable.
@@ -147,8 +154,8 @@ presentation can retry kept bytes without collecting them again. See the
 
 ## Limits
 
-- Settings still offers only Stop idle service. The local endpoint refuses both
-  new stop actions. It cannot stop the service on behalf of a drain.
+- Settings keeps Stop idle service. Pending evidence or a batch of returning
+  uploads prevents both an idle stop and the final drain callback.
 - A stop cannot complete while a reservation remains quarantined or held.
 - No real service has been paused or stopped this way.
 

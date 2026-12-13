@@ -115,7 +115,7 @@ struct WorkerControlsView: View {
     }
 }
 
-/// No stop action here. A stale Studio observation never prevents a local pause.
+/// Only a local service snapshot can offer a stop. Keep its identity through the click.
 struct LiveWorkerControls: View {
     @ObservedObject var connection: ServiceConnection
     let language: String
@@ -144,20 +144,51 @@ struct LiveWorkerControls: View {
                     .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             }
         }
-        if let action = connection.admissionAction {
-            VStack(alignment: .leading, spacing: 4) {
-                if action == .resume {
-                    PausedStatus(language: language, recorded: connection.session?.recorded == true)
+        if let shown = connection.session, let phase = shown.mode {
+            VStack(alignment: .leading, spacing: 6) {
+                if phase != .accepting {
+                    PausedStatus(language: language, recorded: shown.recorded == true, phase: phase)
+                    ForEach(shown.holds ?? [], id: \.self) { reason in
+                        Text(text(reason.label)).font(.caption)
+                    }
                 }
-                Button {
-                    Task { await connection.request(action) }
-                } label: {
-                    Label(text(action.label), systemImage: WorkerControlsView.symbol(action))
+                ForEach(connection.controls, id: \.self) { action in
+                    Button {
+                        Task { await connection.request(action, shown: shown) }
+                    } label: {
+                        Label(text(action.label), systemImage: WorkerControlsView.symbol(action))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(LocalActionStyle())
+                    .keyboardShortcut(shortcut(action))
+                    .accessibilityLabel(text(action.label)).accessibilityHint(text(action.hint)).help(text(action.hint))
+                    .disabled(connection.changingMode)
                 }
-                .keyboardShortcut("p", modifiers: [.command, .shift])
-                .accessibilityLabel(text(action.label)).accessibilityHint(text(action.hint)).help(text(action.hint))
-                .disabled(connection.changingMode)
             }
         }
+    }
+
+    private func shortcut(_ action: WorkerControl) -> KeyboardShortcut {
+        switch action {
+        case .pause, .resume: .init("p", modifiers: [.command, .shift])
+        case .stopAfterCurrentWork: .init("d", modifiers: [.command, .shift])
+        case .stopCurrentWork: .init(".", modifiers: [.command, .shift])
+        }
+    }
+}
+
+/// The macOS push button truncates longer translations before the verb.
+private struct LocalActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(nil).multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Palette.text.color.opacity(configuration.isPressed ? 0.16 : 0.08),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .opacity(enabled ? 1 : 0.45)
+            .contentShape(Rectangle())
     }
 }

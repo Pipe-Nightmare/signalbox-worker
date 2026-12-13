@@ -29,6 +29,8 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     var work: ServiceWork?
     var mode: DrainPhase?
     var recorded: Bool?
+    var activeAttempt: AttemptIdentity?
+    var holds: [DrainHold]?
 }
 @objc protocol WorkerServiceRPC {
     func localControl(action: String, session: String, reply: @escaping (Data) -> Void)
@@ -46,6 +48,12 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     private let processID: Int32
     private var activeWorkID: String?
     private var stopping = false
+    private weak var drain: DrainController?
+
+    func observe(_ drain: DrainController?) {
+        lock.lock(); defer { lock.unlock() }
+        self.drain = drain
+    }
     private let pairingAction: @MainActor @Sendable (String, Data) async -> Data
     private let readinessAction: @MainActor @Sendable (String, Data) async -> Data
     private let terminateSelf: @Sendable () -> Void
@@ -91,13 +99,15 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
             value.work = authority?.work
             value.mode = status?.phase
             value.recorded = status?.recorded
+            value.activeAttempt = status?.activeAttempt
+            value.holds = status?.holds
             reply((try? JSONEncoder().encode(value)) ?? Data())
         }
     }
     /// The one moment this service decides to stop: atomically, only with no work held, and only once.
     private func claimStop() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard activeWorkID == nil, !stopping else { return false }
+        guard activeWorkID == nil, !stopping, drain?.idle != false else { return false }
         stopping = true
         return true
     }
@@ -158,12 +168,16 @@ struct UnitPermission: Sendable {
     private let simulator: any OwnedSimulatorStopping
     private var admission: AdmissionCoordinator?
     private(set) var drain: DrainController?
+    private weak var local: ServiceSupervisor?
 
     /// There is no controller identity to journal on a new installation until
     /// the first authenticated presentation. Reconnecting never replaces this owner.
     private func bindDrain() {
         guard drain == nil, let supervisor, let admission else { return }
-        drain = DrainController(supervisor: supervisor, admission: admission, stopService: { false })
+        drain = DrainController(supervisor: supervisor, admission: admission, stopService: { [weak local] in
+            local?.stopDrained() ?? false
+        })
+        local?.observe(drain)
     }
 
     func localControl(_ action: String) -> DrainStatus? {
@@ -172,7 +186,10 @@ struct UnitPermission: Sendable {
         case "status": break
         case "pause": guard drain.status.phase != .draining, drain.pause() else { return nil }
         case "resume": guard drain.resume() else { return nil }
-        default: return nil
+        case "stopAfterCurrentWork": guard drain.stopAfterCurrentWork() else { return nil }
+        default:
+            guard let target = WorkerControl.stopTarget(action),
+                  drain.stopCurrentWork(expected: target) != nil else { return nil }
         }
         return drain.status
     }
@@ -208,8 +225,10 @@ struct UnitPermission: Sendable {
     func attach(_ channel: PairedReceiptTransport) {
         transport?.cancel()
         transport = channel
-        guard let supervisor, let drain, let evidence = storage.evidence else { return }
+        guard let supervisor, let drain, let evidence = storage.evidence,
+              drain.beginReplay() else { return }
         outbox.async {
+            defer { drain.endReplay() }
             ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).resume(afterEach: drain.uploadSettled)
         }
     }
@@ -240,6 +259,9 @@ struct UnitPermission: Sendable {
         if let prior = try journal.load() {
             supervisor = try AuthoritySupervisor(controller: prior.controller, clock: clock, localOwner: owner,
                                                  journal: journal, processes: processes)
+            if let last = supervisor?.journaled.last, last.fence == .operatorStopped {
+                latest = ServiceWork(partition: last.identity.partitionID, title: nil, stage: .result, verdict: .unableToVerify)
+            }
         }
     }
 
@@ -368,6 +390,7 @@ struct UnitPermission: Sendable {
                         capabilities: (@MainActor () -> WorkerCapabilities?)? = nil) {
         let readiness = readiness ?? ReadinessService()
         let capabilities = capabilities ?? { readiness.artifactCapabilities }
+        authority?.local = local
         authority?.admission = admission.coordinator
         authority?.bindDrain()
         local?.authority = authority
@@ -383,6 +406,14 @@ struct UnitPermission: Sendable {
         }
         pairing.onControl = { frame, lane in
             if try lane.route(frame, capabilities: capabilities(), service: authority) { return }
+            // An acquisition can already be on the admission queue when
+            // the menu requests a drain. Recheck after its reply or failure.
+            defer {
+                if frame.operation.kind == .admissionRequest, let drain = authority?.drain,
+                   drain.status.phase == .draining {
+                    DispatchQueue.global().async { _ = drain.settle() }
+                }
+            }
             try await admission.route(frame) { try await readiness.handleControl($0) }
         }
     }

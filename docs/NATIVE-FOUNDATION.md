@@ -269,3 +269,12 @@ Settings, the footer and both pin checks stay in place. Dependency metadata
 now matches the existing resolved Core revision. The review catalogue reuses
 the existing translations and launcher. No new project membership.
 S-39 must keep the verified session check and add both explicit stop requests.
+
+## S-39 local stop handoff
+
+W3 held W1 drain and W0 integration serially at `c587b6c500356ad01c3df93b2ef960ac2d58d4a3`.
+The signed snapshot includes the active attempt and drain holds. The two
+[local stop actions](DRAIN.md) share the existing client and catalogue. The
+service owns its final stop. Admission and evidence settle before that stop
+can succeed. The existing Settings action still stops an idle service.
+No project membership, signing, entitlement, pin or opt-in changed.

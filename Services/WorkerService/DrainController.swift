@@ -25,11 +25,26 @@ import SignalboxCore
 // These controls reach this Worker's own admissions and nothing else. They cancel nothing in the Studio's
 // queue, touch no other session on this Mac, and stop no process themselves.
 //
-// The signed local client can pause and resume. See docs/DRAIN.md.
+// The signed local client offers all four requests. See docs/DRAIN.md.
 
 /// The requests the menu offers. Each is one explicit action; none is implied by another.
 enum WorkerControl: String, Codable, Sendable, CaseIterable {
     case pause, resume, stopAfterCurrentWork, stopCurrentWork
+    // Bind an immediate stop to the attempt the operator saw. A session may
+    // run many attempts between a menu refresh and the delivery of a click.
+    func request(for attempt: AttemptIdentity?) -> String? {
+        guard self == .stopCurrentWork else { return rawValue }
+        guard let attempt, let data = try? JSONEncoder().encode(attempt) else { return nil }
+        return rawValue + ":" + data.base64EncodedString()
+    }
+
+    static func stopTarget(_ request: String) -> AttemptIdentity? {
+        let prefix = stopCurrentWork.rawValue + ":"
+        guard request.hasPrefix(prefix),
+              let data = Data(base64Encoded: String(request.dropFirst(prefix.count))) else { return nil }
+        return try? JSONDecoder().decode(AttemptIdentity.self, from: data)
+    }
+
     var label: String {
         switch self {
         case .pause: "Pause new work"
@@ -153,6 +168,23 @@ final class DrainController: @unchecked Sendable {
     private let admission: AdmissionCoordinator
     private let stopService: @Sendable () -> Bool
     private let lock = NSLock()
+    // The signed client can resume while the serial outbox is settling its
+    // last upload. Order the admission change and the final stop as a unit.
+    private let transition = NSLock()
+    private var replaying = 0
+
+    func beginReplay() -> Bool {
+        transition.lock(); defer { transition.unlock() }
+        guard !isStopped else { return false }
+        lock.lock(); replaying += 1; lock.unlock()
+        return true
+    }
+
+    func endReplay() {
+        lock.lock(); replaying -= 1; lock.unlock()
+        settle()
+    }
+
     private var settled: Set<AttemptIdentity> = []
     // An upload is pending from the instant collection ends, even before
     // the uploader can journal .sending. A drain must never stop in that gap.
@@ -201,6 +233,7 @@ final class DrainController: @unchecked Sendable {
     /// Nothing new begins. From a service that was stopping after its current work this also calls the stop
     /// off, which takes more than it gives up, so like a resume it is made only once it is written down.
     @discardableResult func pause() -> Bool {
+        transition.lock(); defer { transition.unlock() }
         guard !isStopped else { return false }
         guard supervisor.snapshot.admission != .paused else { return true }
         guard supervisor.setAdmission(.paused) != .refused else { return false }
@@ -212,6 +245,7 @@ final class DrainController: @unchecked Sendable {
     /// simulator place still queues, and a ticket that was waiting is served before a newer one. Refused
     /// when the recovery journal cannot record it, and after the service was told to stop.
     @discardableResult func resume() -> Bool {
+        transition.lock(); defer { transition.unlock() }
         guard !isStopped else { return false }
         guard supervisor.snapshot.admission != .accepting else { return true }
         guard supervisor.setAdmission(.accepting) != .refused else { note(.resumeRefused); return false }
@@ -222,12 +256,13 @@ final class DrainController: @unchecked Sendable {
     /// Nothing new begins, and the service stops itself once nothing of its own is left. Asking again only
     /// looks again. Always in force once asked; `status.recorded` says whether a restart would remember it.
     @discardableResult func stopAfterCurrentWork() -> Bool {
+        transition.lock(); defer { transition.unlock() }
         guard !isStopped else { return false }
         if supervisor.snapshot.admission != .draining {
             _ = supervisor.setAdmission(.draining)
             note(.drainRequested)
         }
-        settle()
+        _ = settleLocked()
         return true
     }
 
@@ -235,10 +270,11 @@ final class DrainController: @unchecked Sendable {
     /// and only that; the owner stops the one simulator the attempt reserved and gives the place back once
     /// the lease backend confirms. Core records the attempt as inconclusive, its evidence stays where it is
     /// and its receipt is withheld. It pauses nothing: what is taken next is a separate request.
-    @discardableResult func stopCurrentWork() -> AttemptIdentity? {
+    @discardableResult func stopCurrentWork(expected: AttemptIdentity? = nil) -> AttemptIdentity? {
         let owner = supervisor.localOwner
         guard let running = supervisor.snapshot.attempts.last(where: { $0.isActive && $0.assignment.owner == owner }) else { return nil }
         let identity = running.assignment.identity
+        guard expected == nil || expected == identity else { return nil }
         guard supervisor.invalidate(identity, reason: .operatorStopped) == nil else { return nil }
         note(.currentWorkStopped, identity)
         return identity
@@ -279,6 +315,11 @@ final class DrainController: @unchecked Sendable {
     /// what is left, and tells the service to stop when nothing is. Does nothing otherwise. Called after
     /// anything that could have been the last thing in the way.
     @discardableResult func settle() -> DrainStatus {
+        transition.lock(); defer { transition.unlock() }
+        return settleLocked()
+    }
+
+    private func settleLocked() -> DrainStatus {
         guard supervisor.snapshot.admission == .draining, !isStopped else { return status }
         // Core assigns nothing while draining, so a reservation no attempt has begun never will be used.
         let begun = Set(supervisor.journaled.filter { $0.owner == supervisor.localOwner }.map(\.binding.backendAttemptID))
@@ -297,11 +338,15 @@ final class DrainController: @unchecked Sendable {
         return status
     }
 
+    // Settings may ask for an idle stop after the simulator is released
+    // but before collection or the last upload has finished.
+    var idle: Bool { holds().isEmpty }
+
     private func holds() -> [DrainHold] {
         var holds: [DrainHold] = []
         if supervisor.snapshot.attempts.contains(where: \.isActive) { holds.append(.attemptRunning) }
         lock.lock()
-        let settled = settled, uploading = !pending.isEmpty
+        let settled = settled, uploading = !pending.isEmpty || replaying > 0
         lock.unlock()
         // Only what this service lifetime ran can still be collected. An earlier one's evidence is where it was left.
         if supervisor.journaled.contains(where: { $0.owner == supervisor.localOwner && $0.finished && !settled.contains($0.identity) }) {
@@ -309,7 +354,10 @@ final class DrainController: @unchecked Sendable {
         }
         if uploading || supervisor.keptReceipts.contains(where: { $0.stage == .sending }) { holds.append(.receiptSending) }
         let reservations = admission.snapshot()
-        if reservations.records.contains(where: \.holdsCapacity) { holds.append(.placeHeld) }
+        if reservations.records.contains(where: \.holdsCapacity) ||
+            supervisor.journaled.contains(where: { $0.finished && $0.cleanup == .unconfirmed }) {
+            holds.append(.placeHeld)
+        }
         if reservations.records.contains(where: { $0.state == .waiting }) { holds.append(.requestWaiting) }
         if !reservations.current || reservations.records.contains(where: { $0.state == .unknown }) { holds.append(.admissionUnknown) }
         return holds
