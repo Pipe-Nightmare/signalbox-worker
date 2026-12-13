@@ -107,3 +107,10 @@ They take these the way S-12, S-16 and S-17 did: a worker that is the only one l
 Qualified `signalbox-core:S-01` through S-07 prerequisites and the semantic Control/claude-config boundaries remain those in [integration ownership](docs/INTEGRATION.md#dependency-order). Pin exact committed contracts before implementation. Local skeletons can use deterministic fake controllers; real mutual TLS, artifacts, unit and whole-gate acceptance require the corresponding landed Control/adapter endpoints. Core aggregate consumer acceptance is not a bootstrap dependency.
 
 S-11 remains blocked by real-unit and paired whole-gate acceptance even when W2 is idle. W3 may prepare evidence while that host acceptance is pending, without claiming simulator UI readiness or Greg’s approval. S-13 waits for both lanes and each explicit real-host/human requirement. No app build, installation or runtime acceptance has been verified by assigning these lanes.
+
+## Verification observations
+
+[W1](docs/lanes/W1.md#verification-observations) owns the service sequence after enrolled readiness.
+[W0](docs/lanes/W0.md#verification-observations) integrates shared files serially. Keep existing
+rollout exclusivity and W2/W3 restrictions. Independent Core and Control fixture work can overlap.
+Check the [external prerequisites](docs/INTEGRATION.md#verification-observations) on each claim.

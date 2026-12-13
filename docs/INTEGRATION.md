@@ -59,3 +59,26 @@ The service and Studio can each replay the landed Core protocol against a stand-
 | S-36 receipt transport | signalbox-core:S-12 | S-95 collection and S-96 verifier handoff |
 
 Before the real unit pilot in signalbox-control:S-12, require enrolled hosts, the service routes and local controls (S-28 and S-31 through S-39 including dependencies), the matching Studio endpoints and explicit opt-in. Record the active pinned lease and executor scripts, prepared engine and producer relocation evidence. Keep private adapter work with claude-config. S-11 still needs actual unit and complete paired gate evidence plus the local UI adapter. S-13 remains the final signed rollout. Neither a fixture nor an inspected render records human or host acceptance.
+
+## Verification observations
+
+Use the existing paired routes above. These are external prerequisites for the [next records](slices/v1.1.0/).
+A planning merge supplies no types. Before integrating S-40, W0 verifies that the exact Core
+revision is on fetched master and contains implemented signalbox-core:S-13 through S-16.
+Pin it in Dependencies.json, the Xcode project and Package.resolved. Run Core’s ObservationsV1
+corpus at its recorded clock against expected.json and keep ContractV1 unchanged. Record the
+dependency commit, corpus revision, negotiated minors and actual replay output separately.
+Repeat the compatibility check on any later pin change. Block on missing or incompatible data.
+
+| Worker producer | Required Core implementation | Paired consumer |
+|---|---|---|
+| S-40 after S-28 enrolment | signalbox-core:S-13 projects the existing readiness frame | signalbox-control:S-92 readiness feeding v1.2.0 capacity |
+| S-41 after S-32 process identity, S-33 authority and S-35/S-36 order and receipt | signalbox-core:S-14 adds ordered progress for S-11 orders | signalbox-control:S-94 dispatch with explicit progress support |
+| S-42 after S-37 settlement | signalbox-core:S-12 receipts feed signalbox-core:S-15 evidence | signalbox-control:S-95 collection, S-96 verification and S-97 recovery |
+
+Exercise each service path with signalbox-core:S-16 cases and a recorded peer first. Control v1.2.0
+(from S-99) can replay independently. For live evidence require the opted-in paired pilot prerequisites
+above, both verified pins, matching operations and the landed Control observation receiver. Compare
+the same attempt on both ends across a dropped update and a reconnect. Record redacted evidence
+in [acceptance](ACCEPTANCE.md) separately from local replay. Preserve the signed rollout,
+real-unit and whole-gate requirements. No observation enables remote UI or changes dispatch.

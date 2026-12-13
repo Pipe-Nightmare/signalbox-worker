@@ -78,6 +78,16 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 
 <!-- tracker-records: docs/slices/v1.0.0/S-*.md bodies -->
 
+## v1.1.0 — Verification observations
+
+[Slice records](docs/slices/v1.1.0/) follow the existing service work. Read the [external prerequisites](docs/INTEGRATION.md#verification-observations) before claiming a local row. W1 uses one authenticated connection throughout.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+<!-- tracker-records: docs/slices/v1.1.0/S-*.md rows -->
+
+<!-- tracker-records: docs/slices/v1.1.0/S-*.md bodies -->
+
 ## Parked
 
 None. The simulator UI row remains ineligible until its explicit real-unit and paired-gate acceptance prerequisites are met.

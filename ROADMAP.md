@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-11
+  updated: 2026-12-13
   milestone: "v1.0.0 — One trusted simulator worker"
   state: in-progress
   target: null
@@ -28,6 +28,18 @@ The native fixture menu and signed per-user service are constructed and tested; 
 | A menu that leads with what this Mac is doing | F-09; Greg's ruling of 2026-12-09 on that day's review of the real menu, which printed every field the service reports at one weight: one status beside this Mac's name, setup as three steps, the one simulator place as the largest element, blockers folded into one line with what would clear each, details moved to a Settings window, ages only when stale, 290 points wide with one footer; S-18, landed the same day, opens the real menu on this Mac's eight-character name beside one of seven statuses in a word and a symbol, with Execution disabled as the caption under it and the lines Service connected and the identity sentence gone, constructed and tested with Greg not having looked; S-19, landed the same day, shows an unpaired Mac's setup as three numbered steps (Install the service, Create this Mac's identity, Pair with the Studio), the finished ones ticked and only the current one offering its button, and makes a service still to install or allow Setup rather than Service problem, constructed and tested with Greg not having looked; S-20, landed the same day, puts a paired Mac's one simulator place straight under the status as the largest thing in the menu (filled yellow with the job holding it, hollow and reading Free, or hatched and reading Unknown), the menu's readiness no longer repeating occupancy or the last-known work as lines, constructed and tested with Greg not having looked; S-21, landed the same day, folds the real menu's blockers into one line, Can't take work and its count of issues, which starts closed and opens on each blocker with one sentence saying what would clear it and Allow work on battery beside the power blocker, replacing New work blocked, constructed and tested with Greg not having looked; S-22, landed the same day, moves this Mac's details out of the menu into a Settings window opened from Settings… (the session identifier with Copy, the key fingerprint, the controller and Unpair controller, Stop idle service, the battery switch, Xcode with its build, each runtime by its name with its identifier as help, and storage), the menu no longer showing any of them, constructed and tested with Greg not having looked; S-23, landed the same day, shows no contact age while contact is current, the status keeping it as help, and one line when contact is stale or lost, Last heard 35 s ago, the older of the two contacts as one sentence in each language's own order and plural, in the stale colour, constructed and tested with Greg not having looked; S-24, landed the same day, draws both menus 290 points wide, each ending in one footer row with the paired Studio (its address when the service reports one, its pairing status in words otherwise, or Not paired), Settings… and Quit menu, whose help says the service keeps running, with Refresh service and the Quitting caption gone, constructed and tested with Greg not having looked; Greg's own look is the acceptance. | F-09: 7/7 slices; remaining: Move the simulator place: fill it on acquire and drain it on release (Greg's brief of 2026-12-08, item 21, applied to the Worker). No slice holds it: a capture draws only the final frame, so it cannot be demonstrated headless, and only Greg's look can accept it.; acceptance: not-required |
 
 The first phase proves remote unit execution without compiling on the Worker. Simulator UI is a second phase of this milestone, disabled until the real remote unit and paired whole-gate evidence are accepted. Finishing construction does not mark the milestone shipped. No date is committed.
+
+## v1.1.0 — Verification observations
+
+A Studio waiting for a test needs to distinguish a busy machine, a silent connection and work that is still advancing. The Worker supplies observations through the existing paired service. The local lease still decides admission and the Studio verifier still decides the whole gate.
+
+| Feature | Notes | Progress |
+|---|---|---|
+| Availability of the enrolled simulator | F-10. Keep occupancy, compatibility and blockers distinct even when a report ages. | F-10: 0/1 slices; open: S-40; acceptance: not-required |
+| Progress of one admitted unit partition | F-11. Send ordered observations only to a compatible paired Studio. | F-11: 0/1 slices; open: S-41; acceptance: not-required |
+| Partition evidence after reconnect | F-12. Preserve failure and missing results across interrupted collection. | F-12: 0/1 slices; open: S-42; acceptance: not-required |
+
+v1.0.0 remains current. Follow the [observation handoff](docs/INTEGRATION.md#verification-observations) for signalbox-core:S-13 through S-16 and the paired pilot. Recorded examples can prove the sending side before a live peer exists. They settle no host or gate acceptance.
 
 ## Deliberately not doing
 
