@@ -54,7 +54,7 @@ Dependency identities for this checklist:
 |---|---|
 | Core artifact contract | `signalbox-core` `4638947c58f66454081ffd53fe159fa9a020ba0d` (manifest, path rules and eligibility policy) |
 | Control sender | `signalbox-control` `1ef165511a68fc65a9e1c6e629afc77c773e57c2` (`ArtifactSender`, package of `manifest.json`, `seal.json`, `payload/`) |
-| Prepared-product producer | `claude-config` `139fd6bc45b5f636f18ee4742d6ce024a5e32b89`, `scripts/PreparedArtifacts`. Its packages currently declare execution relocation unverified. |
+| Prepared-product producer | `claude-config` `9975a357cbc1db0c9be42d2d1e289b3c70087142`, `scripts/PreparedArtifacts`. Real paired relocation evidence is pending. |
 | Artifact offer and chunk contract | Core 1.4, Control S-93 length-prefixed stream and Worker S-34 receiver. Local replay only. |
 | Production cache root | S-29 service storage at BuildDrive/SignalboxWorker/cache. Real host pending. |
 
@@ -94,11 +94,11 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core attempt, result and artifact contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
-| Execution adapter | `claude-config` `35f204344d50ea6f942666a16c09ed023ef80b0e`, `scripts/worker-unit-executor.py`, SHA-256 `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2` (contract `verifier-unit-executor-v1` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
+| Execution adapter | `claude-config` `9975a357cbc1db0c9be42d2d1e289b3c70087142`, `scripts/worker-unit-executor.py`, SHA-256 `9013b620feab32dd6b5a88f38a8d3d34368644c456816588d4a3a8f749405986` (contract `verifier-unit-executor-v3` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
 | Adapter binding | Constructed, never run against the real adapter. `UnitExecutorChild` conforms to the execution seam and is tested with the adapter's own recorded dialogues and a stand-in child. Nothing in the service constructs it. |
 | Adapter on the host | Not created. The pinned script is not in the active tooling checkout on any host, and no host has run its `prepare` step, so on a real Mac today the adapter is unavailable. |
-| Order contract | Not created. Core has no control operation that delivers an order's trusted artifact declaration and run envelope, so the paired route refuses `executePartition`. |
-| Relocation evidence | Not created. The prepared-product producer declares execution relocation unverified, and the adapter refuses a remote location. |
+| Order contract | S-35 still needs to wire the authenticated order. The paired route refuses `executePartition`. |
+| Relocation evidence | A local fixture proves relocation at the pinned adapter revision. The real paired order still needs the exact admitted evidence. |
 | Adapter descriptors and enrolment | Not created. The adapter's private execution and admission descriptors and a one-simulator enrolment on the MacBook. |
 | Production execution roots | Not created. Needs Worker-owned arena and evidence roots beneath configured BuildDrive storage on the MacBook. |
 
@@ -236,7 +236,7 @@ Not yet possible on any host, and why:
 | Item | What is missing |
 |---|---|
 | Releasing a reservation after a service restart | S-31 covers recorded backend replies. Service startup and the real process handoff are pending. |
-| Stopping a real test process after a restart | The execution adapter does not report the process it started. |
+| Stopping a real test process after a restart | S-32 proves the recorded handoff and group checks. A real paired interruption and recovery remain pending. |
 | Expiry, replacement and a restarted Studio from a real controller | No controller route renews, invalidates or presents itself to the Worker. |
 
 Pending:

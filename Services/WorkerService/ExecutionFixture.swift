@@ -118,6 +118,7 @@ final class RecordedProcesses: OwnedProcessInspecting, @unchecked Sendable {
     /// False stands for a group that will not leave.
     func stops(_ value: Bool) { lock.lock(); stoppable = value; lock.unlock() }
     func state(_ process: OwnedProcessRecord) -> OwnedProcessState { lock.lock(); defer { lock.unlock() }; return states[process] ?? .gone }
+    func groupEmpty(_ process: OwnedProcessRecord) -> Bool { state(process) == .gone }
     func stopGroup(_ process: OwnedProcessRecord) -> Bool {
         lock.lock(); defer { lock.unlock() }
         asked.append(process)

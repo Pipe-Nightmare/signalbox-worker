@@ -25,7 +25,7 @@ Core's artifact policy. The simulator place belongs to the pinned lease backend
 ([admission](ADMISSION.md)).
 
 What the Worker adds is the native owner around those three: the checks before a run, the
-answers to the adapter's three owner questions, and a second reading of what comes back.
+answers to the adapter's four owner questions, and a second reading of what comes back.
 
 ## Pieces
 
@@ -50,29 +50,23 @@ process, as it already does the lease script ([DECISIONS.md](../DECISIONS.md) D-
 ruled 2026-12-08). The project still builds alone.
 
 Nothing in the service constructs a `PartitionExecutor` or a `UnitExecutorChild`, so the
-service still orders no partition and the menu keeps saying "Execution disabled". Four
-things are missing before a real partition can run, none of them in this repository:
-
-- Core has no control operation that delivers an order's trusted parts (the artifact
-  declaration and the run envelope), so the paired route still refuses
-  `executePartition`.
-- The adapter refuses a remote location, because the prepared-product producer does not
-  yet prove relocation.
-- The adapter needs its own private descriptors and a real one-simulator enrolment on the
-  host.
-- The pinned script is not in the active tooling checkout on any host, and no host has
-  run its `prepare` step. Both are setup under the tooling repository's own approval.
+service still orders no partition and the menu keeps saying "Execution disabled". The paired
+route still needs an authenticated order, an enrolled host with approved descriptors,
+a prepared engine matching the pin and an admitted artifact with verified relocation.
+Local relocation evidence alone does not authorize remote execution.
 
 ## The pinned adapter child
 
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2` |
-| Revision | `35f204344d50ea6f942666a16c09ed023ef80b0e` |
-| Contract | `verifier-unit-executor-v1`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
+| SHA-256 | `9013b620feab32dd6b5a88f38a8d3d34368644c456816588d4a3a8f749405986` |
+| Revision | `9975a357cbc1db0c9be42d2d1e289b3c70087142` |
+| Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
-That one digest fixes the whole adapter: the script carries a table of the SHA-256 of
+The reviewed 12-file closure at this revision has SHA-256
+`2d17e6a1fe5f46c4a83d9fac6c5bb39046aaadf03c2a5a96cdad3bb3b7c46046`.
+That one script digest fixes the whole adapter: the script carries a table of the SHA-256 of
 every file its engine is built from and every helper it runs, and refuses to serve when
 one differs. **So a change to that script, or to any file its table names, is a new
 digest and needs a reviewed re-pin here** (`UnitExecutorPin` in `UnitExecutorChild.swift`,
@@ -88,9 +82,9 @@ of the attempt.
 
 **The dialogue.** One JSON object per line, in strict turns. `run` is one `execute` line
 carrying the binding, this service's own process identity and the two roots. Each of the
-three owner questions is one line from the adapter, answered by one line: the
+four owner questions is one line from the adapter, answered by one line: the
 authorization (Core's policy and snapshot as the owner left them, since Core's reducer
-has no serialized form), the lease backend's reply line as text, or whether cleanup is
+has no serialized form), the lease backend's reply line as text, the process record acknowledgement, or whether cleanup is
 confirmed. An owner method that throws, and an answer the contract cannot carry (no
 claim, a claim over 4,096 bytes or one that is not text, an answer over its bound), is
 sent as a refusal. The run ends with the adapter's record or its own refusal.
@@ -129,8 +123,7 @@ attempt is treated as any other adapter failure.
 1. The command's artifact is not the declared one, or is not in the cache.
 2. The cached manifest no longer hashes to what was admitted.
 3. The work is simulator UI, pointer UI or physical-device work. Unit only.
-4. The selection is anything but the whole residual unit partition. The landed adapter
-   carves nothing.
+4. The selection is anything but the whole residual unit partition. Paired selection still needs S-35.
 5. The command, the run envelope, the declaration and the cached manifest disagree on
    run, partition, generation, candidate, plan, configuration, environment or seal.
 6. This Worker's capabilities are unknown, or Core's policy refuses the manifest for the
@@ -149,15 +142,24 @@ at a remote location, and the executor refuses one found in the cache anyway.
 ## During a run
 
 The cached object is referenced, Core holds the attempt as running with this service
-process as its owner, and the adapter is called once. It asks three things:
+process as its owner, and the adapter is called once. It asks four things:
 
 - **Is this still current?** Core's authority is advanced to now first. An attempt that
   was not renewed inside the authorization window (90 seconds) has expired and is never
   current again. The answer carries the admitted manifest, both digests and the cached
-  package untouched.
+  package untouched. Remote execution carries the original admitted relocation evidence.
 - **Is the simulator still reserved?** The lease backend is asked again and its own reply
   line is passed on, original token included. A reply that is no longer this reservation
   is no answer.
+- **Record the group.** Before handing off the invocation, the adapter asks
+  `recordProcess` once and waits up to 30 seconds. The Worker checks the complete
+  binding, the service identity and boot, and the live group leader’s parent, user and
+  kernel start time in microseconds. Neither the protocol child nor the service can be
+  that leader. The supervisor checks the active assignment and writes the pair to its
+  private journal before the reply echoes the binding, leader and `recorded: true`.
+  A missing or failed journal and a mismatched process or binding deny launch.
+  Malformed identity or a second report breaks the dialogue. Cleanup remains
+  unconfirmed after interruption. See [recovery](RECOVERY.md).
 - **Finish.** If the adapter cannot say the test process exited, nothing is stopped and
   nothing is released. If it can, the one reserved simulator is stopped by exact
   identifier and the reservation is given back; only the backend's own answer confirms
@@ -180,7 +182,8 @@ its receipt names another attempt, owner, manifest, candidate or environment; wh
 selection is not the admitted bundles; when its result directory is not this attempt's
 own directory beneath the evidence root; or when the adapter's invocation record is
 anything other than its five fixed fields naming this attempt's own package, simulator,
-arena and result.
+arena and result. The adapter now records the installed copy and selected suites.
+The Worker still rejects that record pending [B-13](issues/B-13.md).
 
 A claimed pass also fails to stand when no test ran, when every test in an expected
 bundle was skipped, when an expected bundle is missing or an unexpected one appears, when
@@ -238,10 +241,12 @@ says so in what it exports (`xcodeInvoked: false`, `executionEnabled: false`).
 `tools/export-worker-snapshots.sh` exports all five in both appearances.
 
 The adapter's own recorded dialogues are test resources, not app fixtures:
-`Resources/UnitExecutorFixtures/unit-executor-v1-{passed,failed,refused}.jsonl`, copied
+`Resources/UnitExecutorFixtures/unit-executor-v3-{passed,failed,refused,denied,foreign,interrupted,remote}.jsonl`, copied
 byte for byte from `claude-config`
-`scripts/PreparedArtifacts/Tests/PreparedArtifactsTests/Fixtures/unit-executor-v1/` at
+`scripts/PreparedArtifacts/Tests/PreparedArtifactsTests/Fixtures/unit-executor-v3/` at
 the pinned revision. `UnitExecutorChildTests` checks their digests, speaks each one
 through the real conformer with `/bin/sh` in the adapter's place, and compares every line
-the Worker wrote with the recorded owner's line. After a re-pin, copy them again and
+the Worker wrote with the recorded owner's line where present. The interrupted
+recording ends at the question. A stand-in copies the journal on receipt of the answer
+before it exits. After a re-pin, copy them again and
 update the digests in that test.

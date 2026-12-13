@@ -154,6 +154,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         for authorization in bench.runner.authorizations {
             #expect(authorization.manifest == ready.package.manifest && authorization.manifestDigest == digest)
             #expect(authorization.provenanceDigest == ready.package.offer.provenanceDigest && authorization.package == object.package)
+            #expect(authorization.remoteEvidence == ready.package.offer.remoteEvidence)
             #expect(authorization.location == .remote && authorization.envelope == ready.order.envelope)
             #expect(authorization.capabilities == ArtifactPackageFixture.capabilities)
             #expect(authorization.manifest.partition == ArtifactPackageFixture.partition)

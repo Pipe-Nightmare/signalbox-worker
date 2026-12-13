@@ -8,8 +8,8 @@ import SignalboxCore
 // The adapter is private Swift in claude-config, so this public project does not link it. It starts the
 // adapter's one pinned script instead, exactly as it starts the lease script (D-04), and carries the seam of
 // PartitionExecutor.swift over the child's standard input and output: `UnitRunning.run` is one `execute` line,
-// each of the three `UnitRunOwner` methods is one question line answered by one line, and `UnitRunRecord` is
-// the line that ends the run. Contract `verifier-unit-executor-v1`, in claude-config
+// each of the four `UnitRunOwner` methods is one question line answered by one line, and `UnitRunRecord` is
+// the line that ends the run. Contract `verifier-unit-executor-v3`, in claude-config
 // `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process".
 //
 // Nothing here holds a command, an argument list, a test filter or a build step, and no line can carry one.
@@ -19,9 +19,9 @@ import SignalboxCore
 /// digest: it needs a reviewed re-pin here, as the lease script does (D-04).
 enum UnitExecutorPin {
     static let script = "scripts/worker-unit-executor.py"
-    static let sourceHash = "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2"
-    static let revision = "35f204344d50ea6f942666a16c09ed023ef80b0e"
-    static let contract = "verifier-unit-executor-v1"
+    static let sourceHash = "9013b620feab32dd6b5a88f38a8d3d34368644c456816588d4a3a8f749405986"
+    static let revision = "9975a357cbc1db0c9be42d2d1e289b3c70087142"
+    static let contract = "verifier-unit-executor-v3"
 }
 
 /// Why there is no adapter to ask. Nothing was started and none of the owner's questions was asked, so this
@@ -123,6 +123,25 @@ final class UnitExecutorChild: UnitRunning, @unchecked Sendable {
                                    "HOME": FileManager.default.homeDirectoryForCurrentUser.path])
     }
 
+    typealias LeaderCheck = @Sendable (OwnedProcessRecord, Int32, QualifiedProcessIdentity) -> Bool
+    private let checkLeader: LeaderCheck
+
+    /// The waiting group must be a direct child of this adapter on this boot.
+    static func liveLeader(_ leader: OwnedProcessRecord, adapter: Int32, owner: QualifiedProcessIdentity) -> Bool {
+        var boot = [CChar](repeating: 0, count: 64), length = boot.count
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        let pid = leader.processID
+        return owner.processID == getpid() && owner.startNanoseconds.isMultiple(of: 1000)
+            && OwnedProcessInspector.record(of: getpid())?.startMicroseconds == owner.startNanoseconds / 1000
+            && sysctlbyname("kern.bootsessionuuid", &boot, &length, nil, 0) == 0
+            && UUID(uuidString: String(cString: boot)) == owner.bootGeneration
+            && getpgid(pid) == pid && pid != getpgrp()
+            && proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size
+            && info.pbi_ppid == adapter && info.pbi_uid == getuid() && info.pbi_status != 5
+            && info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec == leader.startMicroseconds
+    }
+
     private let open: @Sendable () throws -> Launch
     private let timeout: TimeInterval
     private let exitGrace: TimeInterval
@@ -135,7 +154,8 @@ final class UnitExecutorChild: UnitRunning, @unchecked Sendable {
     /// tests run, and is quiet only while it extracts the result. `exitGrace` is how long a child that
     /// closed its end is given to report its exit code.
     init(open: @escaping @Sendable () throws -> Launch = { try UnitExecutorChild.launch() }, timeout: TimeInterval = 600,
-         exitGrace: TimeInterval = 5) {
+         exitGrace: TimeInterval = 5, checkLeader: @escaping LeaderCheck = { liveLeader($0, adapter: $1, owner: $2) }) {
+        self.checkLeader = checkLeader
         self.open = open; self.timeout = timeout; self.exitGrace = exitGrace
     }
 
@@ -147,10 +167,28 @@ final class UnitExecutorChild: UnitRunning, @unchecked Sendable {
         do {
             guard let execute = UnitWire.execute(binding, localOwner, roots) else { throw UnitDialogueBreak.unsendable }
             try serving.send(execute)
+            var recorded: Bool?
+            var finishing = false
             while true {
                 switch try UnitWire.read(try serving.line()) {
-                case .ask(let question): try serving.send(UnitWire.answer(question, binding, owner))
-                case .result(let record): return record
+                case .record(let offered, let leader):
+                    guard recorded == nil, !finishing else { throw UnitDialogueBreak.malformed }
+                    let accepted = offered == binding && leader.processID != localOwner.processID
+                        && leader.processID != serving.pid && checkLeader(leader, serving.pid, localOwner)
+                        && owner.recordProcess(leader, for: binding)
+                    recorded = accepted
+                    try serving.send(UnitWire.acknowledge(offered, leader, accepted))
+                case .ask(let question):
+                    guard recorded != false || (question.question == .finishExecution && !question.processExited)
+                    else { throw UnitDialogueBreak.malformed }
+                    if question.question == .finishExecution {
+                        guard !finishing, !question.processExited || recorded == true else { throw UnitDialogueBreak.malformed }
+                        finishing = true
+                    }
+                    try serving.send(UnitWire.answer(question, binding, owner))
+                case .result(let record):
+                    guard recorded == true, finishing else { throw UnitDialogueBreak.malformed }
+                    return record
                 case .refused(let refusal): throw UnitAdapterFailure.refused(refusal)
                 }
             }
@@ -185,6 +223,7 @@ final class UnitExecutorChild: UnitRunning, @unchecked Sendable {
 /// One started adapter and the two pipe ends this service holds. Every failure is a `UnitDialogueBreak`.
 private final class Child {
     private let process = Process()
+    var pid: Int32 { process.processIdentifier }
     private let input: FileHandle
     private let output: FileHandle
     private let timeout: TimeInterval
@@ -294,6 +333,7 @@ private enum UnitWire {
     enum Question: String { case currentExecution, currentAdmission, finishExecution }
     enum Incoming {
         case ask(Asked)
+        case record(AdmissionBinding, OwnedProcessRecord)
         case result(UnitRunRecord)
         case refused(UnitAdapterRefusal)
     }
@@ -316,6 +356,7 @@ private enum UnitWire {
             let manifest: ArtifactManifest
             let package: String
             let location: ArtifactExecutionLocation
+            let remoteEvidence: ArtifactRemoteEvidence?
             let capabilities: WorkerCapabilities
         }
         let api = UnitExecutorPin.contract, op = "answer", question = Question.currentExecution.rawValue
@@ -343,6 +384,18 @@ private enum UnitWire {
                 limit: UnitExecutorChild.executeLimit)
     }
 
+    static func acknowledge(_ binding: AdmissionBinding, _ process: OwnedProcessRecord, _ recorded: Bool) throws -> Data {
+        struct Answer: Encodable {
+            let api = UnitExecutorPin.contract, op = "answer", question = "recordProcess"
+            let binding: AdmissionBinding
+            let process: OwnedProcessRecord
+            let recorded: Bool
+        }
+        guard let line = encoded(Answer(binding: binding, process: process, recorded: recorded), limit: UnitExecutorChild.answerLimit)
+        else { throw UnitDialogueBreak.unsendable }
+        return line
+    }
+
     /// One owner method, called once, as one line. A method that throws is a refusal, and so is an answer
     /// that cannot be carried: the adapter then treats it as it would the thrown error.
     static func answer(_ asked: Asked, _ binding: AdmissionBinding, _ owner: any UnitRunOwner) -> Data {
@@ -354,7 +407,8 @@ private enum UnitWire {
             // Core's reducer has no serialized form. What crosses is what it publishes, as the owner left it.
             let body = Authorized.Body(authority: .init(policy: given.authority.policy, snapshot: given.authority.snapshot),
                                        envelope: given.envelope, manifestDigest: given.manifestDigest, provenanceDigest: given.provenanceDigest,
-                                       manifest: given.manifest, package: given.package.path, location: given.location, capabilities: given.capabilities)
+                                       manifest: given.manifest, package: given.package.path, location: given.location,
+                                       remoteEvidence: given.remoteEvidence, capabilities: given.capabilities)
             return encoded(Authorized(authorization: body), limit: UnitExecutorChild.answerLimit) ?? refusal
         case .currentAdmission:
             // The lease backend's own reply line, private token included. It goes on this pipe and nowhere else.
@@ -375,6 +429,14 @@ private enum UnitWire {
         let members = Set(object.keys)
         switch kind {
         case "ask":
+            if object["question"] as? String == "recordProcess" {
+                guard members == ["api", "kind", "question", "binding", "process"],
+                      let binding = model(AdmissionBinding.self, object["binding"]),
+                      let fields = object["process"] as? [String: Any], Set(fields.keys) == ["processID", "startMicroseconds"],
+                      let process = model(OwnedProcessRecord.self, fields), process.processID > 1, process.startMicroseconds > 0
+                else { throw UnitDialogueBreak.malformed }
+                return .record(binding, process)
+            }
             guard let question = (object["question"] as? String).flatMap(Question.init(rawValue:)) else { throw UnitDialogueBreak.malformed }
             if question == .finishExecution {
                 guard members == ["api", "kind", "question", "processExited"], let exited = flag(object["processExited"]) else { throw UnitDialogueBreak.malformed }

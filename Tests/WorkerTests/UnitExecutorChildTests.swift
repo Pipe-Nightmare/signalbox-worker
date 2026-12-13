@@ -38,18 +38,24 @@ private final class Counter: @unchecked Sendable {
 }
 
 /// The adapter's recorded dialogues, copied byte for byte from claude-config
-/// `scripts/PreparedArtifacts/Tests/PreparedArtifactsTests/Fixtures/unit-executor-v1` at the pinned revision.
+/// `scripts/PreparedArtifacts/Tests/PreparedArtifactsTests/Fixtures/unit-executor-v3` at the pinned revision.
 private enum Recorded {
-    static let digests = ["passed": "08fc748a64912d6c71a8f11a75bdc163df2b8070d2f1d7467ba4805196416065",
-                          "failed": "1be7b4b0568f7d81ce28b7f90b3fbe51ab658dd6682873ecd68b281d2fcf22dc",
-                          "refused": "a56d45913eb0ab999e960d193851e00a5cff4164ec7cdbc80996e801828f1b1f"]
+    static let digests = [
+        "denied": "2ab836d00e2ce5c28d7f24c04a50702716b7011210302c47a094be26607d6b94",
+        "failed": "1981d0a467709d980704337d5cdb2296a2ddf74e612349cd5ec55bec68b03840",
+        "foreign": "78dc44a860a1ee1047d664ac950af715abf2cc13b1828152a64710a81df8b5a2",
+        "interrupted": "59247b0be0fdff862e52a727696839052e4152839876c3a2290a6b104db67524",
+        "passed": "139cb77f9007af0144fc4aa88bbcd0220e8c35330afc317c630ee9e92252800e",
+        "refused": "b8a6a701409fb5489c7bc1c76bde30f05133401cc9d2088a6795334eec06c338",
+        "remote": "12b5f7b034487a56ca7c359be4f50fe07528dfcdc582087213ac021608af4ffa",
+    ]
     struct Dialogue {
         /// Owner and adapter lines in turn, owner first.
         var owner: [NSDictionary] = []
         var adapter: [NSDictionary] = []
     }
     static func dialogue(_ name: String) throws -> Dialogue {
-        let url = try #require(Bundle(for: ExecutorResourceBundle.self).url(forResource: "unit-executor-v1-" + name, withExtension: "jsonl"))
+        let url = try #require(Bundle(for: ExecutorResourceBundle.self).url(forResource: "unit-executor-v3-" + name, withExtension: "jsonl"))
         let data = try Data(contentsOf: url)
         #expect(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == digests[name])
         var dialogue = Dialogue()
@@ -70,6 +76,7 @@ private final class StandIn: @unchecked Sendable {
     let directory: URL
     private var replies = 0
     /// With `reply-N` missing the stand-in leaves with the adapter's own "dialogue broken" code.
+    static let recordedLeader: UnitExecutorChild.LeaderCheck = { leader, _, _ in leader == Fixture.recordedProcess }
     static let script = """
         n=0
         while IFS= read -r line; do
@@ -109,7 +116,7 @@ private final class StandIn: @unchecked Sendable {
     /// A child over this stand-in, counting how many times a process was asked for.
     func child(_ starts: Counter = Counter(), script: String = StandIn.script, timeout: TimeInterval = patience) -> UnitExecutorChild {
         let started = launch(script)
-        return UnitExecutorChild(open: { starts.add(); return started }, timeout: timeout, exitGrace: patience)
+        return UnitExecutorChild(open: { starts.add(); return started }, timeout: timeout, exitGrace: patience, checkLeader: StandIn.recordedLeader)
     }
 }
 
@@ -130,6 +137,11 @@ private final class ScriptedOwner: UnitRunOwner {
         asked.append("currentAdmission"); bindings.append(binding)
         guard let claim else { throw Refused() }
         return claim
+    }
+    var recorded = true
+    func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool {
+        asked.append("recordProcess"); bindings.append(binding)
+        return recorded
     }
     func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool {
         asked.append("finishExecution(" + String(processExited) + ")"); bindings.append(binding)
@@ -155,6 +167,7 @@ private struct Scene {
             switch said["question"] as? String {
             case "currentExecution": owner.authorization = try Scene.authorization(try #require(said["authorization"] as? NSDictionary))
             case "currentAdmission": owner.claim = Data(try #require(said["claim"] as? String).utf8)
+            case "recordProcess": owner.recorded = try #require(said["recorded"] as? Bool)
             default: owner.cleanup = try #require(said["cleanupConfirmed"] as? Bool)
             }
         }
@@ -178,6 +191,7 @@ private struct Scene {
                                     manifest: try decoded(ArtifactManifest.self, recorded["manifest"]),
                                     package: URL(fileURLWithPath: try #require(recorded["package"] as? String)),
                                     location: try decoded(ArtifactExecutionLocation.self, recorded["location"]),
+                                    remoteEvidence: try recorded["remoteEvidence"].map { try decoded(ArtifactRemoteEvidence.self, $0) },
                                     capabilities: try decoded(WorkerCapabilities.self, recorded["capabilities"]))
     }
     func run(_ child: UnitExecutorChild) throws -> UnitRunRecord { try child.run(binding, owner: owner, localOwner: localOwner, roots: roots) }
@@ -240,10 +254,11 @@ private struct AskThenUnavailable: UnitRunning {
     @Test func theAdaptersRecordedRunsAreSpokenLineForLineByOneChild() throws {
         let passed = try Recorded.dialogue("passed"), failed = try Recorded.dialogue("failed")
         let stand = try StandIn(), starts = Counter()
-        for said in passed.adapter + failed.adapter { try stand.reply(recorded: said) }
+        let remote = try Recorded.dialogue("remote")
+        for said in passed.adapter + failed.adapter + remote.adapter { try stand.reply(recorded: said) }
         let child = stand.child(starts)
         var offset = 0
-        for (dialogue, exitCode) in [(passed, 0), (failed, 1)] {
+        for (dialogue, exitCode) in [(passed, 0), (failed, 1), (remote, 0)] {
             let scene = try Scene(dialogue)
             let returned = try scene.run(child)
             // The record is the adapter's, member for member, and the verdict is its own exit code.
@@ -265,7 +280,7 @@ private struct AskThenUnavailable: UnitRunning {
             #expect(bindings.allSatisfy { $0 == scene.binding } && bindings.count == questions.count)
             offset += dialogue.owner.count
         }
-        // One process served both runs, and closing its input is how it is told to leave.
+        // One process served all three runs, and closing its input is how it is told to leave.
         #expect(starts.count == 1 && stand.kept == offset)
         #expect(!FileManager.default.fileExists(atPath: stand.file("input-closed").path))
         child.close(); child.close()
@@ -338,9 +353,9 @@ private struct AskThenUnavailable: UnitRunning {
             do { _ = try digest.map { try UnitExecutorChild.launch(toolRoot: root, digest: $0) } ?? UnitExecutorChild.launch(toolRoot: root); return nil }
             catch { return error as? UnitAdapterFailure }
         }
-        #expect(UnitExecutorPin.script == "scripts/worker-unit-executor.py" && UnitExecutorPin.contract == "verifier-unit-executor-v1")
-        #expect(UnitExecutorPin.sourceHash == "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2")
-        #expect(UnitExecutorPin.revision == "35f204344d50ea6f942666a16c09ed023ef80b0e")
+        #expect(UnitExecutorPin.script == "scripts/worker-unit-executor.py" && UnitExecutorPin.contract == "verifier-unit-executor-v3")
+        #expect(UnitExecutorPin.sourceHash == "9013b620feab32dd6b5a88f38a8d3d34368644c456816588d4a3a8f749405986")
+        #expect(UnitExecutorPin.revision == "9975a357cbc1db0c9be42d2d1e289b3c70087142")
         // No script, a directory in its place, and a file too large to be the script: nothing to hash, nothing started.
         #expect(refusal() == .unavailable(.scriptAbsent))
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)
@@ -373,7 +388,7 @@ private struct AskThenUnavailable: UnitRunning {
         let passed = try Recorded.dialogue("passed"), stand = try StandIn(), opens = Counter()
         for said in passed.adapter { try stand.reply(recorded: said) }
         let standIn = stand.launch()
-        let child = UnitExecutorChild(open: { if opens.add() == 1 { return try UnitExecutorChild.launch(toolRoot: root) }; return standIn }, timeout: patience, exitGrace: patience)
+        let child = UnitExecutorChild(open: { if opens.add() == 1 { return try UnitExecutorChild.launch(toolRoot: root) }; return standIn }, timeout: patience, exitGrace: patience, checkLeader: StandIn.recordedLeader)
         let scene = try Scene(passed)
         #expect(failure { try scene.run(child) } == .unavailable(.scriptNotPinned(found: found)))
         #expect(scene.owner.asked.isEmpty && stand.kept == 0)
@@ -391,7 +406,7 @@ private struct AskThenUnavailable: UnitRunning {
         // The pinned script's own way of saying so: one short line on standard error and exit 3, nothing written.
         let unprepared = stand.launch("echo 'worker-unit-executor.py: unavailable: no engine prepared from the pinned files on this host' >&2; exit 3")
         let prepared = stand.launch()
-        let child = UnitExecutorChild(open: { opens.add() <= 2 ? unprepared : prepared }, timeout: patience, exitGrace: patience)
+        let child = UnitExecutorChild(open: { opens.add() <= 2 ? unprepared : prepared }, timeout: patience, exitGrace: patience, checkLeader: StandIn.recordedLeader)
         let scene = try Scene(passed)
         #expect(failure { try scene.run(child) } == .unavailable(.notPrepared))
         #expect(failure { try scene.run(child) } == .unavailable(.notPrepared))
@@ -430,12 +445,15 @@ private struct AskThenUnavailable: UnitRunning {
         var replies: [(String, Data, UnitDialogueBreak)] = [
             ("not JSON", Data("ready\n".utf8), .malformed),
             ("not an object", Data("[]\n".utf8), .malformed),
+            ("original contract", try bytes(ask.merging(["api": "verifier-unit-executor-v1"]) { $1 }) + Data([10]), .malformed),
             ("another contract", try bytes(ask.merging(["api": "verifier-unit-executor-v2"]) { $1 }) + Data([10]), .malformed),
             ("no kind", try line(["question": "currentExecution"]) + Data([10]), .malformed),
             ("unknown kind", try line(["kind": "hello"]) + Data([10]), .malformed),
             ("unknown question", try line(["kind": "ask", "question": "currentOwner"]) + Data([10]), .malformed),
             ("extra member on a question", try line(ask.merging(["command": "xcodebuild"]) { $1 }) + Data([10]), .malformed),
             ("finish without its flag", try line(["kind": "ask", "question": "finishExecution"]) + Data([10]), .malformed),
+            ("finish before recording", try line(["kind": "ask", "question": "finishExecution", "processExited": true]) + Data([10]), .malformed),
+            ("result before recording", try bytes(result) + Data([10]), .malformed),
             ("finish with a number for a flag", try line(["kind": "ask", "question": "finishExecution", "processExited": 1]) + Data([10]), .malformed),
             ("flag on another question", try line(["kind": "ask", "question": "currentAdmission", "processExited": true]) + Data([10]), .malformed),
             ("unknown refusal reason", try line(["kind": "refused", "reason": "busy"]) + Data([10]), .malformed),
@@ -532,24 +550,143 @@ private struct AskThenUnavailable: UnitRunning {
         var order: PartitionOrder { Fixture.order(package, binding) }
     }
     /// The real cache, receiver, coordinator and executor, with the pinned child as the executor's runner.
-    private func prepared(_ runner: any UnitRunning) throws -> Ready {
+    private func prepared(_ runner: any UnitRunning, journaled: Bool = false) throws -> Ready {
         // Storage roots must be canonical and BuildDrive is a link, so resolve it first.
         let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath().path
         let scratch = base + "/signalbox-unit-executor-tests-" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let bench = try Fixture.Bench(root: scratch)
+        let bench = try Fixture.Bench(root: scratch, lifetime: .init(journaled: journaled))
         let package = try ArtifactPackageFixture.makePackage(), binding = Fixture.binding()
         #expect(try bench.admit(package) != nil)
         #expect(bench.ask(binding).state == .admitted)
         let executor = try PartitionExecutor(cache: bench.cache, admission: bench.coordinator, runner: runner, simulator: bench.simulator,
                                              capabilities: { ArtifactPackageFixture.capabilities }, clock: bench.clock, controller: AdmissionFixture.controller,
-                                             localOwner: Fixture.localOwner, roots: bench.roots)
+                                             localOwner: Fixture.localOwner, roots: bench.roots, supervisor: bench.supervisor)
         return Ready(scratch: scratch, bench: bench, package: package, binding: binding, executor: executor)
     }
     private func refused(_ ready: Ready) -> ExecutionRefusal? {
         do { _ = try ready.executor.execute(ready.order); return nil } catch { return error as? ExecutionRefusal }
     }
     private func names(_ path: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted() }
+
+    @Test func aLiveLeaderMustBelongToTheExpectedParentAndBoot() throws {
+        var boot = [CChar](repeating: 0, count: 64), length = boot.count
+        try #require(sysctlbyname("kern.bootsessionuuid", &boot, &length, nil, 0) == 0)
+        let generation = try #require(UUID(uuidString: String(cString: boot)))
+        let host = try #require(OwnedProcessInspector.record(of: getpid()))
+        func owner(_ bootID: UUID) -> QualifiedProcessIdentity {
+            .init(machine: Fixture.localOwner.machine, bootGeneration: bootID, processID: getpid(),
+                  startNanoseconds: host.startMicroseconds * 1000)
+        }
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        defer { sleeper.terminate(); sleeper.waitUntilExit() }
+        let leader = try #require(OwnedProcessInspector.record(of: sleeper.processIdentifier))
+        #expect(UnitExecutorChild.liveLeader(leader, adapter: getpid(), owner: owner(generation)))
+        #expect(!UnitExecutorChild.liveLeader(leader, adapter: getppid(), owner: owner(generation)))
+        #expect(!UnitExecutorChild.liveLeader(leader, adapter: getpid(), owner: owner(UUID())))
+        let reused = OwnedProcessRecord(processID: leader.processID, startMicroseconds: leader.startMicroseconds + 1)
+        #expect(!UnitExecutorChild.liveLeader(reused, adapter: getpid(), owner: owner(generation)))
+    }
+
+    @Test func theRemainingRecordedDialoguesKeepTheOwnersExactAnswers() throws {
+        for name in ["denied", "foreign", "interrupted"] {
+            let dialogue = try Recorded.dialogue(name), scene = try Scene(dialogue), stand = try StandIn()
+            for reply in dialogue.adapter { try stand.reply(recorded: reply) }
+            let child = stand.child()
+            let outcome = failure { try scene.run(child) }
+            if name == "interrupted" {
+                #expect(outcome == .broken(.left(4)))
+                let answer = try stand.owner(dialogue.owner.count)
+                #expect(answer["recorded"] as? Bool == true)
+            } else {
+                let detail = dialogue.adapter.last?["detail"] as? String
+                #expect(outcome == .refused(.init(reason: .adapter, detail: detail)))
+            }
+            for (index, expected) in dialogue.owner.enumerated() {
+                let written = try stand.owner(index)
+                #expect(written == expected)
+            }
+        }
+    }
+
+    /// The recorded protocol child disappears immediately after receiving the answer.
+    /// Copy the journal from its side of the pipe before it can disappear.
+    @Test func interruptionTargetsOnlyTheRecordedGroupAndReuseKeepsCapacityHeld() throws {
+        let stand = try StandIn()
+        let script = """
+        IFS= read -r line
+        /bin/cat "$D/reply-0"
+        IFS= read -r answer
+        printf '%s\\n' "$answer" > "$D/owner-1"
+        /bin/cp "$D/journal/recovery.json" "$D/at-answer"
+        exit 4
+        """
+        let ready = try prepared(stand.child(script: script), journaled: true)
+        defer { ArtifactTree.remove(ready.scratch) }
+        try FileManager.default.createSymbolicLink(atPath: stand.file("journal").path, withDestinationPath: ready.scratch + "/journal")
+        let interrupted = try Recorded.dialogue("interrupted")
+        var ask = try #require(interrupted.adapter.last as? [String: Any])
+        ask["binding"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ready.binding))
+        try stand.reply(recorded: ask as NSDictionary)
+        #expect(refused(ready) == .adapter)
+        let answer = try stand.owner(1)
+        #expect(answer["recorded"] as? Bool == true)
+        let leader = try decoded(OwnedProcessRecord.self, answer["process"])
+        let journal = try JSONDecoder().decode(RecoveryRecord.self, from: Data(contentsOf: stand.file("at-answer")))
+        let entry = try #require(journal.attempts.first)
+        #expect(entry.binding == ready.binding && entry.owner == Fixture.localOwner && !entry.finished)
+        #expect(entry.processes == [leader] && leader == Fixture.recordedProcess)
+        #expect(ready.executor.status.cleanupConfirmed == false && ready.executor.supervisor.report.quarantined)
+        print("Journal at acknowledgement", entry.binding.backendAttemptID, entry.processes, entry.cleanup)
+        let inspector = ready.bench.processes
+        inspector.set(leader, .replaced)
+        let reused = ready.executor.reconcile()
+        #expect(reused.quarantined && inspector.stopRequests.isEmpty && ready.bench.simulator.stopped.isEmpty)
+        print("Reused PID", reused.attempts.first?.processes as Any, "stop requests", inspector.stopRequests)
+        inspector.set(leader, .running)
+        let settled = ready.executor.reconcile()
+        #expect(!settled.quarantined && inspector.stopRequests == [leader])
+        #expect(ready.bench.coordinator.snapshot().records.map(\.state) == [.released])
+        print("Exact recovery target", inspector.stopRequests, "quarantined", settled.quarantined)
+    }
+
+    @Test func aBadProcessOrFailedWriteCannotReleaseTheReservation() throws {
+        for scenario in ["foreign", "owner", "unknown", "malformed", "unwritable", "absent", "duplicate"] {
+            let stand = try StandIn()
+            let script = scenario == "unwritable" ? "chmod 500 \"$D/journal/\"\n" + StandIn.script : StandIn.script
+            let ready = try prepared(stand.child(script: script), journaled: scenario != "absent")
+            defer { ArtifactTree.remove(ready.scratch) }
+            let directory = ready.scratch + "/journal"
+            if scenario == "unwritable" {
+                try FileManager.default.createSymbolicLink(atPath: stand.file("journal").path, withDestinationPath: directory)
+            }
+            defer { if scenario == "unwritable" { _ = chmod(directory, 0o700) } }
+            let binding = scenario == "foreign" ? Fixture.binding(2) : ready.binding
+            let pid: Int32 = scenario == "owner" ? Fixture.localOwner.processID : 5151
+            let start = scenario == "malformed" ? 0 : scenario == "unknown" ? 8 : 7
+            let question: [String: Any] = ["kind": "ask", "question": "recordProcess",
+                "binding": try JSONSerialization.jsonObject(with: JSONEncoder().encode(binding)),
+                "process": ["processID": Int(pid), "startMicroseconds": start]]
+            try stand.reply(question)
+            if scenario == "duplicate" { try stand.reply(question) }
+            try stand.reply(["kind": "ask", "question": "finishExecution", "processExited": true])
+            #expect(refused(ready) == .adapter)
+            if scenario == "malformed" {
+                #expect(stand.kept == 1)
+            } else {
+                let answer = try stand.owner(1)
+                #expect(answer["recorded"] as? Bool == (scenario == "duplicate"))
+                #expect(stand.kept == 2)
+            }
+            if scenario == "unwritable" { #expect(ready.executor.supervisor.journalState == .unwritable) }
+            #expect(ready.executor.status.cleanupConfirmed == false && ready.executor.supervisor.report.quarantined)
+            #expect(ready.bench.simulator.stopped.isEmpty && ready.bench.coordinator.snapshot().records.map(\.state) == [.admitted])
+            if scenario != "duplicate" { #expect(ready.executor.supervisor.report.attempts.first?.recordedProcesses == 0) }
+        }
+    }
 
     @Test func anUnavailableAdapterIsAStateOfTheHostAndNotAFailedRun() throws {
         let stand = try StandIn(), starts = Counter()
@@ -605,12 +742,13 @@ private struct AskThenUnavailable: UnitRunning {
         #expect(ordered == ready.binding && ownedBy == Fixture.localOwner)
         #expect(execute["roots"] as? [String: String] == ["arena": ready.bench.roots.arena.path, "evidence": ready.bench.roots.evidence.path])
 
-        // The authorization: the seam's eight members, the Worker's remote location, and Core's own record
+        // The authorization: the seam's nine remote members, the Worker's remote location, and Core's own record
         // of this attempt as running and owned by this service.
         let answered = try stand.owner(1)
         let authorization = try #require(answered["authorization"] as? NSDictionary)
         #expect(Set(answered.allKeys as? [String] ?? []) == ["api", "op", "question", "authorization"] && answered["op"] as? String == "answer")
-        #expect(Set(authorization.allKeys as? [String] ?? []) == ["authority", "envelope", "manifestDigest", "provenanceDigest", "manifest", "package", "location", "capabilities"])
+        #expect(Set(authorization.allKeys as? [String] ?? []) == ["authority", "envelope", "manifestDigest", "provenanceDigest", "manifest", "package", "location", "capabilities", "remoteEvidence"])
+        #expect(try decoded(ArtifactRemoteEvidence.self, authorization["remoteEvidence"]) == ready.package.offer.remoteEvidence)
         let authority = try #require(authorization["authority"] as? NSDictionary)
         #expect(Set(authority.allKeys as? [String] ?? []) == ["policy", "snapshot"] && authorization["location"] as? String == "remote")
         let snapshot = try decoded(AttemptSnapshot.self, authority["snapshot"])

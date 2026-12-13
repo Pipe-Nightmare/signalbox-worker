@@ -163,6 +163,8 @@ enum OwnedProcessState: String, Codable, Sendable, CaseIterable {
 
 protocol OwnedProcessInspecting: Sendable {
     func state(_ process: OwnedProcessRecord) -> OwnedProcessState
+    /// A departed leader can leave an occupied group behind. Never signal it.
+    func groupEmpty(_ process: OwnedProcessRecord) -> Bool
     /// Stops the group the recorded process leads, only while it is provably still that process. True when
     /// the process is gone and nothing is left in its group.
     func stopGroup(_ process: OwnedProcessRecord) -> Bool
@@ -190,6 +192,10 @@ struct OwnedProcessInspector: OwnedProcessInspecting {
         guard info.pbi_status != 5 else { return .gone }
         guard info.pbi_uid == getuid(), info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec == process.startMicroseconds else { return .replaced }
         return .running
+    }
+
+    func groupEmpty(_ process: OwnedProcessRecord) -> Bool {
+        process.processID > 1 && OwnedProcessRunner.groupEmpty(process.processID)
     }
 
     func stopGroup(_ process: OwnedProcessRecord) -> Bool {
