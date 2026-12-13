@@ -792,3 +792,140 @@ private final class Box<T>: @unchecked Sendable {
         #expect(scratch.names(scratch.root) == ["outside"] && scratch.outsideIntact)
     }
 }
+
+extension ArtifactAdmissionTests {
+    private func framed(_ bytes: Data) -> Data {
+        withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { Data($0) } + bytes
+    }
+
+    private func wire(_ package: Package) throws -> Data {
+        var bytes = try framed(JSONEncoder().encode(package.header))
+        for member in package.header.members { bytes.append(try #require(package.bytes(member.path))) }
+        return bytes
+    }
+
+    @MainActor private func link(_ cache: ArtifactCache?) async throws
+        -> (ControllerConnection, ControllerFixtureDialer, ProductLane, ProductSession) {
+        let store = try PairingStore(persistence: MemoryPairingPersistence())
+        let peer = PairingFixture.peer
+        let pending = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64))
+        try store.approve(token: pending.token)
+        let dialer = ControllerFixtureDialer()
+        let session = ProductSession(controller: peer.identity, presentationID: UUID(), worker: PairingFixture.worker.machine)
+        dialer.controlBytes = try ControlFrameCodec.encode(.init(version: .init(minor: 3),
+            requestID: session.presentationID, operation: .presentController(peer.identity)))
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: PairingFixture.worker)
+        try await connection.reconnect(.init(host: "fixture.invalid", port: 4433))
+        let lane = try connection.productLane(cache: cache)
+        let presentation = try await connection.receiveControl()
+        #expect(try lane.route(presentation, capabilities: nil))
+        #expect(throws: PairingFailure.wrongOperation) { try lane.route(presentation, capabilities: nil) }
+        return (connection, dialer, lane, session)
+    }
+
+    private func request(_ package: Package, _ bytes: Data, _ session: ProductSession) throws -> Data {
+        let offer = try ProductOffer(session: session, manifest: package.manifest, evidence: #require(package.offer.remoteEvidence),
+                                     byteCount: UInt64(bytes.count), packageDigest: ArtifactDigest(content: bytes))
+        return try ControlFrameCodec.encode(.init(version: .init(minor: 4), requestID: UUID(), operation: .productOffer(offer)))
+    }
+
+    @Test @MainActor func pairedTransferReplaysEveryByteWithoutBlockingControl() async throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let package = try ArtifactPackageFixture.makePackage(files: ArtifactPackageFixture.baseFiles + [
+            .init(path: "Z-empty", data: Data(), mode: 0o444)])
+        let bytes = try wire(package)
+        let digest = package.offer.manifestDigest
+        let (connection, dialer, lane, session) = try await link(cache)
+        defer { connection.close() }
+        let heartbeat = try ControlFrameCodec.encode(.init(requestID: UUID(), operation: .heartbeat(sequence: 9)))
+        for replay in [false, true] {
+            let offer = try request(package, bytes, session)
+            dialer.first().feed(offer + heartbeat)
+            let split = replay ? 2 : bytes.count - 7
+            let first = Data(bytes.prefix(split)), second = Data(bytes.dropFirst(split))
+            var sender = try ProductTransfer(request: offer, session: session)
+            try sender.append(at: 0, bytes: first)
+            try sender.append(at: UInt64(split), bytes: second)
+            let frame = try await connection.receiveControl()
+            dialer.last().feed(framed(first) + framed(second)) {
+                let pulse = try await connection.receiveControl()
+                #expect(pulse.operation == .heartbeat(sequence: 9))
+                #expect(try await lane.route(pulse, capabilities: nil) == false)
+                #expect(dialer.first().frames().count == (replay ? 1 : 0))
+            }
+            #expect(try lane.route(frame, capabilities: ArtifactPackageFixture.capabilities))
+            #expect(throws: PairingFailure.wrongOperation) { try lane.route(frame, capabilities: nil) }
+            let task = try #require(lane.delivery)
+            let admission = try await task.value
+            #expect(admission.alreadyCached == replay)
+            #expect(admission.record.partitionID == package.manifest.partition.identifier)
+            #expect(cache.snapshot().objects.count == 1 && cache.snapshot().staging == 0)
+            let response = try #require(dialer.first().frames().last)
+            let ack = try sender.confirm(ControlFrameCodec.encode(response), from: session)
+            #expect(ack.source == .received && ack.manifestDigest == digest)
+            if !replay { #expect(cache.pin(digest, owner: "fixture")) }
+            print("PAIRED_ARTIFACT digest=\(digest.sha256) partition=\(admission.record.partitionID) cached=\(admission.alreadyCached) reply=\(ack.source)")
+        }
+        defer { cache.unpin(digest, owner: "fixture") }
+        var altered = bytes
+        altered[bytes.count - 1] ^= 1
+        dialer.first().feed(try request(package, bytes, session))
+        dialer.last().feed(framed(altered))
+        let frame = try await connection.receiveControl()
+        #expect(try lane.route(frame, capabilities: ArtifactPackageFixture.capabilities))
+        let delivery = try #require(lane.delivery)
+        await #expect(throws: ProductTransferRejection.digestMismatch) { try await delivery.value }
+        #expect(dialer.first().frames().count == 2)
+        #expect(cache.lookup(digest) != nil && cache.snapshot().staging == 0)
+        print("PAIRED_ARTIFACT changedByte=digestMismatch acknowledgements=\(dialer.first().frames().count)")
+    }
+
+    @Test @MainActor func pairedRefusalsLeaveNoPartialObject() async throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let package = try ArtifactPackageFixture.makePackage()
+        let bytes = try wire(package)
+        var bad = package
+        bad.files[0].path = "../escape"
+        bad.header = ArtifactPackageFixture.header(for: bad)
+        let unsafe = try wire(bad)
+        let partial = Data(bytes.dropLast())
+        let wrongOrder = framed(Data(bytes.suffix(1))) + framed(partial)
+        for (offered, bulk) in [(bytes, framed(partial)), (bytes, Data([0,1,0,1])),
+                                (bytes, framed(bytes + Data([0]))), (bytes, wrongOrder),
+                                (unsafe, framed(unsafe)), (Data([0,1,0,1]), framed(Data([0,1,0,1]))),
+                                (partial, framed(partial))] {
+            let (connection, dialer, lane, session) = try await link(cache)
+            defer { connection.close() }
+            dialer.first().feed(try request(package, offered, session))
+            dialer.last().feed(bulk)
+            let frame = try await connection.receiveControl()
+            #expect(try lane.route(frame, capabilities: ArtifactPackageFixture.capabilities))
+            let delivery = try #require(lane.delivery)
+            await #expect(throws: (any Error).self) { try await delivery.value }
+            #expect(dialer.first().frames().isEmpty && empty(cache) && scratch.untouched)
+        }
+    }
+
+    @Test @MainActor func productRequiresCurrentPresentationWorkerAndPeer() async throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let package = try ArtifactPackageFixture.makePackage()
+        let bytes = try wire(package)
+        let (connection, dialer, lane, session) = try await link(cache)
+        defer { connection.close() }
+        let stale = ProductSession(controller: session.controller, presentationID: UUID(), worker: session.worker)
+        let other = ProductSession(controller: session.controller, presentationID: session.presentationID, worker: .init(installationID: UUID()))
+        for invalid in [stale, other] {
+            dialer.first().feed(try request(package, bytes, invalid))
+            let frame = try await connection.receiveControl()
+            #expect(throws: ProductTransferRejection.mismatch) { try lane.route(frame, capabilities: nil) }
+        }
+        let stranger = ControllerIdentity(machine: session.worker, instanceID: UUID(), epoch: 1)
+        let wrong = ProductSession(controller: stranger, presentationID: session.presentationID, worker: session.worker)
+        dialer.first().feed(try request(package, bytes, wrong))
+        await #expect(throws: TrustRejection.controllerMismatch) { try await connection.receiveControl() }
+        #expect(dialer.first().frames().isEmpty && empty(cache))
+    }
+}

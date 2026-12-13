@@ -101,12 +101,13 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
 #if SERVICE_HELPER
 @main enum WorkerServiceMain {
     static func main() {
-        let supervisor = ServiceSupervisor(storage: WorkerStorage()) {
+        let storage = WorkerStorage()
+        let supervisor = ServiceSupervisor(storage: storage) {
             // Exit this process only, after the reply has been sent. No other process is searched or signalled.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { exit(0) }
         }
         Task { @MainActor in
-            _ = PairingService.shared
+            PairingService.shared.artifactCache = storage.cache.flatMap { try? ArtifactCache(root: $0) }
             ReadinessService.shared.controllerContactAge = { PairingService.shared.contactAge() }
             ReadinessService.shared.activeWork = { supervisor.state().activeWorkID }
             ReadinessService.shared.onPublication = { value in try await PairingService.shared.publish(value) }

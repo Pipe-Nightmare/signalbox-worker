@@ -38,7 +38,15 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     var controlBytes: Data?
     var heldBulk: CheckedContinuation<Void, Error>?
     var didHoldBulk = false
-    func read(_ count: Int) async throws -> Data { try take(count) }
+    private var beforeRead: (@Sendable () async throws -> Void)?
+    func feed(_ bytes: Data, pause: (@Sendable () async throws -> Void)? = nil) {
+        lock.withLock { input.append(bytes); beforeRead = pause }
+    }
+    func read(_ count: Int) async throws -> Data {
+        let pause = lock.withLock { defer { beforeRead = nil }; return beforeRead }
+        try await pause?()
+        return try take(count)
+    }
     private func take(_ count: Int) throws -> Data {
         lock.lock(); defer { lock.unlock() }
         guard !closed, input.count >= count else { throw PairingFailure.closed }

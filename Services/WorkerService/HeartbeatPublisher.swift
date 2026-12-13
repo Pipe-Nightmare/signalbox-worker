@@ -77,6 +77,7 @@ struct NativeReadinessReceiver: Sendable {
     private var latest: ReadinessPublication?
     /// What the observers last saw. Admission is judged from it against this owner's state now.
     private var observed: ReadinessObservation?
+    var artifactCapabilities: WorkerCapabilities? { observed?.host.capabilities }
     /// The observation that is out, if one is. There is never more than one.
     private var observing: Task<ReadinessObservation, Never>?
     private let probes = DispatchQueue(label: "com.signalbox.worker.readiness")

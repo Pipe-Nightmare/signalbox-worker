@@ -41,7 +41,7 @@ Pending:
 - [ ] Waiting and count labels read correctly in the menu in English, Spanish, German,
       French and Japanese.
 
-## Artifact checklist (F-04, constructed by S-06)
+## Artifact checklist (F-04, constructed by S-06 and S-34)
 
 Run against the installed signed Worker on the enrolled MacBook, receiving a package the
 real Studio controller built and prepared. Record the date, host, Worker commit and the
@@ -52,11 +52,11 @@ Dependency identities for this checklist:
 
 | Dependency | Identity |
 |---|---|
-| Core artifact contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (manifest, path rules and eligibility policy) |
-| Control sender | `signalbox-control` `08fd2dfb528e53a508776e0b12f3b393acfdebe6` (`ArtifactSender`, package of `manifest.json`, `seal.json`, `payload/`) |
+| Core artifact contract | `signalbox-core` `4638947c58f66454081ffd53fe159fa9a020ba0d` (manifest, path rules and eligibility policy) |
+| Control sender | `signalbox-control` `1ef165511a68fc65a9e1c6e629afc77c773e57c2` (`ArtifactSender`, package of `manifest.json`, `seal.json`, `payload/`) |
 | Prepared-product producer | `claude-config` `139fd6bc45b5f636f18ee4742d6ce024a5e32b89`, `scripts/PreparedArtifacts`. Its packages currently declare execution relocation unverified. |
-| Artifact offer and chunk contract | Not created. Core has no control operation carrying a trusted artifact offer and no frame contract for artifact chunks, so the Worker's receiver is not wired to a controller. |
-| Production cache root | Not created. Needs a Worker-owned root beneath configured BuildDrive storage on the MacBook. |
+| Artifact offer and chunk contract | Core 1.4, Control S-93 length-prefixed stream and Worker S-34 receiver. Local replay only. |
+| Production cache root | S-29 service storage at BuildDrive/SignalboxWorker/cache. Real host pending. |
 
 Pending:
 
