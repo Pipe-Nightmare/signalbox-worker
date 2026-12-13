@@ -13,6 +13,7 @@ struct SimulatorPlace: Equatable, Sendable {
     let title: String?
     /// Whether the observation the place is drawn from is current. Work from one that is not reads Last known.
     let current: Bool
+    var studioStale = false
 
     /// The place as a readiness contact shows it. No contact, or no report, is a place nothing confirms.
     static func of(_ contact: NativeReadinessContact?) -> SimulatorPlace {
@@ -22,7 +23,7 @@ struct SimulatorPlace: Equatable, Sendable {
         let title = resources.keys.sorted().lazy.compactMap { key in
             resources[key].flatMap { $0.identity.poolKind == "simulator" ? $0.jobKey : nil }
         }.first
-        return .init(lease: contact.report?.lease ?? .unknown, title: title, current: current)
+        return .init(lease: contact.report?.lease ?? .unknown, title: title, current: current, studioStale: MenuStatus.outOfContact(contact))
     }
 
     /// The catalogue key of the one word inside the place.
@@ -48,6 +49,31 @@ struct SimulatorPlace: Equatable, Sendable {
     }
 }
 
+/// Only current, confirmed observations can start a change. Ignore the job and contact
+/// timestamp so a heartbeat cannot restart an in-flight change.
+struct PlaceTarget: Equatable {
+    let held: Bool
+    let confirmed: Bool
+    let reduced: Bool
+
+    init(_ place: SimulatorPlace, reduced: Bool) {
+        held = place.lease == .occupied
+        confirmed = place.current && !place.studioStale && !place.hatched
+        self.reduced = reduced
+    }
+
+    var endpoint: Double { held ? 1 : 0 }
+
+    func fill(from previous: PlaceTarget?, painted: Double, progress: Double) -> Double {
+        guard !reduced, confirmed, let previous, previous.confirmed, previous.held != held else { return endpoint }
+        return painted + (endpoint - painted) * min(1, max(0, progress))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var sampledPlaceFill: Double? = nil
+}
+
 /// The place as the menu draws it: at least 56 points tall and as wide as the menu, its symbol and word inside it.
 /// Held fills it in the held yellow, its words in `heldText`; free draws only its edge, so the surface shows through;
 /// unknown is hatched in the unconfirmed colour, its words on a plate of the surface so they can be read.
@@ -57,15 +83,20 @@ struct SimulatorPlaceView: View {
     /// The least height of the place, in points: taller than any line of the menu.
     static let minimumHeight: CGFloat = 56
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
-    var body: some View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.sampledPlaceFill) private var sample
+    @State private var previous: PlaceTarget?
+    @State private var painted: Double = 0
+
+    private func label(ink: LeasePresentation) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: place.symbol).font(.title2.weight(.semibold))
-                .foregroundStyle(Palette.placeSymbol(place.lease).color).accessibilityHidden(true)
+                .foregroundStyle(Palette.placeSymbol(ink).color).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(text("Simulator")).font(.caption).foregroundStyle(Palette.placeCaption(place.lease).color)
-                Text(text(place.key)).font(.title3.weight(.semibold)).foregroundStyle(Palette.placeSymbol(place.lease).color)
+                Text(text("Simulator")).font(.caption).foregroundStyle(Palette.placeCaption(ink).color)
+                Text(text(place.key)).font(.title3.weight(.semibold)).foregroundStyle(Palette.placeSymbol(ink).color)
                 if let line = place.workLine(language) {
-                    Text(line).font(.callout).foregroundStyle(Palette.placeWork(place.lease).color)
+                    Text(line).font(.callout).foregroundStyle(Palette.placeWork(ink).color)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).spoken(line)
                 }
             }
@@ -74,7 +105,37 @@ struct SimulatorPlaceView: View {
         .background { if place.hatched { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.surface.color) } }
         .padding(8)
         .frame(maxWidth: .infinity, minHeight: Self.minimumHeight, alignment: .leading)
-        .background { PlaceGround(lease: place.lease).accessibilityHidden(true) }
+    }
+
+    var body: some View {
+        let target = PlaceTarget(place, reduced: reduced)
+        let fill = sample ?? (previous?.confirmed == true && target.confirmed && !reduced ? painted : target.endpoint)
+        // Split only the ink at the fill edge. One selectable, spoken label spans both colours.
+        let partial = fill > 0 && fill < 1
+        let ink: LeasePresentation = place.hatched ? place.lease : fill == 1 ? .occupied : .available
+        label(ink: ink)
+        .mask { Rectangle().scaleEffect(x: partial ? 1 - fill : 1, anchor: .trailing) }
+        .overlay {
+            if partial {
+                label(ink: .occupied)
+                    .mask { Rectangle().scaleEffect(x: fill, anchor: .leading) }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .background { PlaceGround(lease: place.lease, fill: fill).accessibilityHidden(true) }
         .accessibilityElement(children: .contain)
+        .task(id: target) {
+            guard sample == nil else { return }
+            let from = previous, start = painted, clock = ContinuousClock.now
+            previous = target
+            // A new target cancels this task and starts at the last painted value.
+            while !Task.isCancelled {
+                let progress = clock.duration(to: .now) / .milliseconds(240)
+                painted = target.fill(from: from, painted: start, progress: progress)
+                guard painted != target.endpoint else { return }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+        .onDisappear { previous = nil }
     }
 }

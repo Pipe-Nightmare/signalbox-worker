@@ -847,8 +847,53 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             #expect(ordinary.has(fraction == 0 ? "Free" : "Held"))
             #expect(ordinary.has(ServiceMenuFixture.busyWork) == (fraction == 1))
             let decoder = JSONDecoder()
-            #expect(try decoder.decode(ServiceMenuFixture.Record.self, from: frame.record).placeFraction == fraction)
+            #expect(try decoder.decode(ServiceMenuFixture.Record.self, from: frame.record).placeFraction == Double(fraction))
             #expect(try decoder.decode(ServiceMenuFixture.Record.self, from: ordinary.record).placeFraction == nil)
+        }
+    }
+
+    @Test func oneFillGrowsAndRecedesAndReducedMotionSkipsTheMiddle() async throws {
+        for dark in [false, true] {
+            var counts: [Int] = []
+            var endpoints: [String: Data] = [:]
+            for sample in PlaceSample.allCases {
+                let frame = try await draw(state("place-" + sample.rawValue), dark: dark, in: scratch)
+                let record = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: frame.record)
+                #expect(record.placeFill == sample.fill && record.placeFraction == sample.progress)
+                let header = rows(try #require(lines(frame, "Execution disabled").first), in: frame).upperBound
+                let fill = try pixels(frame.image, of: .held, dark: dark).filter { $0.y >= header }
+                counts.append(fill.count)
+                if sample.fill == 0.5 {
+                    let box = try #require(Box(fill))
+                    #expect(abs(box.width - Int(MenuFooter.width - 40)) <= 4)
+                    #expect(fill.count > box.width * box.height * 3 / 4)
+                } else if let expected = endpoints[sample.serviceFixture] {
+                    #expect(frame.png == expected)
+                } else {
+                    endpoints[sample.serviceFixture] = frame.png
+                }
+            }
+            #expect(counts[0] == 0 && counts[1] > 0 && counts[1] < counts[2])
+            #expect(counts[3] > counts[4] && counts[4] > 0 && counts[5] == 0)
+            #expect(counts[6] == counts[2] && counts[7] == 0)
+        }
+    }
+
+    @Test func movingFillKeepsCurrentWordsAndSpokenWork() async throws {
+        for language in WorkerStrings.languages {
+            for (stem, held) in [("place-half", true), ("place-release-half", false)] {
+                var contrast: [Element] = []
+                let frame = try await draw(state(stem), language: language, in: scratch) { view in
+                    view.appearance = NSAppearance(named: .accessibilityHighContrastAqua)
+                    view.layoutSubtreeIfNeeded()
+                    contrast = Reader.elements(view)
+                }
+                #expect(frame.fits && frame.has(ServiceMenuFixture.busyWork) == held)
+                let word = WorkerStrings.text(held ? "Held" : "Free", language)
+                #expect(lines(frame, WorkerStrings.text("Simulator", language)).count == 1)
+                #expect(frame.has(word))
+                #expect(contrast.map(\.description) == frame.elements.map(\.description))
+            }
         }
     }
 

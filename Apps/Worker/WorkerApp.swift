@@ -53,7 +53,7 @@ struct WorkerOptions: Equatable {
             case "--controls-fixture": guard ControlsFixture.names.contains(value) else { throw Invalid.arguments }; result.controlsFixture = value
             case "--controls-scratch": guard value.hasPrefix("/") else { throw Invalid.arguments }; result.controlsScratch = value
             case "--place-fixture":
-                guard result.placeSample == nil, let fraction = Int(value), let sample = PlaceSample(rawValue: fraction) else {
+                guard result.placeSample == nil, let sample = PlaceSample(rawValue: value) else {
                     throw Invalid.arguments
                 }
                 result.placeSample = sample
@@ -215,12 +215,14 @@ struct WorkerOptions: Equatable {
         }
         guard let capture, let name = serviceFixture else { try export(); return }
         let connection = try await ServiceMenuFixture.connection(name)
-        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name), simulateEnabled: name == "connected-ready")
+        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name), simulateEnabled: name == "connected-ready", sample: placeSample)
             .write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             var record = ServiceMenuFixture.record(name, connection)
-            record.placeFraction = placeSample?.rawValue
+            record.placeFraction = placeSample?.progress
+            record.placeSample = placeSample?.rawValue
+            record.placeFill = placeSample?.fill
             try encoder.encode(record).write(to: URL(fileURLWithPath: stateOutput))
         }
     }

@@ -68,7 +68,7 @@ test fails if a fixture is added and left out.
 | Group | States | What they are drawn from |
 |---|---|---|
 | Idle | 6 | the simulated ready icon, the real menu connected to a stand-in service, its simulator place free; the Settings window of that paired Mac; the fixture menu; readiness; admission |
-| Busy | 8 | two samples of a simulator being acquired, the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
+| Busy | 14 | eight samples of the place filling and draining, the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
 | Paused | 2 | the simulated paused icon and the controls, part-way through a recorded pause |
 | Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 2 | the real menu of a paired Mac the Studio last heard from 35 seconds ago; readiness with no fresh observation for 35 seconds |
@@ -115,7 +115,28 @@ with `--capture` to draw one endpoint. An ordinary capture has no fraction.
 An agent inspected both appearances in `~/BuildDrive/evidence/worker-s26-20261213-163604/index.html`.
 At 0 the place is hollow with an open lock and Free. At 1 it is yellow with a closed lock, Held and
 the supplied job title. The twelve pictures match the corresponding ordinary `service-connected` and
-`service-connected-busy` pictures byte for byte. Live changes remain instantaneous.
+`service-connected-busy` pictures byte for byte. S-26 kept live changes instantaneous.
+
+## A place that fills and drains (S-27)
+
+In the Busy group, follow `place-0`, `place-half`, `place-1` and then `place-release-0`,
+`place-release-half`, `place-release-1`. Pass the part after `place-` to `--place-fixture` with
+`--capture`. The two middle pictures already say Held with the job and Free without it respectively.
+The lock changes with the word. The fill crosses the text in one pass, with different ink on each
+side of the edge. Reduce Motion takes the place straight to its new state. Compare
+`place-reduce-acquire` and `place-reduce-release` to the ordinary held and free menus.
+English records give the sample, elapsed fraction and painted fraction separately.
+
+The live menu changes the fill only between two confirmed current readings. A repeat leaves
+the change alone, a reversal starts where the fill reached and a gap ends the change.
+The first observation after a gap draws immediately. The samples exercise the same interpolation.
+
+An agent inspected both appearances in `~/BuildDrive/evidence/worker-s27-20261213-170827/`.
+See the six `strip-*.png` files and `fill-counts.txt` there. In light appearance the yellow area
+grew from 0 through 40,652 to 85,099 pixels and receded through 27,902 to 0. The free place
+is shorter because it has no job line. In dark appearance the middle counts were 40,648 and
+27,898. Both Reduce Motion samples matched their ordinary endpoints in every exported locale.
+These stills leave perceived smoothness and real host behaviour unmeasured.
 
 ## Menu bar states (S-25)
 
@@ -328,8 +349,7 @@ menu does not draw those two lines either.
 The status the menu opens on still draws its small mark beside Working, Eligible and Unconfirmed, as S-18 left
 it. Two states were added: `service-connected-busy`, a paired Mac whose simulator is held by a supplied job
 (Working), and `service-connected-lease-unknown`, a paired Mac whose lease cannot be read (Can't take work, the
-place hatched). With `service-connected` they show the three places. Motion on the place, filling on acquire and
-draining on release, remains for S-27. S-26 draws the endpoints separately.
+place hatched). With `service-connected` they show the three places. See the S-27 samples above for the fill in motion.
 
 Not in any picture: whether the place reads at a glance, the real menu on a Mac, and the installed menu, which
 this slice did not change or look at.
@@ -464,8 +484,7 @@ title, stage, occupancy, contact and failure evidence; stale, unavailable and un
 idle; a typed Studio address survives the menu's refresh; counts follow each language's own plural rule and
 Japanese has none.
 
-Not tested, and why: Reduce Motion (nothing in the views animates, and SwiftUI offers no way to set it on a
-hosted view); keyboard focus order (it needs a key window on screen). Contrast is held for the palette's
+Keyboard focus order needs an on-screen key window and remains untested. Contrast is held for the palette's
 colours, not for each picture: `PaletteTests` holds text on the surface to 4.5 to 1 in both appearances, and the
 increased-contrast check only requires the same words in the same order.
 

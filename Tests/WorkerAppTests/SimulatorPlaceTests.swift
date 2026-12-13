@@ -34,14 +34,14 @@ private func contact(lease: LeasePresentation, values: SnapshotValues = simulato
                 let expected = try NativeServiceMenuCapture.png(connection: ordinary, language: "en", dark: dark)
                 for _ in 0..<2 {
                     let connection = try await ServiceMenuFixture.connection(sampled)
-                    let frame = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: dark)
+                    let frame = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: dark, sample: options.placeSample)
                     #expect(frame == expected, "Fraction \(fraction), dark \(dark)")
                 }
             }
         }
     }
 
-    @Test func onlyFixtureCapturesCanSampleTheTwoRecordedEndpoints() {
+    @Test func onlyFixtureCapturesCanSampleTheRecordedChanges() {
         let sample = ["--place-fixture", "0"]
         let capture = ["--capture", "/dev/null"]
         for value in ["-1", "2", "0.5", "nan", "inf", "unknown"] {
@@ -52,6 +52,32 @@ private func contact(lease: LeasePresentation, values: SnapshotValues = simulato
             #expect(throws: WorkerOptions.Invalid.self) { try WorkerOptions.parse(other + sample + capture) }
         }
         #expect(throws: WorkerOptions.Invalid.self) { try ServiceCommandOptions.parse(["--service", "capture", "en", "light"] + sample) }
+    }
+
+    @Test func onlyCurrentChangesMoveAndReversalStartsWhereTheFillReached() {
+        func target(_ lease: LeasePresentation, stale: Bool = false, reduced: Bool = false) -> PlaceTarget {
+            PlaceTarget(.of(contact(lease: lease, age: stale ? 35_000_000_000 : 0)), reduced: reduced)
+        }
+        let free = target(.available), held = target(.occupied)
+        for end in [free, held] {
+            #expect(end.fill(from: nil, painted: 0.4, progress: 0) == end.endpoint)
+            #expect(end.fill(from: end, painted: 0.4, progress: 0) == end.endpoint)
+            for gap in [target(.unknown), target(.conflicting), target(.occupied, stale: true), target(.available, stale: true)] {
+                #expect(end.fill(from: gap, painted: 0.4, progress: 0) == end.endpoint)
+                #expect(gap.fill(from: end, painted: 0.4, progress: 0) == gap.endpoint)
+            }
+        }
+        #expect(target(.available, reduced: true).fill(from: held, painted: 1, progress: 0) == 0)
+        #expect(target(.occupied, reduced: true).fill(from: free, painted: 0, progress: 0) == 1)
+        let midway = held.fill(from: free, painted: 0, progress: 0.5)
+        #expect(midway == 0.5)
+        #expect([0, 0.5, 1, 2].map { free.fill(from: held, painted: midway, progress: $0) } == [0.5, 0.25, 0, 0])
+    }
+
+    @Test func staleStudioContactAlsoPreventsMotion() async throws {
+        let stale = try await ServiceMenuFixture.connection("connected-stale")
+        let place = SimulatorPlace.of(stale.readiness)
+        #expect(place.current && !PlaceTarget(place, reduced: false).confirmed)
     }
 
     @Test func eachLeaseHasItsRoleWordAndSymbol() {
