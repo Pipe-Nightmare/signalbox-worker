@@ -21,7 +21,7 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
         /// Runs while the stand-in is "running", after its records are written.
         var during: @Sendable () -> Void = {}
         /// Changes to what is left or returned, for showing what the owner does with a record it should not trust.
-        var invocation: @Sendable (inout [String: String]) -> Void = { _ in }
+        var invocation: @Sendable (inout [String: Any]) -> Void = { _ in }
         var record: @Sendable (inout UnitRunRecord) -> Void = { _ in }
         /// The process the adapter would have started, told to the owner before the run.
         var process: OwnedProcessRecord?
@@ -57,9 +57,11 @@ final class RecordedUnitRunner: UnitRunning, @unchecked Sendable {
         let raw = evidence.appendingPathComponent("test.xcresult")
         // Each attempt gets directories that did not exist before it.
         for directory in [arena, evidence] { guard mkdir(directory.path, 0o700) == 0 else { throw Invalid.storage } }
-        var invocation = ["xctestrun": first.package.appendingPathComponent("payload/" + manifest.xctestrunPath).path,
-                          "simulator": binding.resource.localResourceID, "arena": arena.path, "result": raw.path,
-                          "configuration": manifest.configuration]
+        var invocation: [String: Any] = [
+            "xctestrun": arena.appendingPathComponent("Install/" + manifest.xctestrunPath).path,
+            "simulator": binding.resource.localResourceID, "arena": arena.path, "result": raw.path,
+            "configuration": manifest.configuration, "suites": manifest.partition.testIdentifiers
+        ]
         script.invocation(&invocation)
         let selection: [String: Any] = ["manifestDigest": first.manifestDigest.sha256, "provenanceDigest": first.provenanceDigest.sha256,
                                         "partition": manifest.partition.identifier, "isolation": manifest.partition.bundlePaths]
@@ -412,10 +414,11 @@ enum UnitExecutionFixture {
         let directory = bench.roots.evidence.appendingPathComponent(binding.backendAttemptID.uuidString.lowercased())
         var invocation: [String: String] = [:]
         if let bytes = try? Data(contentsOf: directory.appendingPathComponent("invocation.json")),
-           let fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: String] {
-            invocation = fields.mapValues { value in
+           let fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] {
+            invocation = fields.compactMapValues { $0 as? String }.mapValues { value in
                 ["cache", "arena", "evidence"].reduce(value) { $0.replacingOccurrences(of: root + "/" + $1, with: "<" + $1 + ">") }
             }
+            if let suites = fields["suites"] as? [String] { invocation["suites"] = String(describing: suites) }
         }
         let evidence = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         let attempt = bench.executor.attempts.attempts.first { $0.assignment.identity == binding.attempt }

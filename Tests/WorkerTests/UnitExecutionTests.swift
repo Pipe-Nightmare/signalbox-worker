@@ -77,6 +77,27 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
 
 /// Serialized so this suite's file and process work does not crowd the timed checks in the suites beside it.
 @Suite(.serialized) struct UnitExecutionTests {
+    @Test func recordedInstalledInvocationRequiresItsExactSelectionAndAttempt() {
+        // Relocation rehearsal, with host roots and simulator identity replaced. This tests
+        // the evidence reader alone. It grants no permission to launch a selected suite.
+        let record = Data(#"""
+        {"xctestrun": "/arena/local1/Install/PreparedFixture_Unit_iphonesimulator27.2-arm64-x86_64.xctestrun",
+         "arena": "/arena/local1", "simulator": "fixture-simulator", "result": "/evidence/local1/test.xcresult",
+         "configuration": "Unit", "suites": ["UnitTests/UnitTests"]}
+        """#.utf8)
+        func matches(_ suites: [String], attempt: String = "local1") -> Bool {
+            PartitionExecutor.matchesInvocation(record, arena: URL(fileURLWithPath: "/arena/" + attempt),
+                result: URL(fileURLWithPath: "/evidence/local1/test.xcresult"), simulator: "fixture-simulator",
+                configuration: "Unit", planPath: "PreparedFixture_Unit_iphonesimulator27.2-arm64-x86_64.xctestrun",
+                suites: suites)
+        }
+        #expect(matches(["UnitTests/UnitTests"]))
+        #expect(!matches([]))
+        #expect(!matches(["UnitTests/Other"]))
+        #expect(!matches(["UnitTests/UnitTests", "UnitTests/UnitTests"]))
+        #expect(!matches(["UnitTests/UnitTests"], attempt: "local2"))
+    }
+
     private func prepare(_ scratch: Scratch, script: Script = .init(tests: Fixture.passing), package: Package? = nil,
                        binding: AdmissionBinding = Fixture.binding(),
                        capabilities: @escaping @Sendable () -> WorkerCapabilities? = { ArtifactPackageFixture.capabilities }) throws -> Ready {
@@ -161,10 +182,12 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
             let current = try #require(authorization.authority.snapshot.attempts.first)
             #expect(current.assignment == AttemptAssignment(identity: ready.binding.attempt, owner: Fixture.localOwner) && current.phase == .running)
         }
-        // The invocation record is the closed five fields, every path beneath this bench's owned roots.
-        let invocation = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: ready.evidence + "/invocation.json"))) as? [String: String])
-        #expect(Set(invocation.keys) == ["xctestrun", "simulator", "arena", "result", "configuration"])
-        #expect(invocation["xctestrun"] == object.package.path + "/payload/Fixture.xctestrun" && invocation["xctestrun"]!.hasPrefix(bench.cache.root.path + "/objects/"))
+        // The invocation record is the closed six fields, every path beneath this bench's owned roots.
+        let fields = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: ready.evidence + "/invocation.json"))) as? [String: Any])
+        #expect(Set(fields.keys) == ["xctestrun", "simulator", "arena", "result", "configuration", "suites"])
+        #expect(fields["suites"] as? [String] == ready.package.manifest.partition.testIdentifiers)
+        let invocation = fields.compactMapValues { $0 as? String }
+        #expect(invocation["xctestrun"] == bench.roots.arena.path + "/" + ready.name + "/Install/Fixture.xctestrun")
         #expect(invocation["arena"] == bench.roots.arena.path + "/" + ready.name && invocation["result"] == ready.evidence + "/test.xcresult")
         #expect(invocation["simulator"] == ready.binding.resource.localResourceID && invocation["configuration"] == "Debug")
 
@@ -490,7 +513,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
             let doubts: Set<ExecutionDoubt>
         }
         func script(_ tests: [ResultTest] = Fixture.passing, exit: Int = 0, parse: ResultParseState = .parsed, exited: Bool = true,
-                    invocation: (@Sendable (inout [String: String]) -> Void)? = nil, record: (@Sendable (inout UnitRunRecord) -> Void)? = nil) -> Script {
+                    invocation: (@Sendable (inout [String: Any]) -> Void)? = nil, record: (@Sendable (inout UnitRunRecord) -> Void)? = nil) -> Script {
             var script = Script(tests: tests, exitCode: exit, parseState: parse, processExited: exited)
             if let invocation { script.invocation = invocation }
             if let record { script.record = record }
@@ -550,7 +573,15 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
             Case(name: "an invocation with something extra", script: script(invocation: { $0["extra"] = "-only-testing:Other" }), verdict: .unableToVerify, doubts: [.invocation]),
             Case(name: "an invocation outside the owned roots", script: script(failing, exit: 1, invocation: { $0["arena"] = "/private/tmp/elsewhere" }),
                  verdict: .unableToVerify, doubts: [.invocation]),
-            Case(name: "an invocation of another package", script: script(invocation: { $0["xctestrun"] = $0["xctestrun"]! + ".other" }), verdict: .unableToVerify, doubts: [.invocation]),
+            Case(name: "an invocation of another package", script: script(invocation: {
+                $0["xctestrun"] = ($0["xctestrun"] as? String ?? "") + ".other"
+            }), verdict: .unableToVerify, doubts: [.invocation]),
+            Case(name: "old cache location", script: script(invocation: {
+                $0["xctestrun"] = "/cache/objects/package/payload/Fixture.xctestrun"
+            }), verdict: .unableToVerify, doubts: [.invocation]),
+            Case(name: "wrong suites", script: script(invocation: { $0["suites"] = ["Other/Tests"] }), verdict: .unableToVerify, doubts: [.invocation]),
+            Case(name: "missing suites", script: script(invocation: { $0["suites"] = nil }), verdict: .unableToVerify, doubts: [.invocation]),
+            Case(name: "malformed suites", script: script(invocation: { $0["suites"] = "[]" }), verdict: .unableToVerify, doubts: [.invocation]),
             Case(name: "no invocation record", script: script(record: { unlink($0.resultDirectory.path + "/invocation.json") }), verdict: .unableToVerify, doubts: [.invocation]),
             // Evidence that is not where the result says.
             Case(name: "no raw result", script: script(record: { ArtifactTree.remove($0.resultDirectory.path + "/test.xcresult") }), verdict: .unableToVerify, doubts: [.rawResult]),
@@ -853,8 +884,8 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         #expect(passed.report.verdict == .testsPassed && passed.report.count(.passed) == 3 && passed.reservation == .released && passed.cachePinned == 0)
         #expect(passed.simulatorsStopped == [Fixture.binding().resource.localResourceID] && passed.attemptOutcome == .succeeded && passed.attemptCleanup == .confirmed)
         #expect(passed.evidence == ["invocation.json", "selection.json", "simulator-shutdown.log", "test.log", "test.xcresult"])
-        #expect(passed.invocation["xctestrun"]?.hasPrefix("<cache>/objects/") == true && passed.invocation["xctestrun"]?.hasSuffix("/package/payload/Fixture.xctestrun") == true)
-        #expect(passed.invocation["arena"]?.hasPrefix("<arena>/") == true && passed.invocation["result"]?.hasPrefix("<evidence>/") == true && passed.invocation.count == 5)
+        #expect(passed.invocation["xctestrun"]?.hasPrefix("<arena>/") == true && passed.invocation["xctestrun"]?.hasSuffix("/Install/Fixture.xctestrun") == true)
+        #expect(passed.invocation["arena"]?.hasPrefix("<arena>/") == true && passed.invocation["result"]?.hasPrefix("<evidence>/") == true && passed.invocation.count == 6 && passed.invocation["suites"] == "[]")
         #expect(failed.report.verdict == .testsFailed && failed.report.count(.failed) == 1 && failed.report.exitCode == 1 && failed.attemptOutcome == .testFailed)
         #expect(failed.reservation == .released && failed.attemptCleanup == .confirmed)
         #expect(inconclusive.report.verdict == .unableToVerify && inconclusive.report.doubts.contains(.noTests) && inconclusive.report.exitCode == 2)
