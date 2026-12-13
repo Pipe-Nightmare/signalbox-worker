@@ -244,9 +244,13 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
 
     /// Takes an attempt: this Worker is here now, Core assigns and starts it, and the journal has it before
     /// either counts. Nothing is taken when Core refuses or the journal cannot be written.
-    func begin(_ identity: AttemptIdentity, binding: AdmissionBinding, manifestDigest: String, grant: PriorGrant? = nil) -> AuthorityRefusal? {
+    func begin(_ identity: AttemptIdentity, binding: AdmissionBinding, manifestDigest: String, grant: PriorGrant? = nil,
+               orderID: UUID? = nil) -> AuthorityRefusal? {
         lock.lock(); defer { lock.unlock() }
         guard state == .none || state == .current else { return .journal }
+        if let orderID, record.attempts.contains(where: {
+            $0.orderID == orderID && $0.identity.run.controller == identity.run.controller
+        }) { return .journal }
         advance()
         let now = stamp
         _ = authority.apply(.init(atNanoseconds: now, action: .heartbeat(localOwner.machine)))
@@ -255,7 +259,7 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
             if let rejection = trial.apply(.init(atNanoseconds: now, action: action)).rejection { return .core(rejection) }
         }
         var next = record
-        next.attempts.append(.init(identity: identity, owner: localOwner, binding: binding, manifestDigest: manifestDigest, started: true, grant: grant))
+        next.attempts.append(.init(identity: identity, owner: localOwner, binding: binding, manifestDigest: manifestDigest, started: true, orderID: orderID, grant: grant))
         if let journal {
             do { try journal.store(next) } catch {
                 // A full journal still takes the end of what it holds. Any other failure means it cannot be trusted.

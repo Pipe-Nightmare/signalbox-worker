@@ -779,3 +779,68 @@ private struct AskThenUnavailable: UnitRunning {
         #expect(appears(stand.file("input-closed")))
     }
 }
+
+/// Replay the pinned remote turns with the current authenticated assignment.
+final class PairedChildReplay {
+    private let stand: StandIn
+    let runner: UnitExecutorChild
+    private let starts = Counter()
+    init(_ binding: AdmissionBinding, package: ArtifactPackageFixture.Package, storage: WorkerStorage) throws {
+        stand = try StandIn()
+        let turns = try Recorded.dialogue("remote")
+        let name = binding.backendAttemptID.uuidString.lowercased()
+        let directory = try #require(storage.evidence).appendingPathComponent(name)
+        let arena = try #require(storage.arena).appendingPathComponent(name)
+        let manifest = package.manifest, digest = package.offer.manifestDigest
+        let receipt = ResultReceipt(attempt: binding.attempt, owner: Fixture.localOwner, manifestDigest: digest,
+            candidateTree: manifest.candidateTree, plan: manifest.plan, configuration: manifest.configuration,
+            environment: manifest.environment, parseState: .parsed, bundlePaths: manifest.partition.bundlePaths,
+            tests: [Fixture.test("testOne()")])
+        for turn in turns.adapter {
+            var response = try #require(turn as? [String: Any])
+            if response["binding"] != nil {
+                response["binding"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(binding))
+            }
+            if var record = response["record"] as? [String: Any] {
+                record["receipt"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt))
+                record["manifestDigest"] = ["sha256": digest.sha256]
+                record["provenanceDigest"] = ["sha256": package.offer.provenanceDigest.sha256]
+                record["isolation"] = manifest.partition.bundlePaths
+                record["resultDirectory"] = directory.path
+                response["record"] = record
+            }
+            try stand.reply(recorded: response as NSDictionary)
+        }
+        let invocation: [String: Any] = [
+            "xctestrun": arena.appendingPathComponent("Install/" + manifest.xctestrunPath).path,
+            "simulator": binding.resource.localResourceID, "arena": arena.path,
+            "result": directory.appendingPathComponent("test.xcresult").path,
+            "configuration": manifest.configuration, "suites": manifest.partition.testIdentifiers
+        ]
+        try bytes(invocation).write(to: stand.file("recorded"))
+        let script = StandIn.script.replacingOccurrences(of: "/bin/cat", with: """
+        if [ "$n" = 6 ]; then
+            case "$line" in *'"recorded":true'*) ;; *) exit 4 ;; esac
+            /bin/mkdir -m 700 "$E" "$E/test.xcresult" || exit 4
+            /bin/cp "$D/recorded" "$E/invocation.json"
+            echo 'recorded unit invocation' >> "$E/test.log"
+        fi
+        /bin/cat
+        """)
+        let launch = stand.launch(script, extra: ["E": directory.path])
+        runner = UnitExecutorChild(open: { [starts] in starts.add(); return launch }, timeout: patience,
+                                   checkLeader: StandIn.recordedLeader)
+    }
+    deinit { runner.close() }
+
+    func verify(_ binding: AdmissionBinding, envelope: RunEnvelope, package: ArtifactPackageFixture.Package,
+                object: ArtifactCacheObject) throws {
+        #expect(starts.count == 1)
+        #expect(try decoded(AdmissionBinding.self, stand.owner(0)["binding"]) == binding)
+        let auth = try #require(stand.owner(1)["authorization"] as? NSDictionary)
+        #expect(try decoded(RunEnvelope.self, auth["envelope"]) == envelope)
+        #expect(try decoded(ArtifactRemoteEvidence.self, auth["remoteEvidence"]) == package.offer.remoteEvidence)
+        #expect(auth["package"] as? String == object.package.path)
+        #expect(try stand.owner(6)["recorded"] as? Bool == true)
+    }
+}

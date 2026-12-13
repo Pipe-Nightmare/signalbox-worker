@@ -10,7 +10,7 @@ owed.
 ## What decides
 
 Eligibility belongs to Core's artifact contract, pinned at Core
-`4638947c58f66454081ffd53fe159fa9a020ba0d`: the manifest, its digest, the path rules and
+`21a52e517d7784c2c94d99c7d5a19e3242cf0b11`: the manifest, its digest, the path rules and
 `ArtifactEligibilityPolicy`. The Worker reimplements none of them. It adds the parts
 Core cannot do without a disk: receiving bytes, building the declared tree, re-reading
 that tree, and publishing it.

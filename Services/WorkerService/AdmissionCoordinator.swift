@@ -64,6 +64,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
     private var backend: (any LeaseBackend)?
     private var owner: LeaseOwner?
     private var fenced = false
+    private var executing: AdmissionBinding?
     private var sequence: UInt64 = 0
     private var entries: [UUID: Entry] = [:]
     private var arrival: [UUID] = []
@@ -85,6 +86,9 @@ final class AdmissionCoordinator: @unchecked Sendable {
     func handle(_ request: AdmissionRequest, requestID: UUID, origin: AdmissionOrigin, blockers: [String] = []) -> AdmissionResponse {
         serial.lock(); defer { serial.unlock() }
         let key = request.binding.backendAttemptID
+        if executing?.backendAttemptID == key {
+            return reply(request, requestID, .refused, entry: nil, ["Reservation belongs to a running attempt"])
+        }
         if let entry = entries[key], entry.lastRequestID == requestID {
             // An identical retry gets the original answer; nothing is asked of the backend twice.
             if entry.lastRequest == request, entry.record.origin == origin, let cached = entry.lastResponse { return cached }
@@ -162,10 +166,20 @@ final class AdmissionCoordinator: @unchecked Sendable {
         return journal(&entry, request, requestID, outcome)
     }
 
-    func priorGrant(for binding: AdmissionBinding) -> PriorGrant? {
+    /// Once execution takes the claim, only its owner can release it.
+    func returnToController(_ binding: AdmissionBinding) {
+        serial.lock(); defer { serial.unlock() }
+        if executing == binding { executing = nil }
+    }
+
+    func priorGrant(for binding: AdmissionBinding, taking: Bool = false) -> PriorGrant? {
         serial.lock(); defer { serial.unlock() }
         guard !fenced, let owner, let entry = entries[binding.backendAttemptID],
               entry.record.binding == binding, entry.record.state == .admitted, let token = entry.token else { return nil }
+        if taking {
+            guard executing == nil, entry.record.origin == .controller else { return nil }
+            executing = binding
+        }
         return PriorGrant(binding: binding, owner: owner, token: token)
     }
 
@@ -327,6 +341,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
         do { answer = try LeaseReply.decode(try backend.exchange(try LeaseRequest.release(attempt: key, token: token).line())) }
         catch { fence(key); return .unknown }
         guard answer.token == token, answer.owner == owner, [.released, .quarantined].contains(answer.state) else { return .unknown }
+        if answer.state == .released, executing == binding { executing = nil }
         entry.record.state = answer.state == .released ? .released : .quarantined
         entry.record.diagnostics = Self.diagnostics(answer.blockers)
         entries[key] = entry
