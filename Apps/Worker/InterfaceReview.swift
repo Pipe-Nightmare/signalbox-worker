@@ -122,6 +122,8 @@ enum InterfaceReview {
         .init(family: .paused, kind: .service, fixture: "work-resumed", shows: "The service acknowledged Resume. Testing continues and Pause new work returns."),
         .init(family: .paused, kind: .service, fixture: "connected-paused", shows: "Paused icon with a simulated pause blocking new work on a free Mac."),
         .init(family: .paused, kind: .controls, fixture: "paused", shows: "New work paused while the running partition carries on: Resume, Stop service after current work and Stop current work are offered."),
+        .init(family: .draining, kind: .service, fixture: "work-draining", shows: "The helper acknowledged a drain. The running test can still be stopped separately."),
+        .init(family: .draining, kind: .service, fixture: "work-restarted", shows: "A new service lifetime refuses work until an explicit Resume."),
         .init(family: .draining, kind: .controls, fixture: "draining", shows: "Stopping after current work, with what it is still waiting for: Resume and Stop current work are offered."),
         .init(family: .draining, kind: .drain, fixture: "stop-held", shows: "A stop that cannot finish: the simulator place is not yet released, so the service stays up and says why."),
         .init(family: .draining, kind: .drain, fixture: "drain", shows: "The end of a drain: the failing attempt was collected and reported, then the service stopped."),
@@ -144,6 +146,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .readiness, fixture: "power-loss", shows: "On battery without permission to work on it: Can't take work, with the reason and what would clear it."),
         .init(family: .setupFailure, kind: .readiness, fixture: "lease-unknown", shows: "The simulator lease cannot be read: Can't take work, with the reason and what would clear it, and occupancy unknown."),
         .init(family: .setupFailure, kind: .execution, fixture: "refused", shows: "An order for simulator UI tests is refused, because they are not enabled."),
+        .init(family: .failedAttempt, kind: .service, fixture: "work-stopped", shows: "The interrupted attempt is inconclusive. The service still takes new work."),
         .init(family: .failedAttempt, kind: .execution, fixture: "failed", shows: "A unit partition finished with one failing test, named in full."),
         .init(family: .failedAttempt, kind: .receipt, fixture: "failed", shows: "The same failure with its evidence receipt: the failed test, the raw result and the logs."),
         .init(family: .failedAttempt, kind: .execution, fixture: "inconclusive", shows: "A run that produced no tests: Unable to verify, with the checks not met."),
@@ -218,14 +221,25 @@ final class PreviewServiceTransport: ServiceTransport {
     func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus {
         guard expected == value.sessionID else { throw XPCServiceTransport.Failure.invalidReply }
         let phase: DrainPhase
-        switch (value.mode, action) {
+        let target = WorkerControl.stopTarget(action)
+        let name = target == nil ? action : WorkerControl.stopCurrentWork.rawValue
+        switch (value.mode, name) {
         case (.accepting, "pause"): phase = .paused
-        case (.paused, "resume"): phase = .accepting
+        case (.paused, "resume"), (.draining, "resume"): phase = .accepting
+        case (.accepting, "stopAfterCurrentWork"), (.paused, "stopAfterCurrentWork"):
+            phase = value.activeAttempt == nil ? .stopped : .draining
+        case (_, "stopCurrentWork"):
+            guard let target, target == value.activeAttempt, let mode = value.mode else { throw XPCServiceTransport.Failure.invalidReply }
+            phase = mode
+            value.activeAttempt = nil
+            value.work = ServiceWork(partition: target.partitionID, title: value.work?.title, stage: .result, verdict: .unableToVerify)
         default: throw XPCServiceTransport.Failure.unavailable
         }
         value.mode = phase
-        replies.append(.init(action: action, phase: phase, recorded: true))
-        return DrainStatus(admission: phase == .paused ? .paused : .accepting, phase: phase, recorded: true)
+        value.holds = phase == .draining ? [.attemptRunning, .placeHeld] : []
+        replies.append(.init(action: name, phase: phase, recorded: true))
+        return DrainStatus(admission: phase == .paused ? .paused : phase == .accepting ? .accepting : .draining,
+                           phase: phase, recorded: true, activeAttempt: value.activeAttempt, holds: value.holds ?? [])
     }
     func stopIfIdle() async throws -> Bool { false }
     func close() {}
@@ -271,7 +285,7 @@ enum PlaceSample: String, CaseIterable, Sendable {
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
                         "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused",
-                        "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result"]
+                        "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -297,7 +311,7 @@ enum ServiceMenuFixture {
         case "unavailable": .unavailable
         case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked",
              "connected-stale", "connected-ready", "connected-paused",
-             "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result": .enabled
+             "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped": .enabled
         default: nil
         }
     }
@@ -310,11 +324,22 @@ enum ServiceMenuFixture {
             let stage: ServiceWork.Stage = name == "work-transfer" ? .transfer : name == "work-result" ? .result : .testing
             preview.value.work = ServiceWork(partition: "unit-a", title: busyWork, stage: stage,
                                              verdict: stage == .result ? .testsPassed : nil)
+            if stage == .testing { preview.value.activeAttempt = UnitExecutionFixture.binding(partition: "unit-a").attempt }
             preview.value.mode = .accepting
+            if name == "work-restarted" {
+                preview.value.work = nil
+                preview.value.activeAttempt = nil
+                preview.value.mode = .draining
+            }
             preview.value.recorded = true
         }
         let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration), transport: preview)
         await connection.refresh()
+        if name == "work-draining" { await connection.request(.stopAfterCurrentWork) }
+        if name == "work-stopped" {
+            await connection.request(.stopCurrentWork)
+            await connection.refresh()
+        }
         if name == "work-paused" || name == "work-resumed" { await connection.request(.pause) }
         if name == "work-resumed" { await connection.request(.resume) }
         return connection
@@ -334,7 +359,7 @@ enum ServiceMenuFixture {
     /// held by `busyWork`; or, as the lease-unknown readiness fixture, a lease that cannot be read (S-20).
     static func readiness(_ name: String) -> ReadinessPublication {
         switch name {
-        case "connected-busy", "work-testing", "work-paused", "work-resumed":
+        case "connected-busy", "work-testing", "work-paused", "work-resumed", "work-draining":
             let held = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
                 leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 1, source: "authoritative-fixture")))
                 .collect(policy: ReadinessFixture.policy, batteryAllowed: false)
@@ -352,6 +377,10 @@ enum ServiceMenuFixture {
                 leases: FixtureLeaseReadinessObserver(value: nil)).collect(policy: nil, batteryAllowed: false)
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: blocked, event: base.event, controllerContactAgeNanoseconds: 0)
+        case "work-restarted":
+            let base = ReadinessFixture.publication("capabilities")
+            return .init(report: .init(lease: .available, advice: .blocked, blockers: [.draining]),
+                         event: base.event, controllerContactAgeNanoseconds: 0)
         case "connected-paused":
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: .init(lease: .available, advice: .blocked, blockers: [.paused]),

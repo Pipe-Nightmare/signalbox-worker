@@ -37,7 +37,7 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
     @MainActor static func of(_ connection: ServiceConnection) -> MenuStatus {
         let base = derive(registration: connection.registration, issue: connection.issue, session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
-        if base == .eligible && connection.session?.mode == .paused { return .cannotTakeWork }
+        if base == .eligible, let mode = connection.session?.mode, mode != .accepting { return .cannotTakeWork }
         return base
     }
     /// Contact is stale or lost on either side: the observation this Mac reports, or its last word from the Studio.
@@ -161,9 +161,10 @@ struct MacName: View {
 struct PausedStatus: View {
     let language: String
     let recorded: Bool
+    var phase = DrainPhase.paused
     var body: some View {
-        Text(WorkerStrings.text("New work paused", language)).font(.callout.weight(.medium))
-            .foregroundStyle(Palette.blocker(.paused).color)
+        Text(WorkerStrings.text(phase.label, language)).font(.callout.weight(.medium))
+            .foregroundStyle(Palette.blocker(phase == .draining ? .draining : .paused).color)
         if !recorded {
             Text(WorkerStrings.text("Not recorded — a restart forgets it", language)).font(.caption)
                 .fixedSize(horizontal: false, vertical: true)

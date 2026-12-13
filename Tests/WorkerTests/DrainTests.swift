@@ -160,7 +160,7 @@ private struct Alone {
             }
             #expect(stale.isEmpty)
             #expect(first.owner.localControl("stopCurrentWork") == nil)
-            #expect(first.owner.localControl("stopAfterCurrentWork") == nil)
+            #expect(first.owner.localControl("stopAfterCurrentWork:invalid") == nil)
             let response = try await first.acquire(second)
             #expect(response.state == .blocked && response.diagnostics == ["Paused"])
         }
@@ -182,6 +182,26 @@ private struct Alone {
         #expect(try await restored.acquire(second).state == .admitted)
         #expect(restored.admission.coordinator.finish(second) == .released)
         print("LOCAL_CONTROL restart paused, heartbeat blocked, resumed without policy blocked, policy restored admitted")
+    }
+
+    @Test @MainActor func menuStopRequestsSurviveSeparateServiceLifetimes() async throws {
+        try await UnitExecutionTests().exerciseLocalStops()
+    }
+
+    @Test @MainActor func replayHoldsTheServiceUntilAllReceiptCheckpointsSettle() throws {
+        let scratch = try Scratch()
+        let fixture = try LocalControlFixture(WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.directory())))
+        let drain = try #require(fixture.owner.drain)
+        try #require(drain.beginReplay())
+        try #require(drain.beginReplay())
+        #expect(fixture.owner.localControl("stopAfterCurrentWork")?.holds == [.receiptSending])
+        drain.endReplay()
+        var idle = true
+        fixture.local.stopIfIdle { idle = $0 }
+        #expect(!idle && !fixture.local.state().stopping)
+        drain.endReplay()
+        #expect(fixture.local.state().stopping && drain.status.phase == .stopped)
+        #expect(!drain.beginReplay() && !drain.resume())
     }
 
     @Test @MainActor func pairedCollectionAndEveryUploadSettleOnOneOwner() async throws {

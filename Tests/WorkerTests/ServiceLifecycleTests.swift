@@ -203,6 +203,21 @@ struct ServiceLifecycleTests {
         transport.fail = false; registration.failStop = true; await client.stop()
         #expect(client.registration == .enabled && client.label == "Service stop failed")
     }
+    @Test @MainActor func onlyAnExplicitInstallResumesARegisteredDrain() async throws {
+        let registration = FakeRegistration()
+        let preview = PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot)
+        preview.value.mode = .draining
+        let menu = ServiceConnection(registrar: registration, transport: preview)
+        await menu.refresh()
+        #expect(menu.controls == [.resume] && preview.replies.isEmpty)
+        registration.failInstall = true
+        await menu.install()
+        #expect(preview.replies.isEmpty)
+        registration.failInstall = false
+        await menu.install()
+        #expect(preview.replies.map(\.action) == ["resume"] && menu.session?.mode == .accepting)
+    }
+
     @Test @MainActor func genuineAuthenticatedXPCSharesSupervisorAcrossReconnections() async throws {
         let scratch = try StorageScratch()
         let storage = WorkerStorage(buildDrive: scratch.drive)
@@ -262,6 +277,18 @@ struct ServiceLifecycleTests {
         #expect(MenuBarStatus.of(menu) == .unavailable)
         print("MENU signed pause", pauseReply.phase, "resume", resumeReply.phase,
               "active retained", resumeReply.activeAttempt == binding.attempt)
+        // A later attempt in the same session cannot be stopped by an old menu.
+        let stale = try #require(WorkerControl.stopCurrentWork.request(for: next.attempt))
+        await #expect(throws: (any Error).self) { try await second.localControl(stale) }
+        await menu.request(.stopAfterCurrentWork)
+        #expect(menu.session?.mode == .draining && menu.session?.activeAttempt == binding.attempt)
+        #expect(menu.controls == [.resume, .stopCurrentWork])
+        #expect(try await first.snapshot().mode == .draining)
+        await menu.request(.stopCurrentWork)
+        #expect(menu.session?.mode == .draining && menu.session?.activeAttempt == nil)
+        #expect(authority.journaled.last?.fence == .operatorStopped)
+        #expect(!supervisor.state().stopping)
+        print("SIGNED_STOPS draining, old target refused, exact attempt fenced, cleanup outstanding")
         withExtendedLifetime(delegate) {}
     }
     @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {

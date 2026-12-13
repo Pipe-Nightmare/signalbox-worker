@@ -68,17 +68,17 @@ test fails if a fixture is added and left out.
 | Group | States | What they are drawn from |
 |---|---|---|
 | Idle | 6 | the simulated ready icon, the real menu connected to a stand-in service, its simulator place free; the Settings window of that paired Mac; the fixture menu; readiness; admission |
-| Busy | 14 | eight samples of the place filling and draining, the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
-| Paused | 2 | the simulated paused icon and the controls, part-way through a recorded pause |
-| Draining and stopped | 4 | the controls part-way through a recorded drain; three finished drain replays |
+| Busy | 16 | transfer and testing menus, eight samples of the place filling and draining, the real menu of a paired Mac whose simulator is held; the fixture menu with a job; the controls with work running; two admission replays; an artifact arriving |
+| Paused | 4 | paused and resumed menus, the simulated paused icon and the controls, part-way through a recorded pause |
+| Draining and stopped | 6 | draining and restarted menus, the controls part-way through a recorded drain; three finished drain replays |
 | Stale | 2 | the real menu of a paired Mac the Studio last heard from 35 seconds ago; readiness with no fresh observation for 35 seconds |
 | Offline or out of contact | 4 | readiness after a minute of silence; the fixture menu with an untrusted observation; a lost authorisation; an interrupted upload |
 | Setup failure | 12 | the real menu with no service, with its configuration missing, connected with no link identity, connected with an identity and no Studio, and paired with a lease that cannot be read, and paired with three blockers, its list open; the Settings window with no service; no link identity; a missing runtime; battery power; an unreadable lease; a refused order |
-| Failed or inconclusive attempt | 10 | execution, receipt, recovery and stop-current-work replays |
+| Failed or inconclusive attempt | 11 | stopped attempt menu, execution, receipt, recovery and stop-current-work replays |
 | Long titles | 1 | the fixture menu with a very long supplied title |
 | Storage and permission | 4 | the real menu awaiting macOS approval; three refused artifacts |
 | Pairing | 5 | the Settings window of a Mac with no Studio; identity made, unpaired, a request to compare, paired |
-| Finished work | 5 | an admitted artifact; a passing attempt; held receipts; the end of a pause |
+| Finished work | 6 | completed partition menu, an admitted artifact; a passing attempt; held receipts; the end of a pause |
 
 ### What is real in a picture, and what stands in
 
@@ -157,7 +157,15 @@ and a partition result. In `paused`, testing continues while new work is paused.
 In `resumed`, Pause new work returns. The records include the stand-in service’s
 ordered replies. Compare them with the button and menu icon in each image.
 A stale observation or disconnect marks work last known. Disconnect removes the
-action. The keyboard equivalent is ⇧⌘P in all five languages.
+actions. Pause and Resume use ⇧⌘P in all five languages.
+
+Compare the two stop actions in `service-work-testing`. A drain (⇧⌘D) keeps
+the attempt running in `service-work-draining` and offers Resume. A new lifetime
+in `service-work-restarted` still refuses new work with the place free.
+Stopping only the attempt (⇧⌘.) leaves an inconclusive partition result in
+`service-work-stopped` and removes that action. The menu wraps long button
+labels at its usual width. The exported answers are stand-ins. The separate
+journal replay tests both actions on the service owner.
 
 ## What was changed after looking (S-12)
 

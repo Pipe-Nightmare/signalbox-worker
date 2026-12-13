@@ -335,7 +335,10 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("work-testing", .enabled, "Service connected", .working, "Paired controller"),
             ("work-paused", .enabled, "Service connected", .working, "Paired controller"),
             ("work-resumed", .enabled, "Service connected", .working, "Paired controller"),
-            ("work-result", .enabled, "Service connected", .eligible, "Paired controller")]
+            ("work-result", .enabled, "Service connected", .eligible, "Paired controller"),
+            ("work-draining", .enabled, "Service connected", .working, "Paired controller"),
+            ("work-restarted", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            ("work-stopped", .enabled, "Service connected", .eligible, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -1353,10 +1356,14 @@ extension InterfaceStateTests {
             window.isReleasedWhenClosed = false
             window.contentView = hosting
             defer { window.contentView = nil; window.close() }
-            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "p",
-                charactersIgnoringModifiers: "p", isARepeat: false, keyCode: 35))
-            for action in [WorkerControl.pause, .resume] {
+            let actions: [(WorkerControl, String, UInt16)] = [
+                (.pause, "p", 35), (.resume, "p", 35), (.stopAfterCurrentWork, "d", 2), (.stopCurrentWork, ".", 47)
+            ]
+            for (index, entry) in actions.enumerated() {
+                let (action, character, code) = entry
+                let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: false, keyCode: code))
                 let spoken = WorkerStrings.text(action.label, language)
                 hosting.layoutSubtreeIfNeeded()
                 let nodes = Reader.elements(hosting)
@@ -1364,10 +1371,11 @@ extension InterfaceStateTests {
                 #expect(nodes.contains { $0.role == "AXButton" && $0.label == spoken && $0.enabled }, "\(nodes)")
                 #expect(language == "en" || spoken != action.label)
                 try #require(window.performKeyEquivalent(with: key), "\(language) \(action)")
-                for _ in 0..<20 where menu.admissionAction == action { try await Task.sleep(for: .milliseconds(10)) }
-                #expect(menu.admissionAction == (action == .pause ? .resume : .pause))
+                for _ in 0..<20 where menu.preview?.replies.count == index { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(!menu.controls.contains(action))
+                #expect(menu.preview?.replies.last?.action == action.rawValue)
             }
-            #expect(ServiceMenuFixture.record("shortcut", menu).replies.map(\.action) == ["pause", "resume"])
+            #expect(ServiceMenuFixture.record("shortcut", menu).replies.map(\.action) == actions.map { $0.0.rawValue })
         }
     }
 
