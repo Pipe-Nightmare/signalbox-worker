@@ -11,12 +11,24 @@ enum WorkerServiceIdentity {
         "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
     }
 }
+/// Local display only. Even a passing result belongs to one partition.
+struct ServiceWork: Codable, Equatable, Sendable {
+    enum Stage: String, Codable, Sendable { case transfer, testing, result }
+    let partition: String
+    let title: String?
+    let stage: Stage
+    var verdict: ExecutionVerdict? = nil
+}
+
 struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     let sessionID: UUID
     let processID: Int32
     let activeWorkID: String?
     let stopping: Bool
     var storage: WorkerStorageLocations? = nil
+    var work: ServiceWork?
+    var mode: DrainPhase?
+    var recorded: Bool?
 }
 @objc protocol WorkerServiceRPC {
     func localControl(action: String, session: String, reply: @escaping (Data) -> Void)
@@ -73,8 +85,14 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         Task { @MainActor in reply(await pairingAction(action, payload)) }
     }
     func snapshot(reply: @escaping (Data) -> Void) {
-        // This fixed, bounded record has no user-provided encoding types.
-        reply((try? JSONEncoder().encode(state())) ?? Data())
+        Task { @MainActor in
+            var value = state()
+            let status = authority?.localControl("status")
+            value.work = authority?.work
+            value.mode = status?.phase
+            value.recorded = status?.recorded
+            reply((try? JSONEncoder().encode(value)) ?? Data())
+        }
     }
     /// The one moment this service decides to stop: atomically, only with no work held, and only once.
     private func claimStop() -> Bool {
@@ -157,6 +175,26 @@ struct UnitPermission: Sendable {
         default: return nil
         }
         return drain.status
+    }
+
+    // A product can arrive before admission supplies a label. Never borrow
+    // another reservation's name, or treat the partition ID as a work title.
+    private var transfer: (UUID, ServiceWork)?
+    private var latest: ServiceWork?
+    var work: ServiceWork? {
+        if latest?.stage == .testing { return latest }
+        return transfer?.1 ?? latest
+    }
+
+    func receiving(_ partition: String, request: UUID) {
+        let title = admission?.snapshot().records.first {
+            $0.origin == .controller && $0.state == .admitted && $0.binding.attempt.partitionID == partition
+        }?.label
+        transfer = (request, ServiceWork(partition: partition, title: title, stage: .transfer))
+    }
+
+    func received(_ request: UUID) {
+        if transfer?.0 == request { transfer = nil }
     }
 
     private var receiver = UnitOrderReceiver()
@@ -294,14 +332,19 @@ struct UnitPermission: Sendable {
         let partition = PartitionOrder(command: command, envelope: permission.envelope, offer: offer)
         let started = try executor.submit(partition, selection: selection)
         let context = PairedReceiptContext(order: order, orderID: frame.requestID, pin: peer.fingerprint)
+        let name = reservation.label
+        latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .testing)
         execution = Task {
             let result: PartitionResult
             do { result = try await started.value }
             catch {
+                latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify)
                 // An adapter refusal may leave a reservation but no result.
                 outbox.async { drain.collectionSettled(for: attempt, uploading: false) }
                 throw error
             }
+            latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result,
+                                 verdict: result.report.verdict ?? .unableToVerify)
             let channel = self.transport ?? transport
             outbox.async {
                 do {

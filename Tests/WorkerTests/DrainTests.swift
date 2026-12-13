@@ -115,7 +115,13 @@ private struct Alone {
         if !restarting {
             try RecoveryJournal(directory: #require(storage.journal)).store(.init(controller: AdmissionFixture.controller))
         }
-        local = ServiceSupervisor(storage: storage) {}
+        // A signed menu refresh reads pairing and readiness too. Keep those
+        // calls on the fixture, away from the installed service and Keychain.
+        local = ServiceSupervisor(storage: storage, pairingAction: { _, _ in
+            (try? JSONEncoder().encode(PairingFixture.record(mode: "approved").snapshot)) ?? Data()
+        }, readinessAction: { _, _ in
+            (try? JSONEncoder().encode(ServiceMenuFixture.readiness("connected"))) ?? Data()
+        }) {}
         owner = try ServiceAuthority(storage: storage, owner: restarting ? Fixture.restartedOwner : Fixture.localOwner,
                                      clock: FixtureClock())
         let backend = FixtureLeaseBackend(isDown: { _ in true })

@@ -19,7 +19,14 @@ enum MenuBarStatus: String, Codable, CaseIterable {
     @MainActor static func of(_ connection: ServiceConnection, simulateEnabled: Bool = false) -> Self {
         var contact = connection.readiness
         if simulateEnabled { contact?.executionEnabled = true }
-        return derive(MenuStatus.of(connection), contact: contact)
+        let state = MenuStatus.of(connection)
+        if state == .working || state == .eligible || state == .cannotTakeWork {
+            if connection.session?.mode == .paused { return .paused }
+            if let work = connection.session?.work, work.stage != .result { return .busy }
+            // A sampled paused blocker may lag a signed Resume reply.
+            if connection.session?.mode == .accepting && state == .cannotTakeWork { return .unavailable }
+        }
+        return derive(state, contact: contact)
     }
 
     var symbol: String {

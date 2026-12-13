@@ -35,8 +35,10 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
     }
     /// The status of the menu's own connection, as it stands.
     @MainActor static func of(_ connection: ServiceConnection) -> MenuStatus {
-        derive(registration: connection.registration, issue: connection.issue, session: connection.session,
+        let base = derive(registration: connection.registration, issue: connection.issue, session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
+        if base == .eligible && connection.session?.mode == .paused { return .cannotTakeWork }
+        return base
     }
     /// Contact is stale or lost on either side: the observation this Mac reports, or its last word from the Studio.
     /// Contact nobody has heard of is unknown, not stale.
@@ -152,5 +154,19 @@ struct MacName: View {
     var body: some View {
         Text(name).font(.title3.monospaced().weight(.semibold)).textSelection(.enabled)
             .spoken(line).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A pause blocks new work even when the current job is still running.
+struct PausedStatus: View {
+    let language: String
+    let recorded: Bool
+    var body: some View {
+        Text(WorkerStrings.text("New work paused", language)).font(.callout.weight(.medium))
+            .foregroundStyle(Palette.blocker(.paused).color)
+        if !recorded {
+            Text(WorkerStrings.text("Not recorded — a restart forgets it", language)).font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

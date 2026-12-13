@@ -225,7 +225,11 @@ struct ServiceLifecycleTests {
         try #require(paused.recorded && paused.activeAttempt == binding.attempt && paused.phase == .paused)
         first.close()
         let second = client(); defer { second.close() }
-        #expect(try await second.snapshot() == before)
+        var expected = before
+        #expect(before.mode == .accepting)
+        expected.mode = .paused
+        #expect(try await second.snapshot() == expected)
+        await #expect(throws: (any Error).self) { try await second.localControl("resume", expected: UUID()) }
         let reconnected = try await second.localControl("status")
         #expect(reconnected == paused)
         let next = UnitExecutionFixture.binding(2, run: 2)
@@ -245,6 +249,19 @@ struct ServiceLifecycleTests {
         print("Signed storage fixture", String(decoding: try JSONEncoder().encode(before), as: UTF8.self))
         #expect(before.activeWorkID == "native-xpc-work")
         #expect(try await !second.stopIfIdle())
+        let menu = ServiceConnection(registrar: FakeRegistration(), transport: second)
+        await menu.refresh()
+        try #require(menu.admissionAction == .pause)
+        await menu.request(.pause)
+        let pauseReply = try await first.localControl("status")
+        #expect(menu.admissionAction == .resume && pauseReply.phase == .paused && pauseReply.recorded)
+        #expect(MenuBarStatus.of(menu) == .paused)
+        await menu.request(.resume)
+        let resumeReply = try await first.localControl("status")
+        #expect(menu.admissionAction == .pause && resumeReply.phase == .accepting && resumeReply.recorded)
+        #expect(MenuBarStatus.of(menu) == .unavailable)
+        print("MENU signed pause", pauseReply.phase, "resume", resumeReply.phase,
+              "active retained", resumeReply.activeAttempt == binding.attempt)
         withExtendedLifetime(delegate) {}
     }
     @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {

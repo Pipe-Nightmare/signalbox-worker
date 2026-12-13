@@ -10,8 +10,11 @@ implies another.
 | **Stop current work** | The running attempt loses its authority now. Its tests are stopped, it is inconclusive, and everything it left is kept. It pauses nothing. |
 | **Resume** | Work is taken again, subject to readiness and the one simulator place. |
 
-The signed local client can read status, pause and resume. The menu does not
-offer these actions yet. The two stop requests remain fixture controls. No real
+The menu offers Pause new work or Resume (⇧⌘P) when the signed local service
+reports an accepting or paused mode. An outstanding request disables the button.
+Only the reply changes the mode. A lost connection removes the action until the
+next snapshot, and a replacement session must be read before it can be changed.
+An unrecorded pause warns that a restart will forget it. The two stop requests remain fixture controls. No real
 host has been activated or accepted. See [acceptance](ACCEPTANCE.md).
 
 These controls reach this Worker's own admissions and nothing else. They cancel nothing
@@ -144,7 +147,7 @@ presentation can retry kept bytes without collecting them again. See the
 
 ## Limits
 
-- The menu still offers only Stop idle service. The local endpoint refuses both
+- Settings still offers only Stop idle service. The local endpoint refuses both
   new stop actions. It cannot stop the service on behalf of a drain.
 - A stop cannot complete while a reservation remains quarantined or held.
 - No real service has been paused or stopped this way.

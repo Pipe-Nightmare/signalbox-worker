@@ -205,3 +205,84 @@ extension MenuStatusTests {
         }
     }
 }
+
+extension MenuStatusTests {
+    @Test func oneTitleAndOnlyAPartitionVerdict() async throws {
+        for (name, stage, icon) in [
+            ("transfer", "Receiving artifact", MenuBarStatus.busy), ("testing", "Testing", .busy),
+            ("paused", "Testing", .paused), ("resumed", "Testing", .busy),
+            ("result", "Partition · Tests passed", .unavailable)
+        ] {
+            let menu = try await ServiceMenuFixture.connection("work-" + name)
+            let record = ServiceMenuFixture.record(name, menu)
+            let work = try #require(menu.lastWork)
+            #expect(work.title == ServiceMenuFixture.busyWork)
+            #expect(LiveWorkerControls.stage(work, language: "en") == stage)
+            #expect(MenuBarStatus.of(menu) == icon)
+            #expect(menu.admissionAction == (name == "paused" ? .resume : .pause))
+            let count = name == "resumed" ? 2 : name == "paused" ? 1 : 0
+            #expect(record.replies.map(\.action) == Array(["pause", "resume"].prefix(count)))
+            #expect(record.replies.map(\.phase) == Array([DrainPhase.paused, .accepting].prefix(count)))
+            #expect(record.replies.allSatisfy { $0.recorded })
+            menu.disconnect()
+            #expect(menu.lastWork == work && menu.admissionAction == nil && MenuBarStatus.of(menu) == .unavailable)
+            await menu.request(.pause)
+            #expect(ServiceMenuFixture.record(name, menu).replies == record.replies)
+        }
+    }
+
+    @Test func changesWaitForTheReplyAndIgnoreDuplicatesAndLateReplies() async throws {
+        let transport = WaitingControl()
+        let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: transport)
+        await menu.refresh()
+        await menu.request(.resume)
+        await menu.request(.stopCurrentWork)
+        let first = Task { await menu.request(.pause) }
+        try await transport.waitForRequest()
+        await menu.request(.pause)
+        #expect(menu.admissionAction == .pause && MenuBarStatus.of(menu) == .unavailable)
+        transport.answer(.success(.init(admission: .paused, phase: .paused, recorded: false)))
+        await first.value
+        #expect(menu.admissionAction == .resume && MenuBarStatus.of(menu) == .paused && menu.session?.recorded == false)
+        let next = Task { await menu.request(.resume) }
+        try await transport.waitForRequest()
+        #expect(menu.admissionAction == .resume && MenuBarStatus.of(menu) == .paused)
+        menu.disconnect()
+        transport.answer(.success(.init(recorded: true)))
+        await next.value
+        #expect(menu.session == nil && menu.admissionAction == nil && transport.actions == ["pause", "resume"])
+        await menu.refresh()
+        let failed = Task { await menu.request(.pause) }
+        try await transport.waitForRequest()
+        transport.answer(.failure(XPCServiceTransport.Failure.unavailable))
+        await failed.value
+        #expect(menu.session == nil && menu.issue != nil && menu.admissionAction == nil)
+    }
+}
+
+private final class WaitingControl: ServiceTransport {
+    @MainActor var actions: [String] = []
+    @MainActor private var pending: CheckedContinuation<DrainStatus, Error>?
+    func snapshot() async throws -> ServiceSessionSnapshot {
+        var value = PreviewServiceTransport.session
+        value.mode = .accepting
+        return value
+    }
+    func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
+        try PairingFixture.record(mode: "approved").snapshot
+    }
+    func readiness(action: String, payload: Data) async throws -> ReadinessPublication {
+        ServiceMenuFixture.readiness("connected")
+    }
+    func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus {
+        actions.append(action)
+        return try await withCheckedThrowingContinuation { pending = $0 }
+    }
+    @MainActor func waitForRequest() async throws {
+        for _ in 0..<100 where pending == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(pending != nil)
+    }
+    @MainActor func answer(_ result: Result<DrainStatus, Error>) { pending?.resume(with: result); pending = nil }
+    func stopIfIdle() async throws -> Bool { false }
+    func close() {}
+}
