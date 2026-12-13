@@ -166,18 +166,34 @@ private func stored(_ role: Palette, dark: Bool, in image: NSBitmapImageRep) thr
 /// stop a few steps short of its colour (measured: `#969CA4` drawn for `#9BA1A8`, dark). The mix keeps the
 /// role's own tint, so text in the text colour, which is neutral, is not taken for a caption.
 /// `on` names what the role is drawn on, the surface unless said otherwise (a symbol on the held fill).
-private func pixels(_ image: NSBitmapImageRep, of role: Palette, on base: Palette = .surface, dark: Bool, coverage: Double = 1) throws -> [(x: Int, y: Int)] {
+private func pixels(_ image: NSBitmapImageRep, of role: Palette, on base: Palette = .surface, dark: Bool, coverage: Double = 1, band: Range<Int>? = nil) throws -> [(x: Int, y: Int)] {
     let target = try stored(role, dark: dark, in: image), ground = try stored(base, dark: dark, in: image)
     let span = (0..<3).map { target[$0] - ground[$0] }, length = span.reduce(0) { $0 + $1 * $1 }
     let data = try #require(image.bitmapData)
+    // The same drawing is checked for several roles. Keep the channel arithmetic
+    // scalar so the scan allocates only for matches, not for every pixel.
+    let (r, g, b) = (ground[0], ground[1], ground[2])
+    let (dr, dg, db) = (span[0], span[1], span[2])
+    let tolerance = Double(pixelTolerance) + 0.5
+    let width = image.pixelsWide, stride = image.samplesPerPixel, rowBytes = image.bytesPerRow
     var found: [(x: Int, y: Int)] = []
-    for y in 0..<image.pixelsHigh {
-        for x in 0..<image.pixelsWide {
-            let offset = y * image.bytesPerRow + x * image.samplesPerPixel
-            let seen = (0..<3).map { Double(data[offset + $0]) }
-            let covered = coverage >= 1 ? 1 : min(1, (0..<3).reduce(0) { $0 + (seen[$1] - ground[$1]) * span[$1] } / length)
-            guard covered >= coverage else { continue }
-            if (0..<3).allSatisfy({ abs(seen[$0] - (ground[$0] + covered * span[$0])) <= Double(pixelTolerance) + 0.5 }) { found.append((x, y)) }
+    for y in band ?? (0..<image.pixelsHigh) {
+        let row = data.advanced(by: y * rowBytes)
+        for x in 0..<width {
+            let offset = x * stride
+            let red = Double(row[offset]), green = Double(row[offset + 1]), blue = Double(row[offset + 2])
+            let covered: Double
+            if coverage >= 1 {
+                covered = 1
+            } else {
+                let projection = (red - r) * dr + (green - g) * dg + (blue - b) * db
+                covered = min(1, projection / length)
+            }
+            guard covered >= coverage,
+                  abs(red - (r + covered * dr)) <= tolerance,
+                  abs(green - (g + covered * dg)) <= tolerance,
+                  abs(blue - (b + covered * db)) <= tolerance else { continue }
+            found.append((x, y))
         }
     }
     return found
@@ -194,7 +210,7 @@ private func lines(_ drawn: Drawn, _ words: String) -> [Element] { drawn.element
 /// How many pixels in a line's rows are drawn in a role, words found by their tint as captions are.
 private func inked(_ drawn: Drawn, _ line: Element, _ role: Palette, dark: Bool) throws -> Int {
     let band = rows(line, in: drawn)
-    return try pixels(drawn.image, of: role, dark: dark, coverage: 0.6).filter { band.contains($0.y) }.count
+    return try pixels(drawn.image, of: role, dark: dark, coverage: 0.6, band: band).count
 }
 /// The smallest box holding a set of pixels.
 private struct Box {
