@@ -133,7 +133,7 @@ final class PairingStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let frame = try ControlFrameCodec.authorize(bytes, approval: approval, peer: peer)
         // Simulator admission is a reservation only. A paired peer still cannot execute, pause or cancel.
-        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .productOffer].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
+        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .renewAttempt, .invalidateAttempt, .productOffer].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
         return frame
     }
 }

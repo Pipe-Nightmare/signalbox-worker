@@ -391,7 +391,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
 /// The service's one admission owner. Requests reach it only over the paired controller
 /// channel; there is no local route yet because no native owner can vouch for a local run.
 @MainActor final class AdmissionService {
-    private let coordinator: AdmissionCoordinator
+    let coordinator: AdmissionCoordinator
     private let queue = DispatchQueue(label: "com.signalbox.worker.admission")
     /// Unknown readiness blocks; the composition supplies the service's current reasons.
     var blockers: () -> [String] = { ["Observation unknown"] }

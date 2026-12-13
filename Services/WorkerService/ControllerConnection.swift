@@ -230,6 +230,7 @@ final class ControllerConnection: @unchecked Sendable {
     private var peer: PresentedController?
     let worker: WorkerIdentity
     init(store: PairingStore, dialer: any ControllerDialing, worker: WorkerIdentity) { self.store = store; self.dialer = dialer; self.worker = worker }
+    func fresh() -> ControllerConnection { .init(store: store, dialer: dialer, worker: worker) }
     private static func nonce() throws -> Data {
         var bytes = [UInt8](repeating: 0, count: PairingCode.nonceBytes)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw PairingFailure.unavailable }
@@ -353,7 +354,7 @@ final class ControllerConnection: @unchecked Sendable {
     private var connected = false
     private var lastContactNanoseconds: UInt64?
     var artifactCache: ArtifactCache?
-    var onControl: (ControlFrame) async throws -> Void = { _ in }
+    var onControl: (ControlFrame, ProductLane) async throws -> Void = { _, _ in }
     var onDisconnect: () async -> Void = {}
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
     private let worker: WorkerIdentity
@@ -400,7 +401,10 @@ final class ControllerConnection: @unchecked Sendable {
                 let value = try JSONDecoder().decode(ControllerAddress.self, from: payload); try value.validate()
                 loop?.cancel(); loop = nil; connected = false; address = value
                 await onDisconnect()
-                try await connection.begin(value); issue = nil
+                connection.close()
+                let enrolling = connection.fresh()
+                self.connection = enrolling
+                try await enrolling.begin(value); issue = nil
             case "approve":
                 let token = try JSONDecoder().decode(UUID.self, from: payload)
                 try store.approve(token: token)
@@ -454,11 +458,16 @@ final class ControllerConnection: @unchecked Sendable {
     func shutdown() { loop?.cancel(); loop = nil; connected = false; connection?.close() }
     private func start() {
         loop?.cancel()
-        guard let address, let connection else { return }
+        guard let address, let previous = connection else { return }
+        // A cancelled read or dial must never install or close its successor's streams.
+        previous.close()
+        let connection = previous.fresh()
+        self.connection = connection
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 do {
                     try await connection.reconnect(address)
+                    try Task.checkCancellation()
                     let products = try connection.productLane(cache: self?.artifactCache)
                     defer { products.cancel() }
                     self?.connected = true
@@ -466,12 +475,16 @@ final class ControllerConnection: @unchecked Sendable {
                     while !Task.isCancelled {
                         let frame = try await connection.receiveControl()
                         try Task.checkCancellation()
-                        if try !products.route(frame, capabilities: ReadinessService.shared.artifactCapabilities) {
-                            try await self?.onControl(frame)
-                        }
+                        try await self?.onControl(frame, products)
+                        try Task.checkCancellation()
                         self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     }
-                } catch { self?.connected = false; connection.close(); await self?.onDisconnect() }
+                } catch {
+                    connection.close()
+                    guard !Task.isCancelled else { return }
+                    self?.connected = false
+                    await self?.onDisconnect()
+                }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
             connection.close()
@@ -497,14 +510,30 @@ final class ControllerConnection: @unchecked Sendable {
         self.store = store; self.worker = worker; self.cache = cache
     }
 
-    func cancel() { delivery?.cancel() }
+    private var cancelled = false
+    func cancel() { cancelled = true; delivery?.cancel() }
 
-    func route(_ frame: ControlFrame, capabilities: WorkerCapabilities?) throws -> Bool {
+    /// The artifact receiver and attempt authority use the same stream presentation.
+    func route(_ frame: ControlFrame, capabilities: WorkerCapabilities?, service: ServiceAuthority? = nil) throws -> Bool {
+        guard !cancelled else { throw PairingFailure.closed }
         switch frame.operation {
         case .presentController:
             guard paired == nil else { throw PairingFailure.wrongOperation }
-            paired = try PairedAuthority(presentation: ControlFrameCodec.encode(frame),
-                                         approval: .approved(store.pin()), peer: peer)
+            let approval = ControllerApproval.approved(try store.pin())
+            let presentation = try PairedAuthority(presentation: ControlFrameCodec.encode(frame), approval: approval, peer: peer)
+            try service?.receive(frame, presentation: presentation, peer: peer, approval: approval)
+            paired = presentation
+        case .renewAttempt, .invalidateAttempt:
+            guard let paired, let service else { throw PairingFailure.wrongOperation }
+            try service.receive(frame, presentation: paired, peer: peer, approval: .approved(store.pin()))
+        case .admissionRequest(let request):
+            // Legacy 1.2 reservations do not present an epoch separately. Once
+            // recorded, another epoch must present before it can take new work.
+            if [.acquire, .poll].contains(request.action.kind),
+               let known = service?.supervisor?.snapshot.controller, known != peer.identity {
+                throw PairingFailure.wrongOperation
+            }
+            return false
         case .productOffer:
             guard let paired, let cache, delivery == nil else { throw PairingFailure.wrongOperation }
             let transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,

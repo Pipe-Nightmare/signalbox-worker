@@ -77,6 +77,8 @@ struct JournaledAttempt: Codable, Equatable, Sendable {
     var started: Bool
     /// Missing on legacy records. Such a claim stays stranded.
     var grant: PriorGrant?
+    /// Audit only. No deadline or permission survives a service restart.
+    var renewalSequence: UInt64?
     var finished = false
     var outcome: AttemptOutcome?
     /// Nil when the attempt ended by reporting its own result while Core still held it as current.

@@ -209,3 +209,17 @@ the existing adapter pin at `9975a357cbc1db0c9be42d2d1e289b3c70087142`.
 `UnitExecutionTests` covers the installed path and ordered selection. Core stays
 at `4638947c58f66454081ffd53fe159fa9a020ba0d`. No service wiring, admission,
 project, launch or pin change. The paired order remains with S-35.
+
+## S-33 paired authority handoff
+
+The sole W1 worker held W0 serially at `ce2932832cd39350fb07699cc20e5daca8b35eb3`.
+`ServiceLifecycle.swift` opens `ServiceAuthority` on the S-29 journal, sharing
+`AdmissionService.coordinator` for prior claims. The paired route in
+`ControllerConnection.swift` passes one authenticated lane to `onControl`.
+`PairingStore` admits the two additional operations. `AuthoritySupervisor`
+retains Core’s receiver and `RecoveryJournal` records the last accepted renewal
+sequence. See [recovery](RECOVERY.md) and the signed `RecoveryTests` replay.
+S-35 must share this authority, local owner, cache and admission coordinator.
+No project, signing, menu, RPC or pin changes. Core
+`4638947c58f66454081ffd53fe159fa9a020ba0d` includes the S-09 contract.
+No live dispatch or paired-host acceptance.

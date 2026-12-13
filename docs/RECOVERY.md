@@ -5,11 +5,30 @@ the attempt is fenced: its own test process is stopped, whatever it reports afte
 not a result, and the simulator place it held comes back only when its cleanup is
 confirmed.
 
-Construction only. Nothing in the service constructs a supervisor or an executor, no
-controller route renews or replaces an attempt, and no real process, lease or Studio has
-been involved. Every check here ran against recorded invocations, stand-in service
-lifetimes and harmless local processes. See [acceptance](ACCEPTANCE.md) for what is
-still owed.
+The signed helper now owns recovery and receives paired controller messages.
+Tests use recorded controller streams, lease transcripts and harmless local processes.
+Ordering and execution remain disabled. See [acceptance](ACCEPTANCE.md) for the
+separate live checks.
+
+## Service startup and paired authority
+
+The service locks its private journal in the [owned storage](INSTALLATION.md)
+directory before admitting work. On restart it restores the last controller,
+fences unfinished attempts and checks earlier claims through the same pinned
+backend used for admission. A missing storage root, unreadable record, unconfirmed
+cleanup or recorded pause blocks new work. A first installation waits for the
+authenticated controller to identify itself before creating a record.
+An empty journal allows protocol 1.2 reservations, which cannot start an attempt.
+Once an epoch is recorded, a different epoch must present before acquiring or polling.
+
+One protocol 1.3 presentation on the authenticated control stream identifies
+the controller for both product transfer and attempt authority. Reconnecting
+changes the presentation identifier. The supervisor retains Core’s highest
+accepted renewal sequence per attempt across connections in that epoch.
+A successful renewal writes its sequence before extending the in-memory deadline.
+The sequence on disk is evidence only. Restart never reinstates a deadline.
+A matching invalidation immediately withholds the attempt's result and records
+the fence. No control message orders tests or permits a remote process operation.
 
 ## What decides
 
@@ -177,14 +196,11 @@ What is never done:
 
 - A legacy journal without the grant fingerprint cannot recover a stranded claim.
   Missing evidence, a reused process number or uncertain shutdown keeps capacity
-  unavailable. The startup route is still pending in S-33.
+  unavailable.
 - The pinned adapter reports its group before launch through
   [the owner dialogue](EXECUTION.md#during-a-run). If its leader disappeared but
   descendants remain, the Worker signals nothing and keeps the reservation.
   An interrupted dialogue with no recorded process still needs owner review.
-- Nothing presents the controller, renews an attempt or invalidates one outside the
-  tests. Those calls belong to the controller route, which is not built.
-- No journal location is chosen for production.
 - A fenced attempt's Core record after a restart reads as invalidated, whatever the
   original reason; the journal keeps the reason.
 - Pause, drain and stop are in [their own guide](DRAIN.md). A service that is stopping
