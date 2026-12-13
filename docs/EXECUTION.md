@@ -181,9 +181,11 @@ A result is not taken as this attempt's, so neither its pass nor its failure cou
 its receipt names another attempt, owner, manifest, candidate or environment; when its
 selection is not the admitted bundles; when its result directory is not this attempt's
 own directory beneath the evidence root; or when the adapter's invocation record is
-anything other than its five fixed fields naming this attempt's own package, simulator,
-arena and result. The adapter now records the installed copy and selected suites.
-The Worker still rejects that record pending [B-13](issues/B-13.md).
+missing or differs from the six fields the Worker expects. The simulator comes from
+the reservation. The attempt owns the arena and result paths. The installed test plan
+must be at the manifest path under that arena’s `Install/` directory. The configuration
+and ordered suite list must match the admitted manifest exactly, including an empty
+list for a whole residual run. Selected-suite admission still waits for S-35.
 
 A claimed pass also fails to stand when no test ran, when every test in an expected
 bundle was skipped, when an expected bundle is missing or an unexpected one appears, when

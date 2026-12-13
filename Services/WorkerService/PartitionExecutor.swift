@@ -4,7 +4,7 @@ import SignalboxCore
 // Runs one admitted unit partition through the verifier's execution adapter and reports what came back.
 //
 // The adapter is claude-config's `UnitExecutor` (`scripts/PreparedArtifacts`, result `verifier-unit-execution-v1`,
-// commit 139fd6b). It owns the fixed `xcodebuild … test-without-building` invocation, the test process group and
+// commit 9975a35). It owns the fixed `xcodebuild … test-without-building` invocation, the test process group and
 // the result extraction. This file is the native owner around it. It decides whether an order may run at all,
 // answers the adapter's four owner questions from this service's own cache, reservation and Core attempt
 // authority, and checks the returned result against what was admitted. It holds no command, argument list,
@@ -355,7 +355,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         case .localPointerUI: throw ExecutionRefusal.pointerUI
         case .attachedPhysicalDevice: throw ExecutionRefusal.physicalDevice
         }
-        // The landed adapter runs the whole residual unit selection only; it carves nothing.
+        // Keep admission residual-only until the paired order and discovery handoff (S-35).
         guard manifest.partition.isResidual, manifest.partition.testIdentifiers.isEmpty,
               manifest.partition.excludedTestIdentifiers.isEmpty else { throw ExecutionRefusal.selectionUnsupported }
         let offer = order.offer, record = object.record, envelope = order.envelope
@@ -426,16 +426,24 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         return (doubts, raw)
     }
 
-    /// The adapter's invocation record is the whole of what it was asked to run: five fixed fields, each
-    /// naming this attempt's own package, simulator, arena and result. Anything else is not its record.
+    /// Derive every expected field from the admitted work and local roots, never the returned record.
     private func invocationIsClosed(_ directory: URL, _ raw: URL, _ active: Active) -> Bool {
-        guard let bytes = try? ArtifactTree.bytes(directory.appendingPathComponent("invocation.json").path, limit: 65_536),
-              let fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: String] else { return false }
-        let name = active.binding.backendAttemptID.uuidString.lowercased()
-        return fields == ["xctestrun": active.object.package.appendingPathComponent("payload/" + active.manifest.xctestrunPath).path,
-                          "simulator": active.binding.resource.localResourceID,
-                          "arena": roots.arena.appendingPathComponent(name).path, "result": raw.path,
-                          "configuration": active.manifest.configuration]
+        guard let bytes = try? ArtifactTree.bytes(directory.appendingPathComponent("invocation.json").path, limit: 65_536)
+        else { return false }
+        let arena = roots.arena.appendingPathComponent(active.binding.backendAttemptID.uuidString.lowercased())
+        return Self.matchesInvocation(bytes, arena: arena, result: raw, simulator: active.binding.resource.localResourceID,
+                                      configuration: active.manifest.configuration, planPath: active.manifest.xctestrunPath,
+                                      suites: active.manifest.partition.testIdentifiers)
+    }
+
+    static func matchesInvocation(_ bytes: Data, arena: URL, result: URL, simulator: String,
+                                  configuration: String, planPath: String, suites: [String]) -> Bool {
+        guard var fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let selected = fields.removeValue(forKey: "suites") as? [String], selected == suites,
+              let strings = fields as? [String: String] else { return false }
+        return strings == ["xctestrun": arena.appendingPathComponent("Install/" + planPath).path,
+                           "simulator": simulator, "arena": arena.path, "result": result.path,
+                           "configuration": configuration]
     }
 
     // MARK: The adapter's owner questions

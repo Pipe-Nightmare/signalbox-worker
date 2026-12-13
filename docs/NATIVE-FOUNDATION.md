@@ -200,3 +200,12 @@ The execution owner, journal supervisor, process inspector and its fixture now
 support the [pinned v3 handoff](EXECUTION.md#the-pinned-adapter-child).
 Seven recordings belong only to the hosted tests. The service composition, Core
 and lease pins, signing and rollout stay unchanged. No host was activated.
+
+## B-13 — Check the installed invocation
+
+The sole W1 worker held W0 serially on `e495fd78e0babc34865d6be7e020060d7ab8f100`.
+`PartitionExecutor` and the recorded runner now use the six-field invocation from
+the existing adapter pin at `9975a357cbc1db0c9be42d2d1e289b3c70087142`.
+`UnitExecutionTests` covers the installed path and ordered selection. Core stays
+at `4638947c58f66454081ffd53fe159fa9a020ba0d`. No service wiring, admission,
+project, launch or pin change. The paired order remains with S-35.
