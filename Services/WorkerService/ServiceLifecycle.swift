@@ -19,6 +19,7 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     var storage: WorkerStorageLocations? = nil
 }
 @objc protocol WorkerServiceRPC {
+    func localControl(action: String, session: String, reply: @escaping (Data) -> Void)
     func snapshot(reply: @escaping (Data) -> Void)
     func readiness(action: String, payload: Data, reply: @escaping (Data) -> Void)
     func pairing(action: String, payload: Data, reply: @escaping (Data) -> Void)
@@ -45,6 +46,16 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         self.storage = storage
         self.processID = processID; self.terminateSelf = terminateSelf; self.pairingAction = pairingAction; self.readinessAction = readinessAction
     }
+    // Installed only by the helper. The listener checks both uid and code identity
+    // before exporting this object. No paired frame is forwarded to this entry.
+    @MainActor weak var authority: ServiceAuthority?
+    func localControl(action: String, session: String, reply: @escaping (Data) -> Void) {
+        Task { @MainActor in
+            guard session == sessionID.uuidString, let status = authority?.localControl(action) else { reply(Data()); return }
+            reply((try? JSONEncoder().encode(status)) ?? Data())
+        }
+    }
+
     func state() -> ServiceSessionSnapshot {
         lock.lock(); defer { lock.unlock() }
         return .init(sessionID: sessionID, processID: processID, activeWorkID: activeWorkID, stopping: stopping, storage: storage?.locations)
@@ -128,6 +139,26 @@ struct UnitPermission: Sendable {
     private let runner: any UnitRunning
     private let simulator: any OwnedSimulatorStopping
     private var admission: AdmissionCoordinator?
+    private(set) var drain: DrainController?
+
+    /// There is no controller identity to journal on a new installation until
+    /// the first authenticated presentation. Reconnecting never replaces this owner.
+    private func bindDrain() {
+        guard drain == nil, let supervisor, let admission else { return }
+        drain = DrainController(supervisor: supervisor, admission: admission, stopService: { false })
+    }
+
+    func localControl(_ action: String) -> DrainStatus? {
+        guard let drain else { return nil }
+        switch action {
+        case "status": break
+        case "pause": guard drain.status.phase != .draining, drain.pause() else { return nil }
+        case "resume": guard drain.resume() else { return nil }
+        default: return nil
+        }
+        return drain.status
+    }
+
     private var receiver = UnitOrderReceiver()
     private(set) var execution: Task<PartitionResult, Error>?
 
@@ -139,9 +170,9 @@ struct UnitPermission: Sendable {
     func attach(_ channel: PairedReceiptTransport) {
         transport?.cancel()
         transport = channel
-        guard let supervisor, let evidence = storage.evidence else { return }
+        guard let supervisor, let drain, let evidence = storage.evidence else { return }
         outbox.async {
-            ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).resume()
+            ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).resume(afterEach: drain.uploadSettled)
         }
     }
 
@@ -228,6 +259,7 @@ struct UnitPermission: Sendable {
             else { throw AuthorityRefusal.core(.notActive) }
             return
         }
+        bindDrain()
         if previous != supervisor?.snapshot.controller { receiver = UnitOrderReceiver() }
     }
 
@@ -237,7 +269,7 @@ struct UnitPermission: Sendable {
                 record: ArtifactCacheRecord, observed: WorkerCapabilities) throws {
         guard case .unitOrder(let order) = frame.operation, let permission, let transport,
               worker == owner.machine, permission.allows(order, on: worker),
-              let supervisor, supervisor.snapshot.controller == paired.controller, canAdmit,
+              let supervisor, let drain, supervisor.snapshot.controller == paired.controller, canAdmit,
               let admission, let reservation = admission.snapshot().records.first(where: {
                   $0.origin == .controller && $0.state == .admitted && $0.binding.attempt == order.binding.attempt
               }), let arena = storage.arena, let evidence = storage.evidence,
@@ -263,16 +295,24 @@ struct UnitPermission: Sendable {
         let started = try executor.submit(partition, selection: selection)
         let context = PairedReceiptContext(order: order, orderID: frame.requestID, pin: peer.fingerprint)
         execution = Task {
-            let result = try await started.value
+            let result: PartitionResult
+            do { result = try await started.value }
+            catch {
+                // An adapter refusal may leave a reservation but no result.
+                outbox.async { drain.collectionSettled(for: attempt, uploading: false) }
+                throw error
+            }
             let channel = self.transport ?? transport
             outbox.async {
                 do {
                     var receipt = try ResultCollector(evidenceRoot: evidence).collect(result, order: partition)
                     receipt.paired = context
-                    ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).upload(receipt)
+                    drain.collectionSettled(for: attempt, uploading: true)
+                    let uploader = ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor)
+                    drain.uploadSettled(uploader.upload(receipt))
                 } catch {
                     // Foreign results cannot be attributed to this order. Preserve them locally.
-                    return
+                    drain.collectionSettled(for: attempt, uploading: false)
                 }
             }
             return result
@@ -281,11 +321,18 @@ struct UnitPermission: Sendable {
     }
 
     static func connect(_ pairing: PairingService, authority: ServiceAuthority?, admission: AdmissionService,
-                        capabilities: @escaping @MainActor () -> WorkerCapabilities? = { ReadinessService.shared.artifactCapabilities }) {
+                        local: ServiceSupervisor? = nil, readiness: ReadinessService? = nil,
+                        capabilities: (@MainActor () -> WorkerCapabilities?)? = nil) {
+        let readiness = readiness ?? ReadinessService()
+        let capabilities = capabilities ?? { readiness.artifactCapabilities }
         authority?.admission = admission.coordinator
+        authority?.bindDrain()
+        local?.authority = authority
+        readiness.admission = { [weak authority] in authority?.supervisor?.snapshot.admission ?? .accepting }
         admission.blockers = {
+            if let reasons = authority?.drain?.blockers(), !reasons.isEmpty { return reasons }
             guard authority?.canAdmit == true else { return ["Worker recovery unavailable"] }
-            return ReadinessService.shared.admissionBlockers()
+            return readiness.admissionBlockers()
         }
         admission.send = { [weak pairing] response in
             guard let pairing else { throw PairingFailure.closed }
@@ -293,7 +340,7 @@ struct UnitPermission: Sendable {
         }
         pairing.onControl = { frame, lane in
             if try lane.route(frame, capabilities: capabilities(), service: authority) { return }
-            try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
+            try await admission.route(frame) { try await readiness.handleControl($0) }
         }
     }
 }
@@ -313,7 +360,7 @@ struct UnitPermission: Sendable {
             let authority = try? ServiceAuthority(storage: storage, owner: ServiceAuthority.localOwner(machine))
             await authority?.recover(cache: cache, admission: admission.coordinator)
             PairingService.shared.artifactCache = cache
-            ServiceAuthority.connect(.shared, authority: authority, admission: admission)
+            ServiceAuthority.connect(.shared, authority: authority, admission: admission, local: supervisor, readiness: .shared)
             ReadinessService.shared.controllerContactAge = { PairingService.shared.contactAge() }
             ReadinessService.shared.activeWork = { supervisor.state().activeWorkID }
             ReadinessService.shared.onPublication = { value in try await PairingService.shared.publish(value) }

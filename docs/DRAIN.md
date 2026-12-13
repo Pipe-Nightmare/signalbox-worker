@@ -10,10 +10,9 @@ implies another.
 | **Stop current work** | The running attempt loses its authority now. Its tests are stopped, it is inconclusive, and everything it left is kept. It pauses nothing. |
 | **Resume** | Work is taken again, subject to readiness and the one simulator place. |
 
-Construction only. Nothing in the service constructs the owner of these controls, the
-menu shown to a person does not offer them, and no real service, process, lease or
-Studio has been involved. Every check here ran against recorded invocations and stand-in
-service lifetimes. See [acceptance](ACCEPTANCE.md) for what is still owed.
+The signed local client can read status, pause and resume. The menu does not
+offer these actions yet. The two stop requests remain fixture controls. No real
+host has been activated or accepted. See [acceptance](ACCEPTANCE.md).
 
 These controls reach this Worker's own admissions and nothing else. They cancel nothing
 in the Studio's queue and touch no other session on this Mac. Closing the menu app is
@@ -123,17 +122,31 @@ button per control that can do something now. Each button has its own accessibil
 name and a hint saying what it does. Stop current work is offered only while an attempt
 is running. All of it is in en, es, de, fr and ja.
 
+## Signed local control
+
+The client reads the signed helper's session before sending an action. A signature
+check can reject a reply after a request has already reached the peer. Starting
+with a read and carrying the session ID on the next call keeps a change from
+reaching an unverified peer or applying to a replacement service. The listener
+requires the same user and signed Worker client. A controller frame has no route
+to these actions.
+
+The helper restores one drain owner from its journal or creates it at the first
+authenticated presentation. Until then the local control endpoint is unavailable.
+Closing the client, losing the connection and restoring a controller never resume
+work. The next readiness publication and each new admission read the same mode.
+
+The serial outbox settles each collection, even when there was no usable result.
+It holds a forthcoming upload across the gap before the journal records sending.
+Each upload settles separately, including interruption, retry and refusal. A new
+presentation can retry kept bytes without collecting them again. See the
+[receipt handoff](EVIDENCE.md) for the Studio's disconnect fence.
+
 ## Limits
 
-- **Nothing in the service constructs a `DrainController`.** It needs the supervisor and
-  the executor, which nothing constructs either ([execution](EXECUTION.md)), and a local
-  XPC route from the menu. The real menu still offers only Stop idle service.
-- Nothing calls `evidenceSettled` or `settle` outside the tests. The owner of an attempt
-  must call them after collection and after each upload.
-- Installing the service again does not clear a recorded stop. Until the menu can send a
-  resume, that is a step somebody has to build.
-- A stop cannot complete while a reservation stays quarantined or held by an earlier
-  service run. That needs the lease backend's reconciliation operation.
+- The menu still offers only Stop idle service. The local endpoint refuses both
+  new stop actions. It cannot stop the service on behalf of a drain.
+- A stop cannot complete while a reservation remains quarantined or held.
 - No real service has been paused or stopped this way.
 
 ## Fixtures

@@ -34,6 +34,7 @@ enum ServiceRegistration: String, Codable, CaseIterable {
     func unregister() async throws { try await service.unregister() }
 }
 protocol ServiceTransport: AnyObject {
+    func localControl(_ action: String) async throws -> DrainStatus
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot
     func snapshot() async throws -> ServiceSessionSnapshot
@@ -42,6 +43,7 @@ protocol ServiceTransport: AnyObject {
 }
 
 extension ServiceTransport {
+    func localControl(_ action: String) async throws -> DrainStatus { throw XPCServiceTransport.Failure.unavailable }
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication { throw XPCServiceTransport.Failure.unavailable }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
 }
@@ -107,6 +109,16 @@ final class XPCServiceTransport: ServiceTransport {
         try await request { proxy, reply in
             proxy.readiness(action: action, payload: payload) { data in
                 reply.finish(Result { try JSONDecoder().decode(ReadinessPublication.self, from: data) })
+            }
+        }
+    }
+    func localControl(_ action: String) async throws -> DrainStatus {
+        // The signing check can reject the reply after a request has reached
+        // the peer. Authenticate a read first, then address only that lifetime.
+        let session = try await snapshot().sessionID
+        return try await request { proxy, reply in
+            proxy.localControl(action: action, session: session.uuidString) { data in
+                reply.finish(Result { try JSONDecoder().decode(DrainStatus.self, from: data) })
             }
         }
     }

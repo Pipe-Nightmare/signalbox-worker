@@ -90,8 +90,7 @@ struct NativeReadinessReceiver: Sendable {
     var values = SnapshotValues()
     var activeWork: (() -> String?)?
     var controllerContactAge: () -> UInt64? = { nil }
-    /// What someone at this Mac asked of new work. The owner of pause and drain supplies it once the service
-    /// constructs one; until then this Worker is always taking work.
+    /// Read the journal owner at publication time, including after a disconnect.
     var admission: () -> AttemptAdmission = { .accepting }
     var onPublication: (ReadinessPublication) async throws -> Void = { _ in }
     init(collector: ReadinessCollector = .init(host: NativeHostReadinessObserver(), leases: AuthoritativeLeaseObserver(enrollment: LeaseChild.enrollmentURL)),
