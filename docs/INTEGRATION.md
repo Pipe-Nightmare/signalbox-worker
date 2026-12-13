@@ -45,3 +45,17 @@ This is an internal `tool_repos` subject. App Store, Firebase, IAP, marketing, P
 [LANES.md](../LANES.md) assigns W0 foundation/shared-file integration/rollout (S-01, S-02, S-13), W1 serial Worker flow (S-03–S-10), W2 simulator UI (S-11), and W3 native review (S-12). It defines the exact leaf-file ownership, frozen app/service entry points, project/catalogue/test seams and documentation/tracker integration windows. Read it before claiming a row.
 
 W2/W3 overlap is conditional on the S-10 interface freeze, W1’s native-view handoff and truly disjoint leaf edits; every shared-file change is integrated serially by W0. Otherwise run them serially. A free lane never bypasses a qualified core/Control/claude-config prerequisite or S-11’s real-unit/whole-gate acceptance. The handoff records actual landed dependency revisions, not a declaration that future endpoints already exist.
+
+## Paired construction
+
+The service and Studio can each replay the landed Core protocol against a stand-in before a live peer exists. Record exact revisions before the pilot. A replay proves only the local endpoint.
+
+| Worker | Required Core contract | Live peer in signalbox-control |
+|---|---|---|
+| S-28 enrolled observation | Existing readiness and admission | S-92 paired readiness |
+| S-33 controller authority | signalbox-core:S-09 | S-94 orders and S-97 recovery |
+| S-34 package receiver | signalbox-core:S-10 | S-93 transfer |
+| S-35 unit order | signalbox-core:S-11 | S-94 dispatch |
+| S-36 receipt transport | signalbox-core:S-12 | S-95 collection and S-96 verifier handoff |
+
+Before the real unit pilot in signalbox-control:S-12, require enrolled hosts, the service routes and local controls (S-28 and S-31 through S-39 including dependencies), the matching Studio endpoints and explicit opt-in. Record the active pinned lease and executor scripts, prepared engine and producer relocation evidence. Keep private adapter work with claude-config. S-11 still needs actual unit and complete paired gate evidence plus the local UI adapter. S-13 remains the final signed rollout. Neither a fixture nor an inspected render records human or host acceptance.

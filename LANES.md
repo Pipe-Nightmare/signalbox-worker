@@ -2,7 +2,7 @@
 
 [Lane records](docs/lanes/) define ownership alongside the shared rules below. Readiness lists here record the state at the layout change. For current work, read the live slice and issue records.
 
-Lanes assign file ownership; they do not waive dependencies or imply that every lane can run at once. Of the 24 slices in v1.0.0, S-11 and S-13 are the only ones not landed; the other 22 landed between 2026-12-06 and 2026-12-09. ISSUES.md holds no open row: B-11 was closed on 2026-12-11 under D-09, and B-05 the same day under D-10, together with `signalbox-control` B-11. The full feature cut, with the construction no slice holds yet, is in [ROADMAP-LINKS.md](ROADMAP-LINKS.md), and all acceptance is pending. Existing slice IDs, briefs and observable completion criteria are unchanged. [Pending work by lane](#pending-work-by-lane) states what is left in each lane and what it waits on; [Concurrency](#concurrency) states which lanes may run side by side.
+Use each slice’s Lane and Depends on cells for the live queue. The older assignments below are historical. W1 can begin host readiness or storage while W3 works on the menu. Only disjoint leaf work overlaps. W0 integrates shared paths serially and runs final rollout alone. The [integration order](docs/INTEGRATION.md#paired-construction) separates local replays from the real pilot.
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and were taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
 
@@ -14,17 +14,12 @@ Seven menu slices, S-18 to S-24, were added to W3 on 2026-12-09 under a new nint
 
 ## Assignment and order
 
-| Lane | Slices | Role | Eligible handoff |
-|---|---|---|---|
-| [W0](docs/lanes/W0.md) | — | — | — |
-| [W1](docs/lanes/W1.md) | — | — | — |
-| [W2](docs/lanes/W2.md) | — | — | — |
-| [W3](docs/lanes/W3.md) | — | — | — |
-| [W3 — palette](docs/lanes/W3.md) | — | — | — |
-| [W3 — status colours](docs/lanes/W3.md) | — | — | — |
-| [W3 — menu hierarchy](docs/lanes/W3.md) | — | — | — |
-
-One active worker per lane; each implementation item uses its own owned branch/worktree. The normal order is W0 foundation → W1 → W2/W3 → W0 rollout. W1 is serial because its dependencies and app/service wiring overlap. W0 does not execute S-13 early merely because its lane was used first. No worker is authorized to start another lane’s slice or issue by this document. Which lanes may hold a worker at the same time is under [Concurrency](#concurrency).
+| Lane | Ownership | Handoff |
+|---|---|---|
+| [W0](docs/lanes/W0.md) | Shared files and signed rollout | Serialize integration across lanes |
+| [W1](docs/lanes/W1.md) | Readiness, storage, recovery and execution | Supply the signed client with service state |
+| [W2](docs/lanes/W2.md) | Simulator UI | Wait for real unit and whole-gate evidence |
+| [W3](docs/lanes/W3.md) | Native menu and Settings | Request W0 integration for shared capture paths |
 
 ## Issues
 
@@ -39,14 +34,7 @@ Every open row in ISSUES.md belongs to the lane that owns the paths its fix touc
 
 ## Pending work by lane
 
-Read against `origin/master` at `1be6367` on 2026-12-10, with no open pull request. Each lane works its items top to bottom.
-
-| Lane | Pending, in order | Ready or blocked |
-|---|---|---|
-| [W0](docs/lanes/W0.md) | — | — |
-| [W1](docs/lanes/W1.md) | — | — |
-| [W2](docs/lanes/W2.md) | — | — |
-| [W3](docs/lanes/W3.md) | — | — |
+Choose the lowest eligible ID within each lane, skipping unmet prerequisites. Use one owned branch and worktree per item. Check the individual records, other active branches and shared-file handoffs before claiming a slice.
 
 ## Concurrency
 
@@ -57,7 +45,7 @@ At most one worker per lane, and at most three workers in the repository: one ea
 - **W0 rollout (S-13)**: runs with no other lane active, because it depends on S-11 and S-12, owns the shared acceptance documents and may make rollout corrections anywhere.
 - **Tracker records**: Workers update their own item records. Shared ownership changes coordinate with W0.
 
-With today's backlog no lane can run: S-11 and S-13 are blocked.
+The [W1](docs/lanes/W1.md) and [W3](docs/lanes/W3.md) service and menu handoffs below extend the original S-10 freeze. A sole worker can hold W0 as in S-12. With concurrent workers, name one integration owner and pause overlap before changing frozen interfaces, shared files or their fixtures.
 
 ## Exclusive path ownership
 
