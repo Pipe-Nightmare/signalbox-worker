@@ -502,6 +502,7 @@ final class ControllerConnection: @unchecked Sendable {
     private let worker: MachineIdentity
     private let cache: ArtifactCache?
     private var paired: PairedAuthority?
+    private var confirmed: (offer: ProductOffer, reply: ProductAcknowledgement, record: ArtifactCacheRecord)?
     private(set) var delivery: Task<ArtifactAdmission, Error>?
 
     fileprivate init(control: any ControllerByteStream, bulk: any ControllerByteStream, peer: PresentedController,
@@ -523,6 +524,13 @@ final class ControllerConnection: @unchecked Sendable {
             let presentation = try PairedAuthority(presentation: ControlFrameCodec.encode(frame), approval: approval, peer: peer)
             try service?.receive(frame, presentation: presentation, peer: peer, approval: approval)
             paired = presentation
+        case .unitOrder:
+            guard let paired, let service, let cache, let confirmed, let capabilities else {
+                throw PairingFailure.wrongOperation
+            }
+            try service.submit(frame, paired: paired, worker: worker, approval: .approved(store.pin()), peer: peer,
+                               cache: cache, product: confirmed.offer, acknowledgement: confirmed.reply,
+                               record: confirmed.record, observed: capabilities)
         case .renewAttempt, .invalidateAttempt:
             guard let paired, let service else { throw PairingFailure.wrongOperation }
             try service.receive(frame, presentation: paired, peer: peer, approval: .approved(store.pin()))
@@ -538,6 +546,7 @@ final class ControllerConnection: @unchecked Sendable {
             guard let paired, let cache, delivery == nil else { throw PairingFailure.wrongOperation }
             let transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,
                                                worker: worker, approval: .approved(store.pin()), peer: peer)
+            confirmed = nil
             delivery = Task { [control, bulk, store, peer] in
                 do {
                     let receiver = ArtifactReceiver(cache: cache, capabilities: { capabilities })
@@ -550,6 +559,7 @@ final class ControllerConnection: @unchecked Sendable {
                                                 operation: .productAcknowledgement(reply))
                     // Once the reply reaches Control, another offer may arrive
                     // even before the network reports write completion.
+                    confirmed = (transfer.offer, reply, admission.record)
                     delivery = nil
                     try await control.write(ControlFrameCodec.encode(response))
                     return admission

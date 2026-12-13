@@ -340,7 +340,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
             #expect(refused(bench, Fixture.order(package, Fixture.binding())) == expected && untouched(bench))
             #expect(ExecutionRefusal.labels.contains(expected.label) && bench.executor.status.refusalLabel == expected.label)
         }
-        // A carved selection, by inclusion or by exclusion, is not something the landed adapter runs.
+        // The original fixture seam cannot opt into a paired selection.
         for carved in [partition(tests: ["FixtureTests/testAdmitsOneSimulator()"], residual: false),
                        partition(excluded: ["FixtureTests/testKeepsItsTicket()"]),
                        partition(tests: ["FixtureTests/testAdmitsOneSimulator()"])] {
@@ -919,5 +919,201 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         }
         #expect(throws: Fixture.Invalid.self) { try Fixture.run("live", scratch: root) }
         #expect(names(scratch.root).isEmpty)
+    }
+}
+
+extension UnitExecutionTests {
+    private enum Replay { case ordered, disabled, unavailable, invalidated }
+
+    @Test func pairedSelectionAcceptsOnlyBoundedTargetAndClass() {
+        #expect(PartitionExecutor.validSuite("App-1.Smoke/_Suite2"))
+        for invalid in ["", "Target", "/Class", "Target/", "-arg/Class", "Target/Class/test", "Target/1",
+                        "T/É", "T/*", "T/Name()", "T/" + String(repeating: "s", count: 257)] {
+            #expect(!PartitionExecutor.validSuite(invalid))
+        }
+    }
+
+    @Test @MainActor func pairedControlOrdersOneAdmittedCarve() async throws {
+        for mode in [Replay.disabled, .unavailable, .ordered, .invalidated] {
+            let scratch = try Scratch()
+            try await pairedOrder(mode, scratch: scratch)
+            if mode == .ordered {
+                let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+                let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner)
+                let authority = try #require(restarted.supervisor)
+                let key = try #require(authority.journaled.first?.orderID)
+                let second = Fixture.binding(3, partition: "unit-a", controller: PairingFixture.peer.identity, run: 3)
+                #expect(authority.begin(second.attempt, binding: second, manifestDigest: String(repeating: "a", count: 64),
+                                        orderID: key) == .journal)
+                #expect(authority.journaled.count == 1)
+            }
+        }
+    }
+
+    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch) async throws {
+        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+        let cache = try ArtifactCache(root: #require(storage.cache))
+        let peer = PairingFixture.peer
+        let worker = WorkerIdentity(machine: Fixture.localOwner.machine, instanceID: UUID())
+        let session = ProductSession(controller: peer.identity, presentationID: UUID(), worker: worker.machine)
+        let binding = Fixture.binding(partition: "unit-a", controller: peer.identity)
+        let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"],
+                                      testIdentifiers: ["FixtureTests/Suite"], excludedTestIdentifiers: [], isResidual: false)
+        let package = try ArtifactPackageFixture.makePackage(partition: carve)
+        let envelope = Fixture.order(package, binding).envelope
+        let digest = package.offer.manifestDigest
+        let permission = UnitPermission(worker: worker.machine, repository: envelope.repository,
+            kind: .simulatorUnit, envelope: envelope, digest: digest)
+        let simulator = RecordedSimulator()
+        let backend = FixtureLeaseBackend(isDown: { _ in true }, queues: true)
+        let admission = AdmissionService(coordinator: .init(source: AdmissionFixture.source, open: { backend }))
+        let child = try PairedChildReplay(binding, package: package, storage: storage)
+        let stopped = FixtureCounter()
+        let entered = Box(false), resume = DispatchSemaphore(value: 0)
+        let recorded = RecordedUnitRunner(.init(tests: Fixture.passing, during: {
+            entered.value = true
+            _ = resume.wait(timeout: .now() + 10)
+        }, stop: { stopped.add(); return true }))
+        let runner: any UnitRunning
+        switch mode {
+        case .unavailable: runner = UnitExecutorChild(open: { throw UnitAdapterFailure.unavailable(.notPrepared) })
+        case .invalidated: runner = recorded
+        default: runner = child.runner
+        }
+        let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: FixtureClock(),
+            permission: mode == .disabled ? nil : permission, runner: runner, simulator: simulator)
+        let store = try PairingStore(persistence: MemoryPairingPersistence())
+        let pending = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64))
+        try store.approve(token: pending.token)
+        let dialer = ControllerFixtureDialer()
+        dialer.controlBytes = Data() // supply the complete stream, without the default heartbeat
+        let connection = ControllerConnection(store: store, dialer: dialer, worker: worker)
+        defer { connection.close() }
+        let pairing = PairingService(store: store, dialer: dialer, worker: worker, identity: PairingFixture.identity())
+        ServiceAuthority.connect(pairing, authority: service, admission: admission,
+                                 capabilities: { ArtifactPackageFixture.capabilities })
+        admission.blockers = { [] }
+        admission.send = { try await connection.sendAdmission($0) }
+        try await connection.reconnect(.init(host: "fixture.invalid", port: 4433))
+        let lane = try connection.productLane(cache: cache)
+        func send(_ minor: UInt16, _ operation: ControlOperation, id: UUID = UUID()) async throws {
+            dialer.first().feed(try ControlFrameCodec.encode(.init(version: .init(minor: minor), requestID: id,
+                                                                  operation: operation)))
+            try await pairing.onControl(connection.receiveControl(), lane)
+        }
+
+        try await send(3, .presentController(peer.identity), id: session.presentationID)
+        func framed(_ data: Data) -> Data { withUnsafeBytes(of: UInt32(data.count).bigEndian) { Data($0) } + data }
+        var bytes = try framed(JSONEncoder().encode(package.header))
+        for member in package.header.members { bytes.append(try #require(package.bytes(member.path))) }
+        dialer.last().feed(framed(bytes))
+        let offer = try ProductOffer(session: session, manifest: package.manifest, evidence: #require(package.offer.remoteEvidence),
+            byteCount: UInt64(bytes.count), packageDigest: ArtifactDigest(content: bytes))
+        try await send(4, .productOffer(offer))
+        let delivery = try #require(lane.delivery)
+        _ = try await delivery.value
+        guard case .productAcknowledgement(let ack) = dialer.first().frames().last?.operation else {
+            Issue.record("Missing product acknowledgement"); return
+        }
+        let object = try #require(cache.lookup(digest))
+        let other = Fixture.binding(2, run: 2)
+        let held = admission.coordinator.handle(.init(binding: other, sequence: 1, action: .acquire(label: "local")),
+                                               requestID: UUID(), origin: .local)
+        try #require(held.state == .admitted)
+        func request(_ sequence: UInt64, _ action: AdmissionAction) async throws {
+            try await send(2, .admissionRequest(.init(binding: binding, sequence: sequence, action: action)))
+        }
+        try await request(1, .acquire(label: carve.identifier))
+        let waiting = try #require(admission.snapshot().records.last)
+        try #require(waiting.state == .waiting)
+        let ticket = try #require(waiting.ticket)
+        let key = UUID()
+        func order(_ candidate: String? = nil, _ target: AdmissionBinding? = nil) -> UnitOrder {
+            .init(binding: target ?? binding, acknowledgement: ack, candidateTree: candidate ?? package.manifest.candidateTree,
+                  plan: package.manifest.plan, configuration: package.manifest.configuration, partition: carve)
+        }
+        let operation = ControlOperation.unitOrder(order())
+        let wrongDigest = ArtifactDigest(content: Data("different".utf8))
+        for rejected in [
+            UnitPermission(worker: peer.identity.machine, repository: envelope.repository, kind: .simulatorUnit,
+                           envelope: envelope, digest: digest),
+            UnitPermission(worker: worker.machine, repository: .init(key: "other"), kind: .simulatorUnit,
+                           envelope: envelope, digest: digest),
+            UnitPermission(worker: worker.machine, repository: envelope.repository, kind: .simulatorUI,
+                           envelope: envelope, digest: digest),
+            UnitPermission(worker: worker.machine, repository: envelope.repository, kind: .simulatorUnit,
+                           envelope: envelope, digest: wrongDigest)
+        ] {
+            #expect(!rejected.allows(order(), on: worker.machine))
+        }
+        let ui = UnitOrder(binding: binding, acknowledgement: ack, candidateTree: package.manifest.candidateTree,
+            plan: package.manifest.plan, configuration: package.manifest.configuration,
+            partition: .init(identifier: carve.identifier, kind: .simulatorUI, bundlePaths: carve.bundlePaths,
+                             testIdentifiers: carve.testIdentifiers, excludedTestIdentifiers: [], isResidual: false))
+        await #expect(throws: FrameRejection.malformed) { try await send(5, .unitOrder(ui)) }
+        let missing = ProductOffer(session: session, manifest: package.manifest,
+            evidence: .init(manifestDigest: digest, relocationVerified: false, simulatorUIVerified: false),
+            byteCount: offer.byteCount, packageDigest: offer.packageDigest)
+        await #expect(throws: FrameRejection.malformed) { try await send(4, .productOffer(missing)) }
+        await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+        try await request(2, .poll(ticket: ticket))
+        try await send(3, .renewAttempt(binding.attempt, sequence: 1))
+        #expect(admission.snapshot().records.last?.ticket == ticket)
+        #expect(admission.coordinator.finish(other) == .released)
+        try await request(3, .poll(ticket: ticket))
+        #expect(admission.snapshot().records.last?.state == .admitted)
+        #expect(admission.snapshot().records.last?.ticket == ticket)
+        if mode == .disabled {
+            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            #expect(service.execution == nil && service.supervisor?.journaled.isEmpty == true)
+            return
+        }
+        let prior = try ProductTransfer(request: ControlFrameCodec.encode(.init(version: .init(minor: 4),
+            requestID: UUID(), operation: .productOffer(offer))), session: session)
+        let otherAck = try prior.acknowledgement(for: digest, source: .cacheHit)
+        let wrong = UnitOrder(binding: binding, acknowledgement: otherAck, candidateTree: package.manifest.candidateTree,
+                              plan: package.manifest.plan, configuration: package.manifest.configuration, partition: carve)
+        await #expect(throws: UnitOrderRejection.wrongAcknowledgement) { try await send(5, .unitOrder(wrong), id: key) }
+        let stale = Fixture.binding(3, partition: "unit-a", controller: peer.identity)
+        await #expect(throws: UnitOrderRejection.staleBinding) { try await send(5, .unitOrder(order(nil, stale)), id: key) }
+        await #expect(throws: ArtifactRejection.candidateMismatch) { try await send(5, .unitOrder(order("changed")), id: key) }
+        #expect(service.execution == nil && simulator.stopped.isEmpty)
+        print("PAIRED_ORDER changed candidate refused, no execution")
+        try await send(5, operation, id: key)
+        let task = try #require(service.execution)
+        if mode == .unavailable {
+            await #expect(throws: ExecutionRefusal.adapterUnavailable) { try await task.value }
+            #expect(simulator.stopped.isEmpty)
+            try await request(4, .release(ticket: ticket))
+            #expect(admission.snapshot().records.last?.state == .released)
+            return
+        }
+        if mode == .invalidated {
+            defer { resume.signal() }
+            for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(entered.value)
+            try await request(4, .release(ticket: ticket))
+            #expect(admission.snapshot().records.last?.state == .admitted)
+            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            try await send(3, .invalidateAttempt(binding.attempt))
+        }
+        let result = try await task.value
+        let entry = try #require(service.supervisor?.journaled.first)
+        #expect(entry.orderID == key && entry.binding == binding && entry.claim == .released)
+        #expect(service.supervisor?.journaled.count == 1)
+        #expect(simulator.stopped == [UUID(uuidString: binding.resource.localResourceID)!])
+        let invocation = try Data(contentsOf: result.directory.appendingPathComponent("invocation.json"))
+        if mode == .invalidated {
+            #expect(result.report.fence == .superseded && result.report.verdict == .unableToVerify)
+            #expect(recorded.calls == 1 && stopped.count == 1)
+        } else {
+            try child.verify(binding, envelope: envelope, package: package, object: object)
+            #expect(entry.processes == [Fixture.recordedProcess])
+            #expect(result.report.verdict == .testsPassed)
+            #expect(try String(contentsOf: result.directory.appendingPathComponent("test.log"), encoding: .utf8)
+                    == "recorded unit invocation\n")
+            print("PAIRED_ORDER", digest.sha256, String(decoding: invocation, as: UTF8.self))
+        }
+        await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
     }
 }

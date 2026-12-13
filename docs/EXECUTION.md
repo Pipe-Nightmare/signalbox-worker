@@ -6,7 +6,7 @@ execution adapter once, and reports the tests that ran and where the raw result 
 Construction only. No Xcode test has been started by this product. The adapter is bound
 as a pinned child process, exercised only with recorded dialogues and a stand-in child;
 the real adapter has never been started by the Worker, no host has been prepared for it,
-and no controller can order a partition yet. See [acceptance](ACCEPTANCE.md) for what is
+and the installed service grants no execution permission. See [acceptance](ACCEPTANCE.md) for what is
 still owed.
 
 ## What decides
@@ -20,7 +20,7 @@ The Worker holds no command, argument list, test filter or build step, and nothi
 can make one.
 
 Attempt identity and currency belong to Core's attempt authority, pinned at Core
-`d56f1ca8e8930656581c3bac222c9e1b3608d4fd`. Eligibility at the remote location belongs to
+`21a52e517d7784c2c94d99c7d5a19e3242cf0b11`. Eligibility at the remote location belongs to
 Core's artifact policy. The simulator place belongs to the pinned lease backend
 ([admission](ADMISSION.md)).
 
@@ -49,11 +49,31 @@ public project does not link it: it starts the adapter's one pinned script as a 
 process, as it already does the lease script ([DECISIONS.md](../DECISIONS.md) D-05,
 ruled 2026-12-08). The project still builds alone.
 
-Nothing in the service constructs a `PartitionExecutor` or a `UnitExecutorChild`, so the
-service still orders no partition and the menu keeps saying "Execution disabled". The paired
-route still needs an authenticated order, an enrolled host with approved descriptors,
-a prepared engine matching the pin and an admitted artifact with verified relocation.
-Local relocation evidence alone does not authorize remote execution.
+## Authenticated unit orders
+
+The service owns one pinned child, admission coordinator, cache and journal.
+On the recorded route, Control presents its epoch (1.3), receives the exact
+product acknowledgement (1.4), reserves a simulator (1.2) and sends a unit
+order (1.5). A poll uses the original ticket. A beat before the order grants
+no execution time. The legacy execute operation stays closed.
+
+The order carries no repository. A trusted local `UnitPermission` must supply
+the whole-run envelope, enabled repository, machine, simulator unit kind and
+manifest digest independently. Only the test supplies one. No setting,
+network input or path enables the installed helper. Real use still requires
+approved enrollment, matching tooling, a prepared engine and host acceptance.
+
+The lane retains the most recently validated product and acknowledgement
+only on its authenticated streams. A new offer replaces them. Core checks
+the order against those values, the observed toolchain, the original
+relocation proof and the local grant. The service keeps one Core receiver
+per epoch and writes each accepted key with the attempt before the child
+starts. A duplicate cannot start a second run, even after reconnect or restart.
+Only the execution owner can give back its running reservation.
+
+The executor uses the service process identity and owned arena and evidence
+directories. The child dialogue runs off the control loop so the same journal
+can renew or fence the running attempt. S-36 owns receipt return.
 
 ## The pinned adapter child
 
@@ -123,7 +143,7 @@ attempt is treated as any other adapter failure.
 1. The command's artifact is not the declared one, or is not in the cache.
 2. The cached manifest no longer hashes to what was admitted.
 3. The work is simulator UI, pointer UI or physical-device work. Unit only.
-4. The selection is anything but the whole residual unit partition. Paired selection still needs S-35.
+4. The paired selection is empty, residual, repeated, excluded or outside the pinned Target/Class format. The original local fixture route accepts only a whole residual partition.
 5. The command, the run envelope, the declaration and the cached manifest disagree on
    run, partition, generation, candidate, plan, configuration, environment or seal.
 6. This Worker's capabilities are unknown, or Core's policy refuses the manifest for the
@@ -185,7 +205,7 @@ missing or differs from the six fields the Worker expects. The simulator comes f
 the reservation. The attempt owns the arena and result paths. The installed test plan
 must be at the manifest path under that arena’s `Install/` directory. The configuration
 and ordered suite list must match the admitted manifest exactly, including an empty
-list for a whole residual run. Selected-suite admission still waits for S-35.
+list for a whole residual run. The adapter owns discovery and checks the selected tests against the installed product.
 
 A claimed pass also fails to stand when no test ran, when every test in an expected
 bundle was skipped, when an expected bundle is missing or an unexpected one appears, when
@@ -211,14 +231,11 @@ referenced and the evidence stays where it is. Nothing is assumed free.
 
 ## Limits
 
-- Nothing renews an attempt during a run except a caller of `renew`; routine renewal
-  belongs to the controller route, which is not built. What happens when an attempt
-  loses its authority, and how an unconfirmed cleanup is settled, are in
-  [recovery](RECOVERY.md).
+- Only authenticated renewals extend a running paired attempt.
+  See [recovery](RECOVERY.md) for fencing and unconfirmed cleanup.
 - Attempt authority is kept in the recovery journal when the owner is given one. Cache
   references are in memory only; reconciling references an unconfirmed attempt's
   package again.
-- The production execution roots beneath configured BuildDrive storage are not chosen.
 - Collecting an attempt's evidence into a receipt and sending it are in [evidence](EVIDENCE.md). No receipt has gone to a
   real Studio.
 - A verdict here is this Worker's observation of its own partition. It is never a gate,

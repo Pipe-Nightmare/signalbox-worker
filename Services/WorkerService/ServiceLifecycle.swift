@@ -99,6 +99,22 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
     }
 }
 
+/// Core orders name no repository. Only a trusted local whole-run record
+/// can bind the repository policy to this exact attempt and artifact.
+struct UnitPermission: Sendable {
+    let worker: MachineIdentity
+    let repository: RepositoryIdentity
+    let kind: WorkKind
+    let envelope: RunEnvelope
+    let digest: ArtifactDigest
+
+    func allows(_ order: UnitOrder, on machine: MachineIdentity) -> Bool {
+        worker == machine && kind == .simulatorUnit && order.partition.kind == kind &&
+        !repository.key.isEmpty && envelope.repository == repository &&
+        envelope.identity == order.binding.attempt.run && digest == order.acknowledgement.manifestDigest
+    }
+}
+
 /// Open the owned journal before taking work. On a new installation only an
 /// authenticated presentation can supply the initial controller identity.
 @MainActor final class ServiceAuthority {
@@ -107,6 +123,13 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
     private let clock: any MonotonicClock
     private(set) var supervisor: AuthoritySupervisor?
     private let processes: any OwnedProcessInspecting
+    private let storage: WorkerStorage
+    private let permission: UnitPermission?
+    private let runner: any UnitRunning
+    private let simulator: any OwnedSimulatorStopping
+    private var admission: AdmissionCoordinator?
+    private var receiver = UnitOrderReceiver()
+    private(set) var execution: Task<PartitionResult, Error>?
 
     static func localOwner(_ machine: MachineIdentity) throws -> QualifiedProcessIdentity {
         var boot = [CChar](repeating: 0, count: 64), length = boot.count
@@ -119,7 +142,13 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
 
     init(storage: WorkerStorage, owner: QualifiedProcessIdentity,
          clock: any MonotonicClock = SleepCountingClock(),
-         processes: any OwnedProcessInspecting = OwnedProcessInspector()) throws {
+         processes: any OwnedProcessInspecting = OwnedProcessInspector(),
+         permission: UnitPermission? = nil, runner: any UnitRunning = UnitExecutorChild(),
+         simulator: any OwnedSimulatorStopping = SimulatorShutdown()) throws {
+        self.storage = storage
+        self.permission = permission
+        self.runner = runner
+        self.simulator = simulator
         guard let directory = storage.journal else { throw JournalFailure.storage }
         journal = try RecoveryJournal(directory: directory)
         self.owner = owner
@@ -163,10 +192,57 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             supervisor = try AuthoritySupervisor(controller: presentation.controller, clock: clock,
                                                  localOwner: owner, journal: journal, processes: processes)
         }
+        // Control beats while it polls a ticket. No execution clock exists
+        // until the order arrives, so a waiting beat grants no authority.
+        if case .renewAttempt(let id, _) = frame.operation, id.run.controller == presentation.controller,
+           supervisor?.snapshot.controller == presentation.controller,
+           admission?.snapshot().records.contains(where: {
+               $0.origin == .controller && $0.binding.attempt == id && [.waiting, .admitted].contains($0.state)
+           }) == true, supervisor?.journaled.contains(where: { $0.identity == id }) == false {
+            _ = try ControlFrameCodec.authorize(ControlFrameCodec.encode(frame), approval: approval, peer: peer)
+            return
+        }
+        let previous = supervisor?.snapshot.controller
         try supervisor?.receive(frame, presentation: presentation, peer: peer, approval: approval)
+        if previous != supervisor?.snapshot.controller { receiver = UnitOrderReceiver() }
     }
 
-    static func connect(_ pairing: PairingService, authority: ServiceAuthority?, admission: AdmissionService) {
+    func submit(_ frame: ControlFrame, paired: PairedAuthority, worker: MachineIdentity,
+                approval: ControllerApproval, peer: PresentedController, cache: ArtifactCache,
+                product: ProductOffer, acknowledgement: ProductAcknowledgement,
+                record: ArtifactCacheRecord, observed: WorkerCapabilities) throws {
+        guard case .unitOrder(let order) = frame.operation, let permission,
+              worker == owner.machine, permission.allows(order, on: worker),
+              let supervisor, supervisor.snapshot.controller == paired.controller, canAdmit,
+              let admission, let reservation = admission.snapshot().records.first(where: {
+                  $0.origin == .controller && $0.state == .admitted && $0.binding.attempt == order.binding.attempt
+              }), let arena = storage.arena, let evidence = storage.evidence,
+              cache.lookup(record.manifestDigest)?.record == record else { throw PairingFailure.wrongOperation }
+
+        let manifest = product.manifest
+        var trial = receiver
+        let selection = try trial.receive(ControlFrameCodec.encode(frame), paired: paired, worker: worker,
+            approval: approval, peer: peer, admitted: reservation.binding, acknowledged: acknowledgement,
+            manifest: manifest, inventory: manifest.entries, environment: manifest.environment,
+            evidence: product.evidence, capabilities: observed)
+        guard !selection.isReplay else { throw PairingFailure.wrongOperation }
+        let attempt = reservation.binding.attempt
+        let command = PartitionCommand(attempt: .init(run: attempt.run, partitionID: attempt.partitionID,
+            generation: attempt.generation), artifactID: record.manifestDigest.sha256)
+        let offer = ArtifactOffer(manifestDigest: record.manifestDigest, provenanceDigest: record.provenanceDigest,
+            candidateTree: manifest.candidateTree, plan: manifest.plan, configuration: manifest.configuration,
+            partition: manifest.partition, environment: manifest.environment, remoteEvidence: product.evidence)
+        let executor = try PartitionExecutor(cache: cache, admission: admission, runner: runner, simulator: simulator,
+            capabilities: { observed }, clock: clock, controller: paired.controller, localOwner: owner,
+            roots: .init(arena: arena, evidence: evidence), supervisor: supervisor)
+        execution = try executor.submit(.init(command: command, envelope: permission.envelope, offer: offer),
+                                        selection: selection)
+        receiver = trial
+    }
+
+    static func connect(_ pairing: PairingService, authority: ServiceAuthority?, admission: AdmissionService,
+                        capabilities: @escaping @MainActor () -> WorkerCapabilities? = { ReadinessService.shared.artifactCapabilities }) {
+        authority?.admission = admission.coordinator
         admission.blockers = {
             guard authority?.canAdmit == true else { return ["Worker recovery unavailable"] }
             return ReadinessService.shared.admissionBlockers()
@@ -176,7 +252,7 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
             try await pairing.publishAdmission(response)
         }
         pairing.onControl = { frame, lane in
-            if try lane.route(frame, capabilities: ReadinessService.shared.artifactCapabilities, service: authority) { return }
+            if try lane.route(frame, capabilities: capabilities(), service: authority) { return }
             try await admission.route(frame) { try await ReadinessService.shared.handleControl($0) }
         }
     }

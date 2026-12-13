@@ -11,9 +11,7 @@ import SignalboxCore
 // test filter or build step, and nothing here can make one.
 //
 // The seam below mirrors the adapter's public API one for one. Its production conformer is the adapter started
-// as a pinned child process (UnitExecutorChild.swift, DECISIONS.md D-05). Nothing in the service constructs an
-// executor yet: Core has no contract that delivers an order's trusted parts, so no order arrives and the only
-// runner that has run is the labelled fixture's recorded one. See docs/EXECUTION.md.
+// as a pinned child process (UnitExecutorChild.swift, DECISIONS.md D-05). See docs/EXECUTION.md.
 //
 // A verdict here is this Worker's observation of its own partition. It is never a gate, landing or acceptance.
 
@@ -197,7 +195,7 @@ struct PartitionResult: Equatable, Sendable {
 
 /// One serial owner of execution for this machine and user: one attempt at a time, each run once.
 final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
-    private struct Active {
+    private struct Active: Sendable {
         let order: PartitionOrder
         let binding: AdmissionBinding
         let object: ArtifactCacheObject
@@ -268,10 +266,25 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
 
     /// Checks the order, runs it through the adapter once and reads the result. Blocks for the whole run.
     func execute(_ order: PartitionOrder) throws -> PartitionResult {
+        try run(prepare(order, selection: nil))
+    }
+
+    /// Commit the exact reservation and journal before the next control frame,
+    /// then leave the stream free to renew or fence during the blocking dialogue.
+    func submit(_ order: PartitionOrder, selection: UnitOrderSelection) throws -> Task<PartitionResult, Error> {
+        let started = try prepare(order, selection: selection)
+        return Task {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global().async { continuation.resume(with: Result { try self.run(started) }) }
+            }
+        }
+    }
+
+    private func prepare(_ order: PartitionOrder, selection: UnitOrderSelection?) throws -> Active {
         var report = ExecutionReport(stage: .checking, attempt: order.attempt, manifestDigest: order.offer.manifestDigest.sha256,
                                      candidateTree: order.offer.candidateTree, plan: order.offer.plan, configuration: order.offer.configuration)
         let started: Active
-        do { started = try begin(order) }
+        do { started = try begin(order, selection: selection) }
         catch {
             let refusal = error as? ExecutionRefusal ?? .adapter
             // A second order never overwrites what is shown for the attempt that is running.
@@ -283,6 +296,12 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         }
         report.stage = .running
         publish(report)
+        return started
+    }
+
+    private func run(_ started: Active) throws -> PartitionResult {
+        var report = status
+        let order = started.order
         let identity = order.attempt, digest = order.offer.manifestDigest
         let returned: UnitRunRecord?
         var unavailable = false
@@ -323,6 +342,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         active = nil
         lock.unlock()
         // A run that may still be alive may still be reading the package, so its reference stays with it.
+        if absent { admission.returnToController(started.binding) }
         if cleaned { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
         guard let record = returned, let raw else {
             // The reservation is still the controller's to give back, as after any order refused before it began.
@@ -341,9 +361,21 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         return PartitionResult(receipt: record.receipt, directory: record.resultDirectory, rawResult: raw, report: report)
     }
 
+    /// The pinned remote contract accepts a target and class, never a test
+    /// method, wildcard, argument or path. Bound both ASCII components.
+    static func validSuite(_ suite: String) -> Bool {
+        let parts = suite.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ (1...256).contains($0.utf8.count) }) else { return false }
+        func word(_ value: Character) -> Bool {
+            value.isASCII && (value.isLetter || value.isNumber || value == "_")
+        }
+        return word(parts[0].first!) && parts[0].allSatisfy { word($0) || $0 == "." || $0 == "-" }
+            && parts[1].first?.isNumber == false && parts[1].allSatisfy(word)
+    }
+
     /// Every check that can refuse, then the three things that mark an attempt as begun: the cache
     /// reference, Core's assignment and start, and the one active slot.
-    private func begin(_ order: PartitionOrder) throws -> Active {
+    private func begin(_ order: PartitionOrder, selection: UnitOrderSelection?) throws -> Active {
         let identity = order.attempt, digest = order.offer.manifestDigest
         guard order.command.artifactID == digest.sha256, let object = cache.lookup(digest) else { throw ExecutionRefusal.artifactNotAdmitted }
         guard let bytes = try? ArtifactTree.bytes(object.package.path + "/manifest.json", limit: ArtifactLimits().maximumMetadataBytes),
@@ -355,9 +387,19 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         case .localPointerUI: throw ExecutionRefusal.pointerUI
         case .attachedPhysicalDevice: throw ExecutionRefusal.physicalDevice
         }
-        // Keep admission residual-only until the paired order and discovery handoff (S-35).
-        guard manifest.partition.isResidual, manifest.partition.testIdentifiers.isEmpty,
-              manifest.partition.excludedTestIdentifiers.isEmpty else { throw ExecutionRefusal.selectionUnsupported }
+        let partition = manifest.partition
+        guard partition.excludedTestIdentifiers.isEmpty else { throw ExecutionRefusal.selectionUnsupported }
+        if let selection {
+            let suites = partition.testIdentifiers
+            guard !selection.isReplay, selection.order.partition == partition,
+                  selection.order.acknowledgement.manifestDigest == digest,
+                  !partition.isResidual, !suites.isEmpty, suites.count <= 128,
+                  Set(suites).count == suites.count, suites.reduce(0, { $0 + $1.utf8.count }) <= 8192,
+                  suites.allSatisfy(Self.validSuite)
+            else { throw ExecutionRefusal.selectionUnsupported }
+        } else {
+            guard partition.isResidual, partition.testIdentifiers.isEmpty else { throw ExecutionRefusal.selectionUnsupported }
+        }
         let offer = order.offer, record = object.record, envelope = order.envelope
         guard record.provenanceDigest == offer.provenanceDigest, offer.candidateTree == manifest.candidateTree, offer.plan == manifest.plan,
               offer.configuration == manifest.configuration, offer.partition == manifest.partition, offer.environment == manifest.environment,
@@ -373,7 +415,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         guard eligibility.eligible else { throw ExecutionRefusal.eligibility(eligibility.rejection ?? .invalidManifest) }
         guard let reserved = admission.snapshot().records.first(where: { $0.binding.attempt == identity && $0.state == .admitted }),
               reserved.binding.resource.machine == localOwner.machine,
-              let grant = admission.priorGrant(for: reserved.binding) else { throw ExecutionRefusal.notReserved }
+              selection == nil || selection?.order.binding == reserved.binding else { throw ExecutionRefusal.notReserved }
         for root in [roots.arena.path, roots.evidence.path] {
             guard ArtifactTree.canonical(root) == root, ArtifactTree.isOwnedDirectory(root) else { throw ExecutionRefusal.storage }
         }
@@ -381,9 +423,15 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         guard active == nil else { throw ExecutionRefusal.busy }
         let reference = reserved.binding.backendAttemptID.uuidString
         guard cache.pin(digest, owner: reference) else { throw ExecutionRefusal.artifactNotAdmitted }
+        guard let grant = admission.priorGrant(for: reserved.binding, taking: selection != nil) else {
+            cache.unpin(digest, owner: reference)
+            throw ExecutionRefusal.notReserved
+        }
         // This Worker is here now; Core then decides whether the attempt is new, current and allowed, and
         // the journal has the attempt before it counts as begun.
-        if let refusal = supervisor.begin(identity, binding: reserved.binding, manifestDigest: digest.sha256, grant: grant) {
+        if let refusal = supervisor.begin(identity, binding: reserved.binding, manifestDigest: digest.sha256, grant: grant,
+                                            orderID: selection?.requestID) {
+            admission.returnToController(reserved.binding)
             cache.unpin(digest, owner: reference)
             switch refusal {
             case .core(let rejection): throw ExecutionRefusal.authority(rejection)

@@ -75,6 +75,8 @@ struct JournaledAttempt: Codable, Equatable, Sendable {
     let binding: AdmissionBinding
     let manifestDigest: String
     var started: Bool
+    /// The authenticated order key. Legacy local records have none.
+    var orderID: UUID?
     /// Missing on legacy records. Such a claim stays stranded.
     var grant: PriorGrant?
     /// Audit only. No deadline or permission survives a service restart.

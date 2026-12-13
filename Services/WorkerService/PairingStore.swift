@@ -132,8 +132,8 @@ final class PairingStore: @unchecked Sendable {
     func frame(_ bytes: Data, peer: PresentedController) throws -> ControlFrame {
         lock.lock(); defer { lock.unlock() }
         let frame = try ControlFrameCodec.authorize(bytes, approval: approval, peer: peer)
-        // Simulator admission is a reservation only. A paired peer still cannot execute, pause or cancel.
-        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .renewAttempt, .invalidateAttempt, .productOffer].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
+        // An order still needs the local opt-in and exact reservation. Legacy executePartition stays closed.
+        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .renewAttempt, .invalidateAttempt, .productOffer, .unitOrder].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
         return frame
     }
 }

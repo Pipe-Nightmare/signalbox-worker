@@ -6,7 +6,7 @@ The Worker can show supplied work in a native menu without admitting or executin
 
 `./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s01"` invokes the canonical native verifier. It builds the actual app and runs app-hosted Swift Testing, including native renders and compiled translations. The scheme lists its test target directly; there is no separate test plan, package-only suite or pointer-driving UI target.
 
-Core is a remote Swift package pinned to `4638947c58f66454081ffd53fe159fa9a020ba0d` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
+Core is a remote Swift package pinned to `21a52e517d7784c2c94d99c7d5a19e3242cf0b11` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
 
 ## Launch and export
 
@@ -223,3 +223,13 @@ S-35 must share this authority, local owner, cache and admission coordinator.
 No project, signing, menu, RPC or pin changes. Core
 `4638947c58f66454081ffd53fe159fa9a020ba0d` includes the S-09 contract.
 No live dispatch or paired-host acceptance.
+
+## S-35 unit order handoff
+
+W1 held W0 exclusively on `c5cf7050634067b1612c52957fe57a2b395df16e` for the
+project and Core S-11 pin, paired stream, admission owner and execution journal.
+The Control S-94 sequence at `74d5b6ae7eb4fd1b54137346842eb23d6affbef6` is
+replayed with a recorded child in `UnitExecutionTests`. S-36 should take the
+result of `ServiceAuthority.execution` once and keep the original binding and
+order key from the journal. See [execution](EXECUTION.md). No menu, RPC,
+signing or live enrollment change.

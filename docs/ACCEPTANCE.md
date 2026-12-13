@@ -52,7 +52,7 @@ Dependency identities for this checklist:
 
 | Dependency | Identity |
 |---|---|
-| Core artifact contract | `signalbox-core` `4638947c58f66454081ffd53fe159fa9a020ba0d` (manifest, path rules and eligibility policy) |
+| Core artifact contract | `signalbox-core` `21a52e517d7784c2c94d99c7d5a19e3242cf0b11` (manifest, path rules and eligibility policy) |
 | Control sender | `signalbox-control` `1ef165511a68fc65a9e1c6e629afc77c773e57c2` (`ArtifactSender`, package of `manifest.json`, `seal.json`, `payload/`) |
 | Prepared-product producer | `claude-config` `9975a357cbc1db0c9be42d2d1e289b3c70087142`, `scripts/PreparedArtifacts`. Real paired relocation evidence is pending. |
 | Artifact offer and chunk contract | Core 1.4, Control S-93 length-prefixed stream and Worker S-34 receiver. Local replay only. |
