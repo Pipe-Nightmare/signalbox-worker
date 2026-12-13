@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Pipe-Nightmare/signalbox-core.git",
       "state" : {
-        "revision" : "d56f1ca8e8930656581c3bac222c9e1b3608d4fd"
+        "revision" : "4638947c58f66454081ffd53fe159fa9a020ba0d"
       }
     }
   ],

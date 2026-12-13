@@ -10,13 +10,13 @@ owed.
 ## What decides
 
 Eligibility belongs to Core's artifact contract, pinned at Core
-`d56f1ca8e8930656581c3bac222c9e1b3608d4fd`: the manifest, its digest, the path rules and
+`4638947c58f66454081ffd53fe159fa9a020ba0d`: the manifest, its digest, the path rules and
 `ArtifactEligibilityPolicy`. The Worker reimplements none of them. It adds the parts
 Core cannot do without a disk: receiving bytes, building the declared tree, re-reading
 that tree, and publishing it.
 
 The package shape is the one Control's landed sender produces (signalbox-control
-`08fd2df`): `manifest.json`, `seal.json` and regular files under `payload/`, announced in
+`1ef1655`): `manifest.json`, `seal.json` and regular files under `payload/`, announced in
 that order with a size and SHA-256 each. Directories, symbolic links and modes travel
 only as manifest entries.
 
@@ -83,12 +83,23 @@ Transfer, admission and (later) collection are separate stages with separate sta
 
 ## Production state
 
-Nothing in the service calls the receiver yet. Core has no control operation that
-carries a trusted artifact offer and no frame contract for artifact chunks (its
-architecture leaves chunks to a "service-owned stream"), so there is nothing committed
-to wire the receiver to. [Unit execution](EXECUTION.md) was built against the same gap
-and reads objects from this cache through the same seams; the contract and the production
-cache root beneath configured BuildDrive storage are still owed.
+The service opens the cache once at the private S-29 location. It accepts a
+1.3 controller presentation on the authenticated control connection, then a 1.4
+product offer for this installation and presentation. Core checks the actual
+paired peer and the approved key. A new connection needs a new presentation.
+Unknown host capabilities or a missing cache cannot produce an acknowledgement.
+
+One offer owns the paired bulk stream at a time. Each length is four-byte
+big-endian, checked before reading 1–65,536 bytes. Concatenated records contain
+a length-prefixed JSON member header followed by the member bytes in order.
+The offer's package hash covers that inner length, the header including seal
+digest, and the files. The offer supplies the manifest and relocation proof.
+The receiver stages every stream, even on replay, and checks the full hash,
+inventory and any existing cache entry before replying `received` on control.
+A failed transfer closes both streams. Heartbeats continue during bulk reads.
+
+See the [Control wire format](https://github.com/Pipe-Nightmare/signalbox-control/blob/1ef165511a68fc65a9e1c6e629afc77c773e57c2/docs/INTEGRATION.md#paired-package-wire-format).
+Cache admission takes no execution claim. S-35 owns ordering a partition.
 
 Other limits, all intended for now:
 

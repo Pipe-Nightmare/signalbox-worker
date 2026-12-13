@@ -299,6 +299,10 @@ final class ControllerConnection: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard let control, let bulk, let peer else { throw PairingFailure.closed }; return (control, bulk, peer)
     }
+    @MainActor func productLane(cache: ArtifactCache?) throws -> ProductLane {
+        let (control, bulk, peer) = try channels()
+        return ProductLane(control: control, bulk: bulk, peer: peer, store: store, worker: worker.machine, cache: cache)
+    }
     func receiveControl() async throws -> ControlFrame {
         do {
             let (stream, _, peer) = try channels(); try store.authorize(peer)
@@ -348,6 +352,7 @@ final class ControllerConnection: @unchecked Sendable {
     private var issue: String?
     private var connected = false
     private var lastContactNanoseconds: UInt64?
+    var artifactCache: ArtifactCache?
     var onControl: (ControlFrame) async throws -> Void = { _ in }
     var onDisconnect: () async -> Void = {}
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
@@ -454,11 +459,16 @@ final class ControllerConnection: @unchecked Sendable {
             while !Task.isCancelled {
                 do {
                     try await connection.reconnect(address)
+                    let products = try connection.productLane(cache: self?.artifactCache)
+                    defer { products.cancel() }
                     self?.connected = true
                     self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     while !Task.isCancelled {
                         let frame = try await connection.receiveControl()
-                        try await self?.onControl(frame)
+                        try Task.checkCancellation()
+                        if try !products.route(frame, capabilities: ReadinessService.shared.artifactCapabilities) {
+                            try await self?.onControl(frame)
+                        }
                         self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     }
                 } catch { self?.connected = false; connection.close(); await self?.onDisconnect() }
@@ -466,5 +476,61 @@ final class ControllerConnection: @unchecked Sendable {
             }
             connection.close()
         }
+    }
+}
+
+/// One presentation on this authenticated pair of streams. Never look up a
+/// replacement connection to send a late reply or to close a failed transfer.
+@MainActor final class ProductLane {
+    private let control: any ControllerByteStream
+    private let bulk: any ControllerByteStream
+    private let peer: PresentedController
+    private let store: PairingStore
+    private let worker: MachineIdentity
+    private let cache: ArtifactCache?
+    private var paired: PairedAuthority?
+    private(set) var delivery: Task<ArtifactAdmission, Error>?
+
+    fileprivate init(control: any ControllerByteStream, bulk: any ControllerByteStream, peer: PresentedController,
+                     store: PairingStore, worker: MachineIdentity, cache: ArtifactCache?) {
+        self.control = control; self.bulk = bulk; self.peer = peer
+        self.store = store; self.worker = worker; self.cache = cache
+    }
+
+    func cancel() { delivery?.cancel() }
+
+    func route(_ frame: ControlFrame, capabilities: WorkerCapabilities?) throws -> Bool {
+        switch frame.operation {
+        case .presentController:
+            guard paired == nil else { throw PairingFailure.wrongOperation }
+            paired = try PairedAuthority(presentation: ControlFrameCodec.encode(frame),
+                                         approval: .approved(store.pin()), peer: peer)
+        case .productOffer:
+            guard let paired, let cache, delivery == nil else { throw PairingFailure.wrongOperation }
+            let transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,
+                                               worker: worker, approval: .approved(store.pin()), peer: peer)
+            delivery = Task { [control, bulk, store, peer] in
+                do {
+                    let receiver = ArtifactReceiver(cache: cache, capabilities: { capabilities })
+                    let (admission, reply) = try await receiver.receive(transfer, from: bulk) {
+                        try store.authorize(peer)
+                    }
+                    try Task.checkCancellation()
+                    try store.authorize(peer)
+                    let response = ControlFrame(version: .init(minor: 4), requestID: UUID(),
+                                                operation: .productAcknowledgement(reply))
+                    // Once the reply reaches Control, another offer may arrive
+                    // even before the network reports write completion.
+                    delivery = nil
+                    try await control.write(ControlFrameCodec.encode(response))
+                    return admission
+                } catch {
+                    control.close(); bulk.close()
+                    throw error
+                }
+            }
+        default: return false
+        }
+        return true
     }
 }

@@ -6,7 +6,7 @@ The Worker can show supplied work in a native menu without admitting or executin
 
 `./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s01"` invokes the canonical native verifier. It builds the actual app and runs app-hosted Swift Testing, including native renders and compiled translations. The scheme lists its test target directly; there is no separate test plan, package-only suite or pointer-driving UI target.
 
-Core is a remote Swift package pinned to `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
+Core is a remote Swift package pinned to `4638947c58f66454081ffd53fe159fa9a020ba0d` in the Xcode project and resolved package record. `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
 
 ## Launch and export
 
@@ -171,3 +171,14 @@ At base `3acc05f29d93baf5da31ebac43db771c54c46f99`, W3 connected
 `Apps/Worker/InterfaceReview.swift` (fixture paths), `Resources/Localizable.xcstrings`
 (four keys in five languages), [the review notes](REVIEW.md) and this record.
 The service, project membership and dependency pins are unchanged.
+
+### S-34 paired artifact receiver
+
+W1 with W0 exclusive service and pin integration. Core 4638947 is the landed
+S-10 revision Control uses. PairingStore allows presentation and product
+offers. PairingService creates one ProductLane per authenticated connection
+using WorkerServiceMain's S-29 cache and ReadinessService.artifactCapabilities.
+ControllerFixtureStream.feed supports scripted reads in ArtifactAdmissionTests.
+All 18 hosted artifact tests passed, including replay, corruption and a paused bulk read.
+S-33 must share the presentation when integrating authority. No renewal,
+execution, local RPC, lease or adapter changes. See [artifact admission](ARTIFACTS.md).

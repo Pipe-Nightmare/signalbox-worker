@@ -232,7 +232,7 @@ final class ArtifactReceiver: @unchecked Sendable {
 
     /// Opens one transfer. A returned admission means the exact object is already cached and no bytes
     /// are wanted. Only one transfer is active; a second is refused without disturbing the first.
-    func begin(_ header: ArtifactHeader, offer: ArtifactOffer) throws -> ArtifactAdmission? {
+    func begin(_ header: ArtifactHeader, offer: ArtifactOffer, alwaysStream: Bool = false) throws -> ArtifactAdmission? {
         lock.lock(); defer { lock.unlock() }
         guard transfer == nil else { throw ArtifactRefusal(.busy) }
         update {
@@ -242,7 +242,7 @@ final class ArtifactReceiver: @unchecked Sendable {
         }
         do {
             try check(header, offer)
-            if let admission = try cached(offer) {
+            if !alwaysStream, let admission = try cached(offer) {
                 update { $0.stage = .cached }
                 return admission
             }
@@ -456,6 +456,13 @@ final class ArtifactReceiver: @unchecked Sendable {
               rmdir(active.staging.path + "/incoming") == 0, chmod(payload, 0o500) == 0, chmod(package, 0o500) == 0
         else { throw ArtifactRefusal(.storage) }
         let validated = try validate(package: package, offer: offer)
+        // Control has already sent the full package, even on a hit. Check both
+        // the staged bytes and the existing object before returning that object.
+        try Task.checkCancellation()
+        if let hit = try cached(offer) {
+            cache.discard(active.staging)
+            return hit
+        }
         let record = ArtifactCacheRecord(manifestDigest: offer.manifestDigest, provenanceDigest: offer.provenanceDigest,
                                          candidateTree: validated.manifest.candidateTree, plan: validated.manifest.plan,
                                          configuration: validated.manifest.configuration, partitionID: validated.manifest.partition.identifier,
@@ -489,5 +496,68 @@ final class ArtifactReceiver: @unchecked Sendable {
         for entry in ordered.reversed() where entry.kind == .directory {
             guard chmod(payload + "/" + entry.path, mode_t(entry.mode)) == 0 else { throw ArtifactRefusal(.storage, path: entry.path) }
         }
+    }
+}
+
+/// Bulk records and package members have independent boundaries. Retain at
+/// most one record between reads. The inner header can span several records.
+private struct ProductReader {
+    let stream: any ControllerByteStream
+    var transfer: ProductTransfer
+    private var pending = Data()
+
+    init(_ stream: any ControllerByteStream, _ transfer: ProductTransfer) {
+        self.stream = stream; self.transfer = transfer
+    }
+
+    mutating func read(_ count: Int) async throws -> Data {
+        var result = Data()
+        while result.count < count {
+            if pending.isEmpty {
+                try Task.checkCancellation()
+                let length = try ControlFrameCodec.payloadLength(header: await stream.read(4))
+                guard UInt64(length) <= transfer.offer.byteCount - transfer.offset else {
+                    throw ProductTransferRejection.invalidChunk
+                }
+                pending = try await stream.read(length)
+                try transfer.append(at: transfer.offset, bytes: pending)
+            }
+            let take = min(count - result.count, pending.count)
+            result.append(pending.prefix(take))
+            pending.removeFirst(take)
+        }
+        return result
+    }
+}
+
+extension ArtifactReceiver {
+    func receive(_ request: ProductTransfer, from stream: any ControllerByteStream,
+                 authorize: @Sendable () throws -> Void) async throws -> (ArtifactAdmission, ProductAcknowledgement) {
+        var reader = ProductReader(stream, request)
+        let product = request.offer, manifest = product.manifest
+        let length = try ControlFrameCodec.payloadLength(header: await reader.read(4))
+        let header = try JSONDecoder().decode(ArtifactHeader.self, from: await reader.read(length))
+        guard (0...limits.maximumBytes).contains(header.totalBytes),
+              UInt64(4 + length + header.totalBytes) == product.byteCount else { throw ArtifactRefusal(.header) }
+        // The offered package hash binds the header (including the seal digest).
+        // Only the authenticated offer supplies the manifest and relocation proof.
+        let offer = ArtifactOffer(manifestDigest: product.evidence.manifestDigest, provenanceDigest: header.provenanceDigest,
+                                  candidateTree: manifest.candidateTree, plan: manifest.plan, configuration: manifest.configuration,
+                                  partition: manifest.partition, environment: manifest.environment, remoteEvidence: product.evidence)
+        try authorize()
+        _ = try begin(header, offer: offer, alwaysStream: true)
+        defer { abort() }
+        for member in header.members {
+            var offset = 0
+            repeat {
+                let bytes = try await reader.read(min(member.size - offset, limits.chunkBytes))
+                try chunk(member: member.path, offset: offset, bytes: bytes)
+                offset += bytes.count
+            } while offset < member.size
+        }
+        try Task.checkCancellation()
+        try authorize()
+        let admission = try finish()
+        return (admission, try reader.transfer.acknowledgement(for: admission.record.manifestDigest, source: .received))
     }
 }
