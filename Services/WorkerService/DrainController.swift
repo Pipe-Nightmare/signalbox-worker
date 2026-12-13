@@ -25,8 +25,7 @@ import SignalboxCore
 // These controls reach this Worker's own admissions and nothing else. They cancel nothing in the Studio's
 // queue, touch no other session on this Mac, and stop no process themselves.
 //
-// Nothing in the service constructs a controller yet, for the same reason nothing constructs a supervisor or
-// an executor (docs/EXECUTION.md), and the menu cannot reach one. See docs/DRAIN.md.
+// The signed local client can pause and resume. See docs/DRAIN.md.
 
 /// The requests the menu offers. Each is one explicit action; none is implied by another.
 enum WorkerControl: String, Codable, Sendable, CaseIterable {
@@ -155,6 +154,29 @@ final class DrainController: @unchecked Sendable {
     private let stopService: @Sendable () -> Bool
     private let lock = NSLock()
     private var settled: Set<AttemptIdentity> = []
+    // An upload is pending from the instant collection ends, even before
+    // the uploader can journal .sending. A drain must never stop in that gap.
+    private var pending = Set<AttemptIdentity>()
+    private var collections = 0
+    private var uploads = 0
+    var settlementCounts: (collections: Int, uploads: Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (collections, uploads)
+    }
+
+    func collectionSettled(for attempt: AttemptIdentity, uploading: Bool) {
+        evidenceSettled(for: attempt, uploading: uploading)
+        settle()
+    }
+
+    func uploadSettled(_ report: UploadReport) {
+        lock.lock()
+        uploads += 1
+        if let attempt = report.attempt { pending.remove(attempt) }
+        lock.unlock()
+        settle()
+    }
+
     private var stopped = false
     private var refusedStop = false
     private var log: [DrainEvent] = []
@@ -246,8 +268,11 @@ final class DrainController: @unchecked Sendable {
 
     /// The owner of an attempt says it has dealt with what the attempt left: collected it and handed the
     /// receipt to the uploader, or found there was nothing to collect. A draining service waits for this.
-    func evidenceSettled(for attempt: AttemptIdentity) {
-        lock.lock(); settled.insert(attempt); lock.unlock()
+    func evidenceSettled(for attempt: AttemptIdentity, uploading: Bool = false) {
+        lock.lock(); defer { lock.unlock() }
+        collections += 1
+        settled.insert(attempt)
+        if uploading { pending.insert(attempt) }
     }
 
     /// For a service that is stopping after its current work: gives back what no attempt began, looks at
@@ -276,13 +301,13 @@ final class DrainController: @unchecked Sendable {
         var holds: [DrainHold] = []
         if supervisor.snapshot.attempts.contains(where: \.isActive) { holds.append(.attemptRunning) }
         lock.lock()
-        let settled = settled
+        let settled = settled, uploading = !pending.isEmpty
         lock.unlock()
         // Only what this service lifetime ran can still be collected. An earlier one's evidence is where it was left.
         if supervisor.journaled.contains(where: { $0.owner == supervisor.localOwner && $0.finished && !settled.contains($0.identity) }) {
             holds.append(.evidencePending)
         }
-        if supervisor.keptReceipts.contains(where: { $0.stage == .sending }) { holds.append(.receiptSending) }
+        if uploading || supervisor.keptReceipts.contains(where: { $0.stage == .sending }) { holds.append(.receiptSending) }
         let reservations = admission.snapshot()
         if reservations.records.contains(where: \.holdsCapacity) { holds.append(.placeHeld) }
         if reservations.records.contains(where: { $0.state == .waiting }) { holds.append(.requestWaiting) }

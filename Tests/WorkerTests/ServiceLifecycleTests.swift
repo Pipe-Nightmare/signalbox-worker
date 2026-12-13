@@ -206,7 +206,11 @@ struct ServiceLifecycleTests {
     @Test @MainActor func genuineAuthenticatedXPCSharesSupervisorAcrossReconnections() async throws {
         let scratch = try StorageScratch()
         let storage = WorkerStorage(buildDrive: scratch.drive)
-        let supervisor = ServiceSupervisor(storage: storage) {}
+        let fixture = try LocalControlFixture(storage)
+        let supervisor = fixture.local
+        let binding = UnitExecutionFixture.binding()
+        let authority = try #require(fixture.owner.supervisor)
+        try #require(authority.begin(binding.attempt, binding: binding, manifestDigest: String(repeating: "a", count: 64)) == nil)
         #expect(supervisor.setActiveWork("native-xpc-work"))
         let delegate = WorkerServiceListener(supervisor: supervisor)
         let listener = NSXPCListener.anonymous()
@@ -216,9 +220,26 @@ struct ServiceLifecycleTests {
             XPCServiceTransport(serverIdentifier: WorkerServiceIdentity.client, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         }
         let first = client(); defer { first.close() }
-        let before = try await first.snapshot(); first.close()
+        let before = try await first.snapshot()
+        let paused = try await first.localControl("pause")
+        try #require(paused.recorded && paused.activeAttempt == binding.attempt && paused.phase == .paused)
+        first.close()
         let second = client(); defer { second.close() }
         #expect(try await second.snapshot() == before)
+        let reconnected = try await second.localControl("status")
+        #expect(reconnected == paused)
+        let next = UnitExecutionFixture.binding(2, run: 2)
+        let refused = try await fixture.acquire(next)
+        #expect(refused.state == .blocked && refused.diagnostics == ["Paused"])
+        await #expect(throws: (any Error).self) { try await second.localControl("stopCurrentWork") }
+        await fixture.readiness.sample()
+        let resumed = try await second.localControl("resume")
+        #expect(resumed.phase == .accepting && resumed.recorded && resumed.activeAttempt == binding.attempt)
+        let allowed = try await fixture.acquire(next)
+        #expect(allowed.state == .admitted)
+        #expect(fixture.admission.coordinator.finish(next) == .released)
+        print("LOCAL_CONTROL signed paused", refused.state, "reconnected", reconnected.phase,
+              "resumed", allowed.state, "retained", resumed.activeAttempt == paused.activeAttempt)
         #expect(try await first.snapshot() == before)
         #expect(before.storage == storage.locations && before.storage?.cache != nil)
         print("Signed storage fixture", String(decoding: try JSONEncoder().encode(before), as: UTF8.self))
@@ -228,13 +249,17 @@ struct ServiceLifecycleTests {
     }
     @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {
         let scratch = try StorageScratch()
-        let delegate = WorkerServiceListener(supervisor: ServiceSupervisor(storage: WorkerStorage(buildDrive: scratch.drive)) {})
+        let fixture = try LocalControlFixture(WorkerStorage(buildDrive: scratch.drive))
+        let delegate = WorkerServiceListener(supervisor: fixture.local)
+        #expect(fixture.owner.localControl("pause")?.phase == .paused)
         for wrongClient in [true, false] {
             let listener = NSXPCListener.anonymous()
             listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(wrongClient ? WorkerServiceIdentity.helper : WorkerServiceIdentity.client))
             listener.delegate = delegate; listener.resume()
             let client = XPCServiceTransport(serverIdentifier: wrongClient ? WorkerServiceIdentity.client : WorkerServiceIdentity.helper, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
             do { _ = try await client.snapshot(); Issue.record("Wrong signed peer was accepted") } catch { }
+            await #expect(throws: (any Error).self) { try await client.localControl("resume") }
+            #expect(fixture.owner.localControl("status")?.phase == .paused)
             client.close(); listener.invalidate()
         }
         withExtendedLifetime(delegate) {}

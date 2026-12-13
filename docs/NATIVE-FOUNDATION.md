@@ -245,3 +245,13 @@ the journal on a fresh presentation. `ReceiptTransport.deliver` separates paired
 streams from the item fixtures. No RPC, menu, deployment or permission change.
 Signed `ReceiptTests` and the paired order replay in `UnitExecutionTests` exercise
 the handoff. See [evidence](EVIDENCE.md) for the disconnect fence and Studio limits.
+
+## S-37 local control handoff
+
+W1 held W0 serially at `2f62acd16adbfc78375151dae7f45cde0c6a86b4`.
+The signed transport's `localControl` takes `status`, `pause` or `resume` and
+returns the acknowledged `DrainStatus`. The helper restores a single owner for
+admission, execution and receipt settlement. No project or pin change.
+W3 can use this reply in S-38. Treat transport failure as unavailable and check
+`recorded` before claiming persistence. S-39 still owns both stop actions and
+the service stop callback. See [local control](DRAIN.md#signed-local-control).

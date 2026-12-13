@@ -104,9 +104,84 @@ private struct Alone {
     }
 }
 
+/// Same journal and signed-client endpoint as the helper, with recorded host and lease observations.
+@MainActor final class LocalControlFixture {
+    let local: ServiceSupervisor
+    let owner: ServiceAuthority
+    let admission: AdmissionService
+    let readiness: ReadinessService
+
+    init(_ storage: WorkerStorage, restarting: Bool = false) throws {
+        if !restarting {
+            try RecoveryJournal(directory: #require(storage.journal)).store(.init(controller: AdmissionFixture.controller))
+        }
+        local = ServiceSupervisor(storage: storage) {}
+        owner = try ServiceAuthority(storage: storage, owner: restarting ? Fixture.restartedOwner : Fixture.localOwner,
+                                     clock: FixtureClock())
+        let backend = FixtureLeaseBackend(isDown: { _ in true })
+        admission = AdmissionService(coordinator: .init(source: AdmissionFixture.source, open: { backend }))
+        readiness = ReadinessService(collector: .init(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+            leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "fixture"))),
+            source: ReadinessFixture.source)
+        readiness.policy = ReadinessFixture.policy
+        let pairing = PairingService(store: try PairingStore(persistence: MemoryPairingPersistence()),
+            dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
+        ServiceAuthority.connect(pairing, authority: owner, admission: admission, local: local, readiness: readiness)
+    }
+
+    func acquire(_ binding: AdmissionBinding) async throws -> AdmissionResponse {
+        var response: AdmissionResponse?
+        admission.send = { response = $0 }
+        try await admission.handleControl(.init(version: .init(minor: 2), requestID: UUID(),
+            operation: .admissionRequest(.init(binding: binding, sequence: 1, action: .acquire(label: "fixture")))))
+        return try #require(response)
+    }
+}
+
 /// Serialized: this suite restarts stand-in service lifetimes over one directory.
 @Suite(.serialized) struct DrainTests {
     // MARK: Pause
+
+    @Test @MainActor func localModeSurvivesRestartAndRemoteTrafficCannotResumeIt() async throws {
+        let scratch = try Scratch()
+        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+        do {
+            let first = try LocalControlFixture(storage)
+            let paused = try #require(first.owner.localControl("pause"))
+            #expect(paused.recorded && paused.phase == .paused)
+            let stale: Data = await withCheckedContinuation { continuation in
+                first.local.localControl(action: "resume", session: UUID().uuidString) { continuation.resume(returning: $0) }
+            }
+            #expect(stale.isEmpty)
+            #expect(first.owner.localControl("stopCurrentWork") == nil)
+            #expect(first.owner.localControl("stopAfterCurrentWork") == nil)
+            let response = try await first.acquire(second)
+            #expect(response.state == .blocked && response.diagnostics == ["Paused"])
+        }
+        let restored = try LocalControlFixture(storage, restarting: true)
+        let readiness = restored.readiness
+        #expect(restored.owner.localControl("status")?.phase == .paused)
+        #expect(!restored.owner.canAdmit)
+        try await readiness.handleControl(.init(version: .init(minor: 3), requestID: UUID(),
+                                               operation: .heartbeat(sequence: 4)))
+        let data = await readiness.perform("reconcile", payload: Data())
+        let heartbeat = try JSONDecoder().decode(ReadinessPublication.self, from: data)
+        #expect(heartbeat.report.blockers.contains(.paused))
+        #expect(try await restored.acquire(second).state == .blocked)
+        await readiness.clearControllerContext().value
+        #expect(restored.owner.localControl("resume")?.phase == .accepting)
+        let unavailable = try await restored.acquire(second)
+        #expect(unavailable.state == .blocked && !unavailable.diagnostics.contains("Paused"))
+        readiness.policy = ReadinessFixture.policy
+        #expect(try await restored.acquire(second).state == .admitted)
+        #expect(restored.admission.coordinator.finish(second) == .released)
+        print("LOCAL_CONTROL restart paused, heartbeat blocked, resumed without policy blocked, policy restored admitted")
+    }
+
+    @Test @MainActor func pairedCollectionAndEveryUploadSettleOnOneOwner() async throws {
+        try await UnitExecutionTests().exercisePausedDelivery()
+    }
+
 
     @Test func pauseRefusesNewWorkWhileTheRunningAttemptFinishesAndStaysVisible() throws {
         let scratch = try Scratch()
@@ -270,7 +345,9 @@ private struct Alone {
             let pending = drain.settle()
             #expect(pending.phase == .draining && pending.holds == [.evidencePending] && bench.serviceStops == 0)
             let receipt = try ResultCollector(evidenceRoot: bench.roots.evidence).collect(result, order: ready.order)
-            drain.evidenceSettled(for: first.attempt)
+            drain.collectionSettled(for: first.attempt, uploading: true)
+            // The handoff is a hold even before the uploader journals .sending.
+            #expect(drain.status.holds == [.receiptSending] && bench.serviceStops == 0)
             // Not while its receipt is on its way.
             let sending = Box<[DrainStatus]>([])
             let upload = ReceiptUploader(transport: NoticingTransport(studio) { sending.value.append(drain.settle()) }, evidenceRoot: bench.roots.evidence,
@@ -278,7 +355,8 @@ private struct Alone {
             #expect(sending.value.map(\.holds) == [[.receiptSending]] && sending.value.map(\.phase) == [.draining] && bench.serviceStops == 0)
             #expect(upload.stage == .held && receipt.observation == .testsFailed && studio.receipts.count == 1)
             // Then, once.
-            let done = drain.settle()
+            drain.uploadSettled(upload)
+            let done = drain.status
             #expect(done.phase == .stopped && done.holds.isEmpty && bench.serviceStops == 1 && bench.service.state().stopping)
             #expect(done.events.map(\.kind) == [.drainRequested, .requestWithdrawn, .serviceStopped])
             #expect(drain.settle().phase == .stopped && bench.serviceStops == 1)

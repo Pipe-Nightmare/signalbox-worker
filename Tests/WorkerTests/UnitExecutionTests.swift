@@ -925,6 +925,12 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
 extension UnitExecutionTests {
     private enum Replay { case ordered, disabled, unavailable, invalidated, failed, changed, rejected, disconnected, empty }
 
+    @MainActor func exercisePausedDelivery() async throws {
+        for mode in [Replay.failed, .changed, .unavailable] {
+            try await pairedOrder(mode, scratch: Scratch(), pausing: true)
+        }
+    }
+
     @MainActor func exerciseReceipts() async throws {
         for mode in [Replay.failed, .changed, .rejected, .disconnected, .empty, .invalidated] {
             try await pairedOrder(mode, scratch: Scratch())
@@ -956,7 +962,7 @@ extension UnitExecutionTests {
         }
     }
 
-    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch) async throws {
+    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false) async throws {
         let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
         let cache = try ArtifactCache(root: #require(storage.cache))
         let peer = PairingFixture.peer
@@ -985,7 +991,14 @@ extension UnitExecutionTests {
         case .unavailable: runner = UnitExecutorChild(open: { throw UnitAdapterFailure.unavailable(.notPrepared) })
         case .invalidated: runner = recorded
         case .failed, .changed, .rejected, .disconnected:
-            recorded.rescript(.init(tests: [Fixture.test("Suite/testFails()", .failed)], exitCode: 1))
+            var failure = RecordedUnitRunner.Script(tests: [Fixture.test("Suite/testFails()", .failed)], exitCode: 1)
+            if pausing {
+                failure.during = {
+                    entered.value = true
+                    _ = resume.wait(timeout: .now() + 10)
+                }
+            }
+            recorded.rescript(failure)
             runner = recorded
         case .empty:
             recorded.rescript(.init())
@@ -1004,7 +1017,7 @@ extension UnitExecutionTests {
         let pairing = PairingService(store: store, dialer: dialer, worker: worker, identity: PairingFixture.identity())
         ServiceAuthority.connect(pairing, authority: service, admission: admission,
                                  capabilities: { ArtifactPackageFixture.capabilities })
-        admission.blockers = { [] }
+        admission.blockers = { service.drain?.blockers() ?? [] }
         admission.send = { try await connection.sendAdmission($0) }
         try await connection.reconnect(.init(host: "fixture.invalid", port: 4433))
         let lane = try connection.productLane(cache: cache)
@@ -1015,7 +1028,19 @@ extension UnitExecutionTests {
             try await pairing.onControl(connection.receiveControl(), lane)
         }
 
+        #expect(service.localControl("pause") == nil)
         try await send(3, .presentController(peer.identity), id: session.presentationID)
+        let drain = try #require(service.drain)
+        func settled(uploads: Int) async throws {
+            for _ in 0..<500 where drain.settlementCounts.collections == 0 || drain.settlementCounts.uploads < uploads {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(service.drain === drain)
+            #expect(drain.settlementCounts.collections == 1)
+            #expect(drain.settlementCounts.uploads == uploads)
+            print("LOCAL_CONTROL", mode, "collected", drain.settlementCounts.collections,
+                  "upload outcomes", drain.settlementCounts.uploads)
+        }
         func framed(_ data: Data) -> Data { withUnsafeBytes(of: UInt32(data.count).bigEndian) { Data($0) } + data }
         var bytes = try framed(JSONEncoder().encode(package.header))
         for member in package.header.members { bytes.append(try #require(package.bytes(member.path))) }
@@ -1096,10 +1121,20 @@ extension UnitExecutionTests {
         let task = try #require(service.execution)
         if mode == .unavailable {
             await #expect(throws: ExecutionRefusal.adapterUnavailable) { try await task.value }
+            try await settled(uploads: 0)
             #expect(simulator.stopped.isEmpty)
             try await request(4, .release(ticket: ticket))
             #expect(admission.snapshot().records.last?.state == .released)
             return
+        }
+        if pausing {
+            defer { resume.signal() }
+            for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(entered.value)
+            let paused = try #require(service.localControl("pause"))
+            #expect(paused.activeAttempt == binding.attempt && paused.recorded && !service.canAdmit)
+            try await send(3, .renewAttempt(binding.attempt, sequence: 1))
+            #expect(service.localControl("status")?.phase == .paused)
         }
         if mode == .invalidated {
             defer { resume.signal() }
@@ -1128,6 +1163,11 @@ extension UnitExecutionTests {
             try await ReceiptTests.inspectFailure(service, lane: lane, connection: connection,
                 dialer: dialer, store: store, worker: worker, order: order(), key: key, result: result,
                 change: mode == .changed, reject: mode == .rejected, disconnect: mode == .disconnected)
+            try await settled(uploads: mode == .rejected ? 1 : 2)
+            if pausing {
+                #expect(service.localControl("status")?.phase == .paused)
+                #expect(service.localControl("resume")?.phase == .accepting)
+            }
             #expect(recorded.calls == 1)
             return
         } else {

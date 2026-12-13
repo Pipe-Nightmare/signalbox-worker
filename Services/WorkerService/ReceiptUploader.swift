@@ -170,16 +170,19 @@ final class ReceiptUploader: @unchecked Sendable {
 
     /// Tries again every kept receipt the Studio is not known to hold, from the receipt's own kept bytes.
     /// For a service that has just started: nothing is collected again and no attempt is run again.
-    @discardableResult func resume() -> [UploadReport] {
+    @discardableResult func resume(afterEach: (UploadReport) -> Void = { _ in }) -> [UploadReport] {
         outbox.filter { [.notSent, .sending, .interrupted].contains($0.stage) }.map { entry in
             guard let reference = entry.reference, let header = ledger?.keptHeader(reference), EvidenceReceipt.reference(header) == reference,
                   let receipt = try? JSONDecoder().decode(EvidenceReceipt.self, from: header), (try? receipt.header()) == header else {
                 var lost = entry
                 lost.stage = .refused; lost.refusal = UploadRefusal.receiptLost.rawValue
                 record(lost)
+                afterEach(lost)
                 return lost
             }
-            return upload(receipt)
+            let report = upload(receipt)
+            afterEach(report)
+            return report
         }
     }
 
