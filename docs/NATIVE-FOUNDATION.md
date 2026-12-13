@@ -162,3 +162,12 @@ the app and helper compile `WorkerStorage.swift`. The helper passes its storage 
 `cache`, `arena` and `evidence` strings. No new RPC, pairing operation or pin.
 The 11 app-hosted ServiceLifecycleTests passed, including signed reconnect, rejected
 peers and isolated scratch roots. See [storage](INSTALLATION.md#service-storage).
+
+### S-30 Settings folders
+
+At base `3acc05f29d93baf5da31ebac43db771c54c46f99`, W3 connected
+`Apps/Worker/WorkerSettingsView.swift` to the local snapshot and updated
+`Tests/WorkerAppTests/SettingsTests.swift`. The same worker held W0 serially for
+`Apps/Worker/InterfaceReview.swift` (fixture paths), `Resources/Localizable.xcstrings`
+(four keys in five languages), [the review notes](REVIEW.md) and this record.
+The service, project membership and dependency pins are unchanged.

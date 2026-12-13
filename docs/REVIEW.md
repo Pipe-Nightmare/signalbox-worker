@@ -393,8 +393,13 @@ says Unpaired, the service's own words with no session, and that this Mac's fact
 
 The window reads the very connection the menu reads, so it opens no connection and asks the service nothing on a
 timer; its buttons make the requests the menu's buttons made. What it shows is what that connection last heard,
-from the menu's own five-second refresh or the window's own buttons. Owned storage and evidence locations are not shown, because the
-service chooses none yet (F-01's remaining work).
+from the menu's own five-second refresh or the window's own buttons.
+
+Since S-30, **This Mac** shows the cache, working and evidence folders below free space. Each path comes
+from the local service and can be selected. VoiceOver reads its translated label with the whole path.
+A missing folder reads **Unavailable**. Without a storage report or after disconnecting, the window
+says **Folder locations unavailable** and shows no previous paths. Compare the long evidence path in
+`settings-connected` with `settings-not-installed`. The menu keeps its 290-point width and omits paths.
 
 Choices beyond the brief's words: the paired menu's **Controller line moves too**, not only Unpair controller,
 because with no address reported it printed the controller's installation identifier, which is a UUID; S-24's
