@@ -155,7 +155,7 @@ private func gate(_ package: Package, _ binding: AdmissionBinding, _ receipt: Ev
         authority: authority, receipts: [receipt.result]))
 }
 /// Does something just before the first offer of a receipt reaches the Studio.
-private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
+private final class NoticingTransport: ItemReceiptTransport, @unchecked Sendable {
     private let studio: RecordedStudio
     private let before: @Sendable () -> Void
     init(_ studio: RecordedStudio, before: @escaping @Sendable () -> Void) { self.studio = studio; self.before = before }

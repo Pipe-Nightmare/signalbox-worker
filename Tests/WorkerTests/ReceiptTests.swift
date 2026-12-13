@@ -74,7 +74,7 @@ private struct Finished {
 private func reference(_ receipt: EvidenceReceipt) throws -> String { EvidenceReceipt.reference(try receipt.header()) }
 
 /// Loses the last byte of every piece on the way.
-private final class LossyTransport: ReceiptTransport, @unchecked Sendable {
+private final class LossyTransport: ItemReceiptTransport, @unchecked Sendable {
     let studio = RecordedStudio()
     func open(reference: String, header: Data) throws -> ReceiptHolding { try studio.open(reference: reference, header: header) }
     func send(_ chunk: ReceiptChunk) throws {
@@ -619,5 +619,166 @@ private final class LossyTransport: ReceiptTransport, @unchecked Sendable {
         #expect(throws: Fixture.Invalid.self) { try ReceiptFixture.run("live", scratch: root) }
         #expect(throws: Fixture.Invalid.self) { try ReceiptFixture.run("delivered", scratch: URL(fileURLWithPath: scratch.root + "/missing")) }
         #expect(names(scratch.root).isEmpty)
+    }
+}
+
+extension ReceiptTests {
+    @Test func nativeStreamBoundsChunksAndRejectsUnsupportedPaths() throws {
+        let scratch = try Scratch()
+        let done = try finish(scratch)
+        let evidence = try #require(AttemptEvidence(root: done.bench.roots.evidence, name: done.name))
+        let directory = done.directory + "/test.xcresult/"
+        try rewrite(directory + "recorded.txt", Data(repeating: 7, count: 65_536))
+        try rewrite(directory + "A", Data())
+        let source = try NativeResultStream(evidence: evidence, items: done.collect().items, limits: .init())
+        var pieces = [Data]()
+        try source.raw { pieces.append($0) }
+        #expect(pieces.map(\.count) == [65_536, 41])
+        #expect(pieces.first?.prefix(19) == Data("SBXR0001".utf8) + Data([0, 1]) + Data(repeating: 0, count: 8) + Data("A".utf8))
+        try rewrite(directory + "bad:name", Data())
+        let invalid = try NativeResultStream(evidence: evidence, items: done.collect().items, limits: .init())
+        #expect(throws: EvidenceFailure.path) { try invalid.raw { _ in } }
+    }
+
+    @Test @MainActor func failedOrderResumesAtTheAuthenticatedCheckpoint() async throws {
+        try await UnitExecutionTests().exerciseReceipts()
+    }
+
+    @MainActor private static func waitFor(_ ready: () -> Bool) async throws {
+        for _ in 0..<1000 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(ready())
+    }
+
+    @MainActor static func awaitStage(_ stage: UploadStage, _ supervisor: AuthoritySupervisor) async throws {
+        try await waitFor { supervisor.keptReceipts.first?.stage == stage }
+        #expect(supervisor.keptReceipts.count == 1)
+        #expect(supervisor.keptReceipts.first?.standing == AggregateStanding())
+    }
+
+    @MainActor static func inspectFailure(_ service: ServiceAuthority, lane: ProductLane,
+        connection: ControllerConnection, dialer: ControllerFixtureDialer, store: PairingStore, worker: WorkerIdentity,
+        order: UnitOrder, key: UUID, result: PartitionResult, change: Bool, reject: Bool, disconnect: Bool) async throws {
+        let authority = try #require(service.supervisor)
+        let session = order.acknowledgement.session
+        let original = tree(result.directory.path)
+        func offer(_ source: ControllerFixtureDialer) async throws -> Data {
+            try await waitFor { source.first().frames().contains { $0.operation.kind == .evidenceOffer } }
+            return try ControlFrameCodec.encode(#require(source.first().frames().last))
+        }
+        func acknowledge(_ reply: EvidenceAcknowledgement, _ link: ControllerConnection,
+                         _ source: ControllerFixtureDialer, _ target: ProductLane) async throws {
+            source.first().feed(try ControlFrameCodec.encode(.init(version: .init(minor: 6), requestID: UUID(),
+                                                                   operation: .evidenceAcknowledgement(reply))))
+            let frame = try await link.receiveControl()
+            let routed = try target.route(frame, capabilities: nil)
+            #expect(routed)
+        }
+        func chunk(_ source: ControllerFixtureDialer) async throws -> Data {
+            try await waitFor { source.last().bulkIsHeld() }
+            let bytes = try #require(source.last().bulkWrites().first)
+            try #require(bytes.count > 4)
+            #expect(bytes.prefix(4).reduce(0) { $0 * 256 + Int($1) } == bytes.count - 4)
+            source.last().releaseBulk()
+            return Data(bytes.dropFirst(4))
+        }
+        let request = try await offer(dialer)
+        var studio = try EvidenceExchange(request: request, orderID: key, order: order,
+                                           environment: result.receipt.environment)
+        let raw = studio.offer.result
+        // Cross-checked with the verifier's independent native result serializer.
+        #expect(raw.digest.sha256 == "538103f4eccdde11df9f9c58245f16a93c6fa6d8d0b51eed2cd1df24d58454ee")
+        #expect(studio.offer.receipt == result.receipt)
+        #expect(studio.offer.receipt.tests.first?.outcome == .failed)
+        var studioAuthority = try AttemptAuthority(controller: session.controller)
+        let id = order.binding.attempt
+        let assignment = AttemptAssignment(identity: id, owner: result.receipt.owner)
+        for action in [AttemptAction.heartbeat(worker.machine), .assign(assignment), .start(id)] {
+            let transition = studioAuthority.apply(.init(atNanoseconds: 1, action: action))
+            try #require(transition.rejection == nil)
+        }
+        let start = try studio.checkpoint(request: request, from: session, authority: studioAuthority.snapshot)
+        let before = authority.journaled
+        dialer.first().feed(try ControlFrameCodec.encode(.init(version: .init(minor: 3), requestID: UUID(),
+            operation: .renewAttempt(id, sequence: 2))))
+        _ = try await lane.route(connection.receiveControl(), capabilities: nil, service: service)
+        #expect(authority.journaled == before)
+        #expect(start.reply.offset == 0 && start.receipt == nil)
+        try await acknowledge(start.reply, connection, dialer, lane)
+        let bytes = try await chunk(dialer)
+        #expect(bytes.count == 86)
+        try studio.append(path: raw.path, at: 0, bytes: bytes, session: session)
+        if reject {
+            // A genuine checkpoint, but for the wrong prefix.
+            try await acknowledge(start.reply, connection, dialer, lane)
+        } else {
+            // The Studio has the raw stream, but its acknowledgement is lost.
+            lane.cancel()
+            connection.close()
+        }
+        try await awaitStage(.interrupted, authority)
+        #expect(original == tree(result.directory.path))
+        let reference = try #require(authority.keptReceipts.first?.reference)
+        let header = try #require(authority.keptHeader(reference))
+        let receipt = try JSONDecoder().decode(EvidenceReceipt.self, from: header)
+        #expect(!receipt.fullGateProof && receipt.observation == .testsFailed)
+        if reject { return }
+
+        if change {
+            try rewrite(result.rawResult.path + "/recorded.txt", Data(repeating: 0, count: 56))
+        }
+        let fresh = ControllerFixtureDialer()
+        fresh.controlBytes = Data()
+        let link = ControllerConnection(store: store, dialer: fresh, worker: worker)
+        try await link.reconnect(.init(host: "fixture.invalid", port: 4433))
+        defer { link.close() }
+        let next = try link.productLane(cache: nil)
+        defer { next.cancel() }
+        let renewed = ProductSession(controller: session.controller, presentationID: UUID(), worker: worker.machine)
+        fresh.first().feed(try ControlFrameCodec.encode(.init(version: .init(minor: 3), requestID: renewed.presentationID,
+            operation: .presentController(renewed.controller))))
+        _ = try await next.route(link.receiveControl(), capabilities: nil, service: service)
+        if change {
+            try await awaitStage(.refused, authority)
+            #expect(authority.keptReceipts.first?.refusal == UploadRefusal.evidenceChanged.rawValue)
+            #expect(fresh.first().frames().isEmpty && fresh.last().bulkWrites().isEmpty)
+            #expect(authority.keptHeader(reference) == header)
+            return
+        }
+        let reoffered = try await offer(fresh)
+        #expect(reoffered == request)
+        if disconnect {
+            // The real Studio drops the attempt and discards unpublished intake on
+            // a link loss. Even retaining the staged bytes cannot defeat that fence.
+            let lost = studioAuthority.apply(.init(atNanoseconds: 2, action: .disconnect(worker.machine)))
+            try #require(lost.rejection == nil)
+            #expect(throws: EvidenceRejection.fenced) {
+                try studio.checkpoint(request: reoffered, from: renewed, authority: lost.snapshot)
+            }
+            next.cancel()
+            link.close()
+            try await awaitStage(.interrupted, authority)
+            #expect(fresh.last().bulkWrites().isEmpty && authority.keptHeader(reference) == header)
+            #expect(original == tree(result.directory.path))
+            print("PAIRED_RECEIPT Studio disconnect fenced checkpoint, no resumed bytes, evidence retained")
+            return
+        }
+        let prefix = try studio.checkpoint(request: reoffered, from: renewed, authority: studioAuthority.snapshot)
+        #expect(prefix.reply.offset == raw.byteCount && prefix.receipt == nil)
+        try await acknowledge(prefix.reply, link, fresh, next)
+        let log = try await chunk(fresh)
+        #expect(log == Data("recorded invocation: no Xcode process was started\n".utf8))
+        try studio.append(path: studio.offer.log.path, at: prefix.reply.offset, bytes: log, session: renewed)
+        let final = try studio.checkpoint(request: reoffered, from: renewed, authority: studioAuthority.snapshot)
+        #expect(final.receipt == result.receipt)
+        try await acknowledge(final.reply, link, fresh, next)
+        try await awaitStage(.held, authority)
+        #expect(authority.keptReceipts.first?.bytesSent == log.count)
+        #expect(fresh.last().bulkWrites().count == 1)
+        #expect(original == tree(result.directory.path))
+        print("PAIRED_RECEIPT failed partition", key, "raw", raw.digest.sha256, "interrupted and resumed at",
+              prefix.reply.offset, "log", log.count, "final", final.reply.offset, "held, unchanged, no gate proof")
     }
 }

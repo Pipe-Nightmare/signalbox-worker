@@ -174,6 +174,8 @@ struct EvidenceReceipt: Codable, Equatable, Sendable {
     let items: [EvidenceItem]
     /// Always false. One partition's receipt proves no gate.
     let fullGateProof: Bool
+    /// Local outbox context only. Never part of the Core offer.
+    var paired: PairedReceiptContext?
 
     fileprivate init(order: PartitionOrder, result: PartitionResult, observation: ExecutionVerdict, location: String?,
                      gaps: [EvidenceGap], items: [EvidenceItem]) {

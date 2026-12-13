@@ -3,10 +3,40 @@
 After an attempt finishes, the Worker gathers what the attempt left behind into a receipt
 the Studio can check for itself, and sends the receipt and its evidence to the Studio.
 
-Construction only. No receipt has been sent to a real Studio: Core has no operation that
-carries one, Control's receipt endpoint is not built, and nothing in the service
-constructs a collector or an uploader. Every check here ran against recorded invocations
-and a stand-in for the Studio. See [acceptance](ACCEPTANCE.md) for what is still owed.
+Construction only. No receipt has been sent to a real Studio. Every check here ran
+against recorded invocations and a stand-in. See [acceptance](ACCEPTANCE.md).
+
+## Paired delivery (S-36)
+
+One authenticated unit order starts one collection when its execution finishes.
+The outbox keeps the local receipt, original order and key, pin and stable transfer
+ID in the owned journal before offering any bytes. Only a complete observation
+consistent with the adapter, its owner and the current attempt is eligible.
+A failed test stays failed. Missing evidence or zero tests cannot yield a pass.
+
+Core 1.6 at `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` binds the original
+order to the adapter's result, the raw stream and retained `test.log`. The other
+items stay local. The verifier's SBXR0001 stream starts with that ASCII signature.
+Each regular file follows in relative path byte order, with a big-endian 16-bit
+path length and 64-bit file length, then printable ASCII path and file bytes.
+The Worker rejects unsafe paths and bounds the framed stream at 4 GiB.
+The bulk lane carries a big-endian 32-bit count and up to 65536 bytes per record,
+result before log. A record never crosses streams. A separate queue waits for
+one checkpoint per record while the control reader continues to handle beats.
+
+A new authenticated presentation can reoffer the identical frame while the Studio
+still holds the original authority. The Worker replays the prefix locally and
+verifies the peer, epoch, presentation, offer and prefix digest before sending
+the remainder. Only a verified final offset means held. This answers nothing
+about the whole gate, landing or acceptance.
+
+**A full Studio disconnect ends the active attempt.** Control at `74d5b6a`
+calls `dispatcher.lost` in `LinkSession.close` and discards unpublished intake.
+That fence is deliberate. Reconnecting cannot restore the lost authority.
+The Worker retains evidence locally. The paired stand-in in `ReceiptTests`
+exercises a retained current checkpoint on fresh streams and separately the
+disconnect fence. Neither is a claim of live two-host recovery. The installed
+helper still has no execution grant.
 
 ## What a receipt is
 
@@ -15,14 +45,13 @@ or an acceptance, and it says so (`fullGateProof` is always false). Only the Stu
 validates the raw results, checks that the attempt is still the current one, aggregates
 the gate and writes any proof.
 
-It carries, word for word:
+The local receipt carries, word for word:
 
 - the attempt: the controller with its epoch, the run, the partition and the generation;
 - the admitted work: candidate, plan, configuration, manifest hash, provenance hash and
   environment;
-- what was expected to run: the admitted bundles and the declared selection. The landed
-  adapter runs the whole residual unit selection, which names no tests, so the exact
-  expected test set is the Studio's to resolve;
+- what was expected to run: the admitted bundles and the declared selection. Paired orders name explicit suites.
+  The Studio resolves the expected test set;
 - what the adapter says ran: its own Core `ResultReceipt` (owner, parse state, bundles,
   every test with its outcome), with the failed and the skipped tests listed again;
 - the exit code, this Worker's reading (tests passed, tests failed or unable to verify)
@@ -38,6 +67,7 @@ receipt is known by the hash of its own bytes (its reference).
 | File | Role |
 |---|---|
 | `Services/WorkerService/ResultCollector.swift` | Reads one attempt's directory beneath the evidence root and builds the receipt. |
+| `Services/WorkerService/PairedReceiptTransport.swift` | Streams the canonical raw result and one bounded log on authenticated channels. |
 | `Services/WorkerService/ReceiptUploader.swift` | Sends a receipt and its evidence through the transport seam and keeps what became of each. |
 | `Services/WorkerService/ExecutionFixture.swift` | App-only: the stand-in Studio and the replays. Not compiled into the helper. |
 | `Apps/Worker/AttemptDetailView.swift` | The attempt's native detail, now with its receipt. |
@@ -87,11 +117,11 @@ empty part, or a link put there after collection is refused.
 Collecting and sending use file calls only. Neither file starts a process, and a file
 name is only ever a name: it is listed and sent as it is.
 
-## Sending
+## Sending in the original item fixtures
 
-`ReceiptTransport` is this product's own seam, three calls: offer a receipt and learn
+`ItemReceiptTransport` uses three calls: offer a receipt and learn
 what the Studio already holds, send one bounded piece of one item, and ask the Studio to
-check and keep the receipt. It will be replaced by Core's contract when there is one.
+check and keep the receipt. Paired delivery instead uses the Core stream above.
 
 - **Again changes nothing.** The Studio is asked what it holds and only the rest is sent.
   A receipt it already keeps is not sent again.
@@ -119,11 +149,10 @@ does not recognise also reads as unknown. "Tests passed" never becomes "Gate pas
 
 ## Limits
 
-- The transport seam is provisional and nothing binds it to a controller connection.
 - Given the owner of attempt authority, the uploader keeps its outbox in the recovery
   journal and withholds the receipt of an attempt that lost its authority; without one
   the outbox is in memory only. See [recovery](RECOVERY.md).
-- The whole raw result is sent, file by file; nothing is compressed or deduplicated
+- In the item fixtures the raw result is sent file by file; nothing is compressed or deduplicated
   beyond files with the same bytes.
 - Logs can name paths on this Mac. They go only to the paired Studio.
 - No evidence is ever cleaned up here.

@@ -233,3 +233,15 @@ replayed with a recorded child in `UnitExecutionTests`. S-36 should take the
 result of `ServiceAuthority.execution` once and keep the original binding and
 order key from the journal. See [execution](EXECUTION.md). No menu, RPC,
 signing or live enrollment change.
+
+## S-36 receipt handoff
+
+W1 held W0 serially at `115343b176dcd0bb9f4142bcfdf0081ef6791a4a`.
+Project membership adds `PairedReceiptTransport` to app and helper. Project and
+resolution pin Core `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b`.
+`ProductLane.route` and `PairingStore.frame` now accept authenticated checkpoints.
+`ServiceAuthority.submit` collects each completed order once and `attach` resumes
+the journal on a fresh presentation. `ReceiptTransport.deliver` separates paired
+streams from the item fixtures. No RPC, menu, deployment or permission change.
+Signed `ReceiptTests` and the paired order replay in `UnitExecutionTests` exercise
+the handoff. See [evidence](EVIDENCE.md) for the disconnect fence and Studio limits.

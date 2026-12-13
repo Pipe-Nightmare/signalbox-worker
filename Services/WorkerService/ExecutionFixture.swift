@@ -435,7 +435,7 @@ enum UnitExecutionFixture {
 /// A recorded stand-in for the Studio's receipt endpoint. It keeps what it is sent in memory, checks every
 /// item against the receipt before it keeps one, and never replaces a receipt it holds. It reads no test
 /// result, evaluates no gate and contacts no Studio.
-final class RecordedStudio: ReceiptTransport, @unchecked Sendable {
+final class RecordedStudio: ItemReceiptTransport, @unchecked Sendable {
     enum Dropped: Error { case connection, order }
     private struct Offer {
         let header: Data

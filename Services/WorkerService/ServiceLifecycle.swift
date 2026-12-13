@@ -131,6 +131,20 @@ struct UnitPermission: Sendable {
     private var receiver = UnitOrderReceiver()
     private(set) var execution: Task<PartitionResult, Error>?
 
+    // One serial, blocking file/transport owner. Neither the control reader nor
+    // Swift's cooperative pool waits for disk, a write completion or a checkpoint.
+    private let outbox = DispatchQueue(label: "SignalboxWorker.receipts")
+    private var transport: PairedReceiptTransport?
+
+    func attach(_ channel: PairedReceiptTransport) {
+        transport?.cancel()
+        transport = channel
+        guard let supervisor, let evidence = storage.evidence else { return }
+        outbox.async {
+            ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).resume()
+        }
+    }
+
     static func localOwner(_ machine: MachineIdentity) throws -> QualifiedProcessIdentity {
         var boot = [CChar](repeating: 0, count: 64), length = boot.count
         guard sysctlbyname("kern.bootsessionuuid", &boot, &length, nil, 0) == 0,
@@ -203,7 +217,17 @@ struct UnitPermission: Sendable {
             return
         }
         let previous = supervisor?.snapshot.controller
-        try supervisor?.receive(frame, presentation: presentation, peer: peer, approval: approval)
+        do {
+            try supervisor?.receive(frame, presentation: presentation, peer: peer, approval: approval)
+        } catch AuthorityRefusal.core(.notActive) {
+            // Control beats until the final checkpoint. A completed order has no
+            // execution clock to extend. Leave Core and the journal unchanged.
+            guard case .renewAttempt(let id, _) = frame.operation,
+                  id.run.controller == presentation.controller, supervisor?.standing(of: id) == .completed,
+                  supervisor?.journaled.contains(where: { $0.identity == id && $0.orderID != nil }) == true
+            else { throw AuthorityRefusal.core(.notActive) }
+            return
+        }
         if previous != supervisor?.snapshot.controller { receiver = UnitOrderReceiver() }
     }
 
@@ -211,7 +235,7 @@ struct UnitPermission: Sendable {
                 approval: ControllerApproval, peer: PresentedController, cache: ArtifactCache,
                 product: ProductOffer, acknowledgement: ProductAcknowledgement,
                 record: ArtifactCacheRecord, observed: WorkerCapabilities) throws {
-        guard case .unitOrder(let order) = frame.operation, let permission,
+        guard case .unitOrder(let order) = frame.operation, let permission, let transport,
               worker == owner.machine, permission.allows(order, on: worker),
               let supervisor, supervisor.snapshot.controller == paired.controller, canAdmit,
               let admission, let reservation = admission.snapshot().records.first(where: {
@@ -235,8 +259,24 @@ struct UnitPermission: Sendable {
         let executor = try PartitionExecutor(cache: cache, admission: admission, runner: runner, simulator: simulator,
             capabilities: { observed }, clock: clock, controller: paired.controller, localOwner: owner,
             roots: .init(arena: arena, evidence: evidence), supervisor: supervisor)
-        execution = try executor.submit(.init(command: command, envelope: permission.envelope, offer: offer),
-                                        selection: selection)
+        let partition = PartitionOrder(command: command, envelope: permission.envelope, offer: offer)
+        let started = try executor.submit(partition, selection: selection)
+        let context = PairedReceiptContext(order: order, orderID: frame.requestID, pin: peer.fingerprint)
+        execution = Task {
+            let result = try await started.value
+            let channel = self.transport ?? transport
+            outbox.async {
+                do {
+                    var receipt = try ResultCollector(evidenceRoot: evidence).collect(result, order: partition)
+                    receipt.paired = context
+                    ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor).upload(receipt)
+                } catch {
+                    // Foreign results cannot be attributed to this order. Preserve them locally.
+                    return
+                }
+            }
+            return result
+        }
         receiver = trial
     }
 

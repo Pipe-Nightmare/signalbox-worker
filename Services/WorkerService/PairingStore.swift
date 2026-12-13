@@ -133,7 +133,7 @@ final class PairingStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let frame = try ControlFrameCodec.authorize(bytes, approval: approval, peer: peer)
         // An order still needs the local opt-in and exact reservation. Legacy executePartition stays closed.
-        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .renewAttempt, .invalidateAttempt, .productOffer, .unitOrder].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
+        guard [.heartbeat, .requestSnapshot, .readinessContext, .admissionRequest, .presentController, .renewAttempt, .invalidateAttempt, .productOffer, .unitOrder, .evidenceAcknowledgement].contains(frame.operation.kind) else { throw PairingFailure.wrongOperation }
         return frame
     }
 }
