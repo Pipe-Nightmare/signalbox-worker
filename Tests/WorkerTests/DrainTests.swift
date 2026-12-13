@@ -81,7 +81,7 @@ private func journaled(_ root: String) -> AttemptAdmission? {
     FileManager.default.contents(atPath: root + "/journal/" + RecoveryJournal.fileName).flatMap { try? JSONDecoder().decode(RecoveryRecord.self, from: $0) }?.admission
 }
 /// A stand-in Studio that lets a test look at the Worker at the moment a receipt is offered.
-private final class NoticingTransport: ReceiptTransport, @unchecked Sendable {
+private final class NoticingTransport: ItemReceiptTransport, @unchecked Sendable {
     private let studio: RecordedStudio
     private let before: @Sendable () -> Void
     init(_ studio: RecordedStudio, before: @escaping @Sendable () -> Void) { self.studio = studio; self.before = before }

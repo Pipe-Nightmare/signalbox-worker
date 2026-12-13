@@ -87,7 +87,9 @@
 		A8C0D1E2F3A4B5C6D7E80802 /* ResultCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80801 /* ResultCollector.swift */; };
 		A8C0D1E2F3A4B5C6D7E80803 /* ResultCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80801 /* ResultCollector.swift */; };
 		A8C0D1E2F3A4B5C6D7E80805 /* ReceiptUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80804 /* ReceiptUploader.swift */; };
+		A8C0D1E2F3A4B5C6D7E83605 /* PairedReceiptTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83604 /* PairedReceiptTransport.swift */; };
 		A8C0D1E2F3A4B5C6D7E80806 /* ReceiptUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80804 /* ReceiptUploader.swift */; };
+		A8C0D1E2F3A4B5C6D7E83606 /* PairedReceiptTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E83604 /* PairedReceiptTransport.swift */; };
 		A8C0D1E2F3A4B5C6D7E80808 /* ReceiptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80807 /* ReceiptTests.swift */; };
 		A8C0D1E2F3A4B5C6D7E80902 /* RecoveryJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */; };
 		A8C0D1E2F3A4B5C6D7E80903 /* RecoveryJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */; };
@@ -226,6 +228,7 @@
 		8BE76724C9B5E05F93C110CD /* UnitExecutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/UnitExecutionTests.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80801 /* ResultCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ResultCollector.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80804 /* ReceiptUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/ReceiptUploader.swift; sourceTree = "<group>"; };
+		A8C0D1E2F3A4B5C6D7E83604 /* PairedReceiptTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/PairedReceiptTransport.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80807 /* ReceiptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/WorkerTests/ReceiptTests.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/RecoveryJournal.swift; sourceTree = "<group>"; };
 		A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WorkerService/AuthoritySupervisor.swift; sourceTree = "<group>"; };
@@ -312,6 +315,7 @@
 				8BE76724C9B5E05F93C110CD /* UnitExecutionTests.swift */,
 				A8C0D1E2F3A4B5C6D7E80801 /* ResultCollector.swift */,
 				A8C0D1E2F3A4B5C6D7E80804 /* ReceiptUploader.swift */,
+				A8C0D1E2F3A4B5C6D7E83604 /* PairedReceiptTransport.swift */,
 				A8C0D1E2F3A4B5C6D7E80807 /* ReceiptTests.swift */,
 				A8C0D1E2F3A4B5C6D7E80901 /* RecoveryJournal.swift */,
 				A8C0D1E2F3A4B5C6D7E80904 /* AuthoritySupervisor.swift */,
@@ -553,6 +557,7 @@
 				1BB6E203D4ECA83D628629C6 /* AttemptDetailView.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80802 /* ResultCollector.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80805 /* ReceiptUploader.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E83605 /* PairedReceiptTransport.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80902 /* RecoveryJournal.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80D02 /* LifetimeLock.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80905 /* AuthoritySupervisor.swift in Sources */,
@@ -629,6 +634,7 @@
 				C6E417EA1C1D96F87E622B8A /* OwnedProcessRunner.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80803 /* ResultCollector.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80806 /* ReceiptUploader.swift in Sources */,
+				A8C0D1E2F3A4B5C6D7E83606 /* PairedReceiptTransport.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80903 /* RecoveryJournal.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80D03 /* LifetimeLock.swift in Sources */,
 				A8C0D1E2F3A4B5C6D7E80906 /* AuthoritySupervisor.swift in Sources */,
@@ -965,7 +971,7 @@
 			repositoryURL = "https://github.com/Pipe-Nightmare/signalbox-core.git";
 			requirement = {
 				kind = revision;
-				revision = 21a52e517d7784c2c94d99c7d5a19e3242cf0b11;
+				revision = c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

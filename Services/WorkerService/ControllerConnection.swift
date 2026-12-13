@@ -512,7 +512,8 @@ final class ControllerConnection: @unchecked Sendable {
     }
 
     private var cancelled = false
-    func cancel() { cancelled = true; delivery?.cancel() }
+    private var receipts: PairedReceiptTransport?
+    func cancel() { cancelled = true; delivery?.cancel(); receipts?.cancel() }
 
     /// The artifact receiver and attempt authority use the same stream presentation.
     func route(_ frame: ControlFrame, capabilities: WorkerCapabilities?, service: ServiceAuthority? = nil) throws -> Bool {
@@ -524,6 +525,15 @@ final class ControllerConnection: @unchecked Sendable {
             let presentation = try PairedAuthority(presentation: ControlFrameCodec.encode(frame), approval: approval, peer: peer)
             try service?.receive(frame, presentation: presentation, peer: peer, approval: approval)
             paired = presentation
+            if let service, let supervisor = service.supervisor {
+                let transport = PairedReceiptTransport(control: control, bulk: bulk, peer: peer, store: store,
+                                                       paired: presentation, worker: worker, supervisor: supervisor)
+                receipts = transport
+                service.attach(transport)
+            }
+        case .evidenceAcknowledgement:
+            guard let receipts else { throw PairingFailure.wrongOperation }
+            try receipts.receive(frame)
         case .unitOrder:
             guard let paired, let service, let cache, let confirmed, let capabilities else {
                 throw PairingFailure.wrongOperation

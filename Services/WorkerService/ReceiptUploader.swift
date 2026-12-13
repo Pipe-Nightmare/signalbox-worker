@@ -14,10 +14,6 @@ import SignalboxCore
 // result, and its evidence stays on this Mac. And the outbox outlives the service: what was waiting when the
 // service stopped is tried again from the receipt's own kept bytes, without collecting anything again.
 //
-// The transport below is this product's own seam. Core has no operation that carries a receipt yet and
-// Control's receipt endpoint is not built, so nothing in the service constructs an uploader and the only
-// transport is the labelled fixture's stand-in. See docs/EVIDENCE.md.
-//
 // What the Studio says about the whole gate is repeated here and never worked out here.
 
 /// What only the Studio can say. A Worker's own partition can assert its observed tests and nothing more.
@@ -68,11 +64,37 @@ enum ReceiptAnswer: Equatable, Sendable {
 
 /// The way to the paired Studio's receipt endpoint. Every call may fail; none may be assumed to have arrived.
 protocol ReceiptTransport: Sendable {
+    func deliver(_ receipt: EvidenceReceipt, reference: String, header: Data, evidenceRoot: URL,
+                 limits: EvidenceLimits, report: inout UploadReport) throws -> ReceiptAnswer
+}
+
+/// The original item-by-hash fixture protocol. Core transports two ordered streams instead.
+protocol ItemReceiptTransport: ReceiptTransport {
     /// Offers a receipt by its reference and bytes, and learns what the Studio already holds of it.
     func open(reference: String, header: Data) throws -> ReceiptHolding
     func send(_ chunk: ReceiptChunk) throws
     /// Asks the Studio to check everything it was sent against the receipt and keep it.
     func commit(reference: String) throws -> ReceiptAnswer
+}
+
+extension ItemReceiptTransport {
+    func deliver(_ receipt: EvidenceReceipt, reference: String, header: Data, evidenceRoot: URL,
+                 limits: EvidenceLimits, report: inout UploadReport) throws -> ReceiptAnswer {
+        let holding = try open(reference: reference, header: header)
+        if !holding.committed {
+            var held = holding.items
+            // Items with the same bytes are one item to the Studio.
+            for item in receipt.items where held.insert(item.sha256).inserted {
+                guard let name = receipt.location, let evidence = AttemptEvidence(root: evidenceRoot, name: name) else { throw EvidenceFailure.path }
+                try evidence.read(item, limits: limits) { offset, bytes, last in
+                    try send(.init(reference: reference, item: item.sha256, offset: offset, bytes: bytes, last: last))
+                    report.bytesSent += bytes.count
+                }
+                report.itemsSent += 1
+            }
+        }
+        return try holding.committed ? .held(holding.standing) : commit(reference: reference)
+    }
 }
 
 enum UploadStage: String, Codable, Sendable, CaseIterable {
@@ -196,20 +218,8 @@ final class ReceiptUploader: @unchecked Sendable {
         report.stage = .sending
         record(report, header: header)
         do {
-            let holding = try transport.open(reference: reference, header: header)
-            if !holding.committed {
-                var held = holding.items
-                // Items with the same bytes are one item to the Studio.
-                for item in receipt.items where held.insert(item.sha256).inserted {
-                    guard let name = receipt.location, let evidence = AttemptEvidence(root: evidenceRoot, name: name) else { throw EvidenceFailure.path }
-                    try evidence.read(item, limits: limits) { offset, bytes, last in
-                        try transport.send(.init(reference: reference, item: item.sha256, offset: offset, bytes: bytes, last: last))
-                        report.bytesSent += bytes.count
-                    }
-                    report.itemsSent += 1
-                }
-            }
-            let answer: ReceiptAnswer = try holding.committed ? .held(holding.standing) : transport.commit(reference: reference)
+            let answer = try transport.deliver(receipt, reference: reference, header: header,
+                                               evidenceRoot: evidenceRoot, limits: limits, report: &report)
             switch answer {
             case .held(let standing): report.stage = .held; report.standing = standing
             case .refused(let code): report.stage = .refused; report.refusal = code

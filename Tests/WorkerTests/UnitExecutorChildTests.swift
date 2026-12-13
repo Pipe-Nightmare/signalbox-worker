@@ -818,11 +818,17 @@ final class PairedChildReplay {
             "configuration": manifest.configuration, "suites": manifest.partition.testIdentifiers
         ]
         try bytes(invocation).write(to: stand.file("recorded"))
+        let selection: [String: Any] = ["manifestDigest": digest.sha256,
+            "provenanceDigest": package.offer.provenanceDigest.sha256,
+            "partition": manifest.partition.identifier, "isolation": manifest.partition.bundlePaths]
+        try bytes(selection).write(to: stand.file("selection"))
         let script = StandIn.script.replacingOccurrences(of: "/bin/cat", with: """
         if [ "$n" = 6 ]; then
             case "$line" in *'"recorded":true'*) ;; *) exit 4 ;; esac
             /bin/mkdir -m 700 "$E" "$E/test.xcresult" || exit 4
             /bin/cp "$D/recorded" "$E/invocation.json"
+            /bin/cp "$D/selection" "$E/selection.json"
+            echo 'recorded result placeholder, not an Xcode result bundle' > "$E/test.xcresult/recorded.txt"
             echo 'recorded unit invocation' >> "$E/test.log"
         fi
         /bin/cat

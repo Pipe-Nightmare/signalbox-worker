@@ -923,7 +923,13 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
 }
 
 extension UnitExecutionTests {
-    private enum Replay { case ordered, disabled, unavailable, invalidated }
+    private enum Replay { case ordered, disabled, unavailable, invalidated, failed, changed, rejected, disconnected, empty }
+
+    @MainActor func exerciseReceipts() async throws {
+        for mode in [Replay.failed, .changed, .rejected, .disconnected, .empty, .invalidated] {
+            try await pairedOrder(mode, scratch: Scratch())
+        }
+    }
 
     @Test func pairedSelectionAcceptsOnlyBoundedTargetAndClass() {
         #expect(PartitionExecutor.validSuite("App-1.Smoke/_Suite2"))
@@ -978,6 +984,12 @@ extension UnitExecutionTests {
         switch mode {
         case .unavailable: runner = UnitExecutorChild(open: { throw UnitAdapterFailure.unavailable(.notPrepared) })
         case .invalidated: runner = recorded
+        case .failed, .changed, .rejected, .disconnected:
+            recorded.rescript(.init(tests: [Fixture.test("Suite/testFails()", .failed)], exitCode: 1))
+            runner = recorded
+        case .empty:
+            recorded.rescript(.init())
+            runner = recorded
         default: runner = child.runner
         }
         let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: FixtureClock(),
@@ -996,6 +1008,7 @@ extension UnitExecutionTests {
         admission.send = { try await connection.sendAdmission($0) }
         try await connection.reconnect(.init(host: "fixture.invalid", port: 4433))
         let lane = try connection.productLane(cache: cache)
+        defer { lane.cancel() }
         func send(_ minor: UInt16, _ operation: ControlOperation, id: UUID = UUID()) async throws {
             dialer.first().feed(try ControlFrameCodec.encode(.init(version: .init(minor: minor), requestID: id,
                                                                   operation: operation)))
@@ -1106,6 +1119,17 @@ extension UnitExecutionTests {
         if mode == .invalidated {
             #expect(result.report.fence == .superseded && result.report.verdict == .unableToVerify)
             #expect(recorded.calls == 1 && stopped.count == 1)
+            try await ReceiptTests.awaitStage(.withheld, try #require(service.supervisor))
+        } else if mode == .empty {
+            #expect(result.report.verdict == .unableToVerify)
+            try await ReceiptTests.awaitStage(.refused, try #require(service.supervisor))
+        } else if mode != .ordered {
+            #expect(result.report.verdict == .testsFailed)
+            try await ReceiptTests.inspectFailure(service, lane: lane, connection: connection,
+                dialer: dialer, store: store, worker: worker, order: order(), key: key, result: result,
+                change: mode == .changed, reject: mode == .rejected, disconnect: mode == .disconnected)
+            #expect(recorded.calls == 1)
+            return
         } else {
             try child.verify(binding, envelope: envelope, package: package, object: object)
             #expect(entry.processes == [Fixture.recordedProcess])
@@ -1113,6 +1137,15 @@ extension UnitExecutionTests {
             #expect(try String(contentsOf: result.directory.appendingPathComponent("test.log"), encoding: .utf8)
                     == "recorded unit invocation\n")
             print("PAIRED_ORDER", digest.sha256, String(decoding: invocation, as: UTF8.self))
+            let authority = try #require(service.supervisor)
+            for _ in 0..<1000 where !dialer.first().frames().contains(where: { $0.operation.kind == .evidenceOffer }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(dialer.first().frames().last?.operation.kind == .evidenceOffer)
+            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            lane.cancel()
+            try await ReceiptTests.awaitStage(.interrupted, authority)
+            return
         }
         await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
     }

@@ -21,6 +21,8 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     private var input = Data()
     private var closed = false
     private var bulk = false
+    private var chunks: [Data] = []
+    func bulkWrites() -> [Data] { lock.withLock { chunks } }
     private var sentFrames: [ControlFrame] = []
     private var introduction: Data?
     private var reveal: Data?
@@ -54,6 +56,7 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     }
     func write(_ data: Data) async throws {
         if bulk {
+            lock.withLock { chunks.append(data) }
             try await withCheckedThrowingContinuation { continuation in hold(continuation) }
             return
         }
