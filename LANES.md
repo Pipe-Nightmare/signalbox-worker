@@ -2,6 +2,11 @@
 
 [Lane records](docs/lanes/) define ownership alongside the shared rules below. Readiness lists here record the state at the layout change. For current work, read the live slice and issue records.
 
+**MVP first.** W1 owns S-43, then W0 owns S-44, S-45 and S-46 in sequence.
+Reserve the shared service files with W0 before editing. Coordinate the private
+run contract with signalbox-control S-109 and reuse the S-46 observation for B-10
+there. Do not wait for Control S-12 or open a second pilot.
+
 Use each slice’s Lane and Depends on cells for the live queue. The older assignments below are historical. W1 can begin host readiness or storage while W3 works on the menu. Only disjoint leaf work overlaps. W0 integrates shared paths serially and runs final rollout alone. The [integration order](docs/INTEGRATION.md#paired-construction) separates local replays from the real pilot.
 
 Two first-link slices, S-14 and S-15, were added to W1 on 2026-12-08 under F-02 and were taken ahead of the other open slices. Both landed the same day. F-02 still has unsliced construction, named in ROADMAP-LINKS.md.
