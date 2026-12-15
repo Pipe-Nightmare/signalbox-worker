@@ -33,7 +33,7 @@ No open product decision is required to begin the contract-backed walking skelet
 - [D-08 · How is a translated label joined to its value? — UNATTENDED AGENT DECISION, open to Greg — RESOLVED](docs/decisions/D-08.md)
 
 <a name="d-09--should-the-child-process-tests-deadlines-allow-for-a-loaded-host-or-must-the-gate-run-only-on-a-quiet-one--unattended-agent-decision"></a>
-- [D-09 · Should the child-process tests' deadlines allow for a loaded host, or must the gate run only on a quiet one? — unattended agent decision](docs/decisions/D-09.md)
+- [D-09 · Should the child-process tests' deadlines allow for a loaded host, or must the gate run only on a quiet one? — unattended agent decision — RESOLVED](docs/decisions/D-09.md)
 
 <a name="d-10--how-is-the-pairing-code-made-so-that-nobody-between-the-two-macs-can-steer-it--resolved"></a>
 - [D-10 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED](docs/decisions/D-10.md)
