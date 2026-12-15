@@ -21,7 +21,7 @@ enum BlockerAdvice {
         case .storageLow: "Clears when the build storage has the free space the Studio requires."
         // The lease may be unread (an unpinned script, say) or this Mac not enrolled. Enrolment is F-02's remaining work:
         // no documented step enrols a Mac, so the app offers none.
-        case .leaseUnavailable: "Clears when the lease service can be read and this Mac is enrolled with it; no step in this app enrols it yet."
+        case .leaseUnavailable: "Clears when the lease service can be read and this Mac is enrolled with it; its owner enrols it from the installed app's command line."
         case .capacityOccupied: "The simulator is in use; this clears when that work gives it back."
         case .pressure: "Clears when memory pressure on this Mac returns to normal."
         case .pressureUnknown: "Clears when this Mac's memory pressure can be read."

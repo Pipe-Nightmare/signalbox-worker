@@ -135,6 +135,9 @@ App-hosted tests additionally run actual Network.framework mutual TLS against an
 
 ## Local execution enrolment (S-28)
 
+Since S-44 the service writes this file itself: see [owner setup](#owner-setup-s-44). The manual steps
+below remain the record format and the rollback it follows.
+
 Only the pilot operator enrols a Mac, after explicit opt-in. Pairing and the
 generated hello identifiers do not enrol it. Choose one execution account per
 physical Mac. Its single simulator place includes local unmanaged use.
@@ -165,6 +168,68 @@ physical Mac. Its single simulator place includes local unmanaged use.
 
 The operator never stores a boot value. Readiness reads `kern.bootsessionuuid`
 each sample. The admission backend independently checks `kern.boottime` text.
+
+## Owner setup (S-44)
+
+The installed service writes this Mac's owner records itself, when its owner asks through the signed
+app. It replaces steps 1–3 above; the S-28 file format is unchanged, and an enrolment written by hand
+under S-28 is kept byte for byte. Setup is local to this Mac: it reads the hardware UUID, the current
+user, Core's installation identifier from the service's preferences and the running service's own
+executable. Nothing comes from the Studio, a request, a fixture or another Mac. It never pairs, never
+touches the pairing Keychain item or the link identity, and grants no unit permission (S-45).
+
+```sh
+app="$HOME/Applications/Signalbox Worker Development.app/Contents/MacOS/Signalbox Worker"
+LLVM_PROFILE_FILE=/dev/null "$app" --service enrolment   # read only: enrolled, notEnrolled, renewalRequired or refused
+LLVM_PROFILE_FILE=/dev/null "$app" --service enrol       # write what is missing; refuses a changed service
+LLVM_PROFILE_FILE=/dev/null "$app" --service renew       # the owner's explicit trust of a replaced service
+```
+
+Each prints one JSON record whose `enrolment` member names the standing and either an `outcome`
+(`enrolled`, `unchanged`, `renewed`) or a `refusal`; it never names a path, digest or identifier. Exit 0
+means the service is enrolled afterwards. The service refuses `enrol` and `renew` (`busy`) while it holds
+work or is stopping: pause and let current work finish first.
+
+It writes three private files (mode `0600`, this user's, no links) in `~/Library/Application Support/Signalbox`,
+in the shapes the pinned claude-config scripts read (`scripts/PreparedArtifacts/UNIT-EXECUTION.md`, "Authority"):
+
+| File | Read by | Holds |
+|---|---|---|
+| `worker-enrollment.json` | `simulator-lease.py worker-service` | hardware UUID, execution UID, `worker-one-simulator-v1` |
+| `worker-admission.json` | `worker-unit-process.py` | `~/.claude` as the tool root, `/private/tmp/claude-simulator-lease`, `~/.claude/build-lease.conf`, the enrolment path |
+| `worker-unit-execution.json` | `worker-unit-process.py` | `verifier-unit-owner-v1`, Core's installation UUID, the hardware UUID, the service executable and its SHA-256, `native-worker` |
+
+Core's installation UUID and the hardware UUID are both named and never equated. Before writing, setup
+requires `~/.claude/scripts/simulator-lease.py` and `scripts/worker-unit-executor.py` to carry the
+pinned digests, and the policy file to be this user's, private and to have exactly one capacity line,
+`simulator_slots=1`. **Setup never writes the policy**: the one-simulator choice is the owner's. If
+it refuses `policy`, check `~/.claude/build-lease.conf` and, as that Mac's owner, add the line and make
+the file private (`chmod 600`). The lease script and the unit process read that same file.
+
+Refusals leave every file as it was: `linked` (a link in the records' path or place), `foreignUser`,
+`foreignHost` (a record naming another Mac or another installation; never adopted, even by renewal),
+`unrecognized` (a file in a record's place this product did not write, or one readable by others),
+`policy`, `tooling`, `owner`, `renewalRequired`, `busy` and `storage`.
+
+An update removes the execution record first and writes it last, each file whole through a private
+temporary file and a rename. A setup stopped at any point leaves a service that may not execute, never
+one trusted under a mix of old and new records; running `enrol` again completes it. The records persist
+across service restarts and logins.
+
+**A replaced service.** The execution record names the service binary by path and digest. Installing a
+new build changes both, and the service then refuses to start the execution adapter
+(`ownerChanged`), and `--service enrolment` reads `renewalRequired`. `enrol` refuses to trust it;
+only `--service renew` does, after the owner has checked the build is theirs. Removing the execution
+record by hand and enrolling again is the same act as renewal.
+
+**Rollback.** Pause, let current work finish and stop the idle service. Move the three files together to
+private storage outside that directory (never delete them in place without keeping a copy), then start
+the service: it reads `notEnrolled`, admission answers unavailable and the adapter is not started. To
+restore, move the same files back. Removing them releases no claim and revokes no controller; unpair
+separately if retiring the Mac. Never publish the files or copy them to another Mac.
+
+`--enrolment-fixture <spec.json> <status|enrol|renew>` runs the same setup against disposable places and
+identities named in a file, labelled as a fixture; it never reads this Mac's records or contacts the service.
 
 ## Service storage
 

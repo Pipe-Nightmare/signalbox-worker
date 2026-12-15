@@ -13,7 +13,7 @@ import SignalboxCore
 // `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process".
 //
 // Nothing here holds a command, an argument list, a test filter or a build step, and no line can carry one.
-// Nothing in the service constructs this yet, so no order reaches it. See docs/EXECUTION.md.
+// It starts only while this service is the owner its local enrolment names (S-44). See docs/EXECUTION.md.
 
 /// What this product is pinned to. A change to that script, or to any file its own table names, is a new
 /// digest: it needs a reviewed re-pin here, as the lease script does (D-04).
@@ -36,6 +36,11 @@ enum UnitAdapterUnavailability: Equatable, Sendable {
     /// The adapter's own exit 3 before it wrote anything: no engine was prepared on this host from the
     /// pinned files, or a file the pinned script names differs from its table.
     case notPrepared
+    /// This service has no complete owner enrolment on this Mac, or its records name someone else (S-44).
+    case ownerNotEnrolled
+    /// The records name another service binary or other places: the service was replaced since its owner
+    /// enrolled it. Only the owner's explicit renewal trusts it again.
+    case ownerChanged
 
     /// Inert text for a diagnostic. It names digests and never a path.
     var diagnostic: String {
@@ -44,6 +49,8 @@ enum UnitAdapterUnavailability: Equatable, Sendable {
         case .scriptNotPinned(let found): "adapter script is not the pinned one; expected sha256 " + UnitExecutorPin.sourceHash + ", found sha256 " + found
         case .notStarted: "pinned adapter script could not be started"
         case .notPrepared: "adapter unavailable on this host: no engine prepared from the pinned files, or a pinned file differs"
+        case .ownerNotEnrolled: "this service is not enrolled as the execution owner on this Mac"
+        case .ownerChanged: "this service changed since its owner enrolled it; the owner must renew the enrolment"
         }
     }
 }
@@ -112,12 +119,19 @@ final class UnitExecutorChild: UnitRunning, @unchecked Sendable {
 
     /// Fixed executable, fixed operation, allowlisted environment, and only for the pinned bytes. The child
     /// is started by this process directly, never through a shell or a second helper: the adapter takes its
-    /// parent to be the owner.
+    /// parent to be the owner. It is started only while this service is the owner its enrolment names, so a
+    /// replaced service binary is refused here, before any question, rather than by the adapter mid-run.
     static func launch(toolRoot: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
-                       digest: (URL) throws -> String = UnitExecutorChild.sha256) throws -> Launch {
+                       digest: (URL) throws -> String = UnitExecutorChild.sha256,
+                       owner: () -> OwnerEnrolment.Standing = { (try? OwnerEnrolment.current())?.standing() ?? .refused }) throws -> Launch {
         let script = toolRoot.appendingPathComponent(UnitExecutorPin.script)
         guard let found = try? digest(script) else { throw UnitAdapterFailure.unavailable(.scriptAbsent) }
         guard found == UnitExecutorPin.sourceHash else { throw UnitAdapterFailure.unavailable(.scriptNotPinned(found: found)) }
+        switch owner() {
+        case .enrolled: break
+        case .renewalRequired: throw UnitAdapterFailure.unavailable(.ownerChanged)
+        case .notEnrolled, .refused: throw UnitAdapterFailure.unavailable(.ownerNotEnrolled)
+        }
         return .init(executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-B", script.path, "worker-service"],
                      environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C",
                                    "HOME": FileManager.default.homeDirectoryForCurrentUser.path])

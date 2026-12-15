@@ -19,7 +19,7 @@ Dependency identities for this checklist:
 |---|---|
 | Core admission contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (protocol 1.2) |
 | Lease script | `claude-config` `6067886dc4209f10345e5529ecc1978d992d3db8`, `scripts/simulator-lease.py` SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` (S-43; same bytes through `origin/master` `53fd9f7`) |
-| Host enrolment | Not created. Needs the per-user enrolment file and an explicit one-simulator policy on the MacBook. |
+| Host enrolment | Not created on any Mac. S-44 supplies the service's own setup (`--service enrol`), tested only with disposable records; the MacBook also needs the owner's private `simulator_slots=1` policy (S-46). |
 
 S-43 read the MacBook over SSH on 2026-12-15, without changing it: its `~/.claude` was at
 `6067886`, and its `scripts/simulator-lease.py` hashed to the selected
@@ -111,7 +111,7 @@ Dependency identities for this checklist:
 | Adapter on the host | Not created. The pinned script is not in the active tooling checkout on any host, and no host has run its `prepare` step, so on a real Mac today the adapter is unavailable. |
 | Order contract | S-35 still needs to wire the authenticated order. The paired route refuses `executePartition`. |
 | Relocation evidence | A local fixture proves relocation at the pinned adapter revision. The real paired order still needs the exact admitted evidence. |
-| Adapter descriptors and enrolment | Not created. The adapter's private execution and admission descriptors and a one-simulator enrolment on the MacBook. |
+| Adapter descriptors and enrolment | Not created on any Mac. S-44's setup writes the adapter's private execution and admission descriptors with the enrolment; running it on the MacBook is S-46. |
 | Production execution roots | Not created. Needs Worker-owned arena and evidence roots beneath configured BuildDrive storage on the MacBook. |
 
 Pending:

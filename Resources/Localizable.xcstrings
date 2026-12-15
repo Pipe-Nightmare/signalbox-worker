@@ -10831,36 +10831,36 @@
         }
       }
     },
-    "Clears when the lease service can be read and this Mac is enrolled with it; no step in this app enrols it yet.": {
+    "Clears when the lease service can be read and this Mac is enrolled with it; its owner enrols it from the installed app's command line.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clears when the lease service can be read and this Mac is enrolled with it; no step in this app enrols it yet."
+            "value": "Clears when the lease service can be read and this Mac is enrolled with it; its owner enrols it from the installed app's command line."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se resuelve cuando se puede leer el servicio de reservas y este Mac está inscrito en él; ningún paso de esta app lo inscribe todavía."
+            "value": "Se resuelve cuando se puede leer el servicio de reservas y este Mac está inscrito en él; su propietario lo inscribe desde la línea de comandos de la app instalada."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Behebt sich, sobald der Reservierungsdienst gelesen werden kann und dieser Mac dort angemeldet ist; noch kein Schritt in dieser App meldet ihn an."
+            "value": "Behebt sich, sobald der Reservierungsdienst gelesen werden kann und dieser Mac dort angemeldet ist; sein Eigentümer meldet ihn über die Befehlszeile der installierten App an."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se résout quand le service de réservation peut être lu et que ce Mac y est inscrit ; aucune étape de cette app ne l’inscrit encore."
+            "value": "Se résout quand le service de réservation peut être lu et que ce Mac y est inscrit ; son propriétaire l’inscrit depuis la ligne de commande de l’app installée."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リースサービスを読み取れ、この Mac が登録されると解消します。このアプリにはまだ登録する手順がありません。"
+            "value": "リースサービスを読み取れ、この Mac が登録されると解消します。登録は所有者がインストール済みアプリのコマンドラインから行います。"
           }
         }
       }
