@@ -2,13 +2,12 @@
 
 The version directories below hold the live queue. Links under **Moved briefs** preserve existing references.
 
-Build v1.0.0 — One trusted simulator worker. S-01 to S-10 establish the tested native fixture menu, signed per-user lifecycle, pairing boundary, read-only readiness, one-simulator admission, exact artifact admission, unit partition execution against recorded invocations, receipts, fencing with a recovery journal, and pause, drain and stop against stand-in service lifetimes; S-12 adds one labelled capture set of every native state for Greg's first look, which he has not yet taken; S-11 and S-13 of the first 13 slices remain open. Construction stops at a usable, evidenced Worker, with separate real-host and human acceptance still required. [SPEC.md](SPEC.md) wins over this file; [ROADMAP.md](ROADMAP.md) holds feature scope. External IDs are qualified by repo and resolved in [integration ownership](docs/INTEGRATION.md). The first local walking skeleton waits only for core contracts, not a real Control service.
+## Pilot order
 
-Two first-link slices, S-14 and S-15, were added on 2026-12-08: without them no real Mac can hold a link identity or tell the Studio which machine is calling. Greg's ruling the same day brought the MacBook link forward, so they are taken ahead of the other open slices. Both landed on 2026-12-08. S-15: the hello names this Mac, and `signalbox-control:S-20` builds against the endpoint contract in docs/INSTALLATION.md. S-14: the menu action **Create this Mac's identity** makes this Mac's own key and certificate and the menu then shows the key's fingerprint; no real Mac has made one yet. ISSUES.md B-04 should also be fixed before a person sits at a real Mac to pair.
-
-One palette slice, S-16, was added on 2026-12-09 under a new feature, F-08. Greg accepted a list of 38 interface improvements on 2026-12-08, and item 38, the Studio app's palette in the Worker's menu, is this repository's (D-06). The milestone was already cut, so this is the case S-14 and S-15 were: a new roadmap row that had no slice. S-16 waits for `signalbox-control:S-26`, which is planned and not built, so that the Worker copies colours that have landed; until then no slice of this feature can start. Whether the Worker's states should also take the status colours is owed a ruling (D-07) and is not cut: ROADMAP-LINKS.md names it as F-08's remaining work.
-
-D-07 was ruled on 2026-12-09: Greg chose option 1, so the Worker's one simulator place and the states that stop work take the Studio's status colours. That is one further slice, S-17, added to F-08 the same day; it waits for S-16. `signalbox-control:S-26` landed on 2026-12-09 (`0b61300`), so S-16 can start now. F-08 no longer has unsliced construction: the work ROADMAP-LINKS.md named as its remaining entry is S-17, and this paragraph supersedes what the one above says about D-07.
+Start with [S-43](docs/slices/v1.0.0/S-43.md). S-44 enrols the existing owner,
+S-45 supplies one locally trusted permission and S-46 proves the installed route.
+Control owns the live Moon Cola run. Do not wait for its result before preparing
+this Worker. [SPEC.md](SPEC.md) defines the boundaries. Keep the parked work out.
 
 ## About this file
 

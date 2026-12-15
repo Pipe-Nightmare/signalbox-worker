@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-13
+  updated: 2026-12-15
   milestone: "v1.0.0 — One trusted simulator worker"
   state: in-progress
   target: null
@@ -13,10 +13,18 @@ Progress below records the state at the tracker layout change. Run the canonical
 
 The native fixture menu and signed per-user service are constructed and tested; local client reconnect and idle stop are demonstrated. The native pairing boundary is constructed with fixture, loopback mutual TLS and signed local XPC checks, and its pairing request names this Mac with the machine its readiness reports carry. A menu action makes this Mac's own link identity, a key and self-signed certificate in its login Keychain; no real Mac has made one yet. Read-only readiness is constructed and reads the default lease producer. One-simulator admission is constructed over the pinned lease backend and stays unavailable until the host is enrolled. Exact artifact admission is constructed against synthetic local packages and is not yet wired to a controller. Unit partition execution is constructed as the native owner around the verifier's execution adapter and tested with recorded invocations; the adapter is bound as a child process pinned by exact digest (D-05) and tested with its own recorded dialogues, nothing in the service orders a partition, and no Xcode test has been run by the Worker. A finished attempt's evidence is collected into a receipt and sent through the Worker's own transport seam, tested against a stand-in for the Studio; no receipt has reached a real Studio. Fencing, a recovery journal and the three operator controls (pause new work, stop the service after current work, stop current work) are constructed and tested with stand-in service lifetimes; nothing in the service constructs them and the installed menu does not offer the controls. Real paired-host acceptance, real execution and broader host/visual acceptance remain pending. One labelled capture set of every native state exists for Greg's first look, which he has not taken; the menu bar icon's four forms and the Settings window are specified and not built. The [specification](SPEC.md) wins where this file differs. The first slice becomes eligible when signalbox-core’s S-01 fixture/contract foundation lands; it can run against a fake controller. Later paired acceptance never blocks that foundation.
 
+## Immediate outcome
+
+The MacBook must run the Studio's assigned tests without rebuilding. Pairing alone
+does not authorize execution. Complete [the four Worker steps](SLICES.md#pilot-order)
+then supply Control S-12 with real readiness evidence. Keep simulator UI and broad
+rollout parked. The first full result and landing are recorded once by Control.
+
 ## v1.0.0 — One trusted simulator worker
 
 | Feature | Notes | Progress |
 |---|---|---|
+| Installed MacBook accepts one authorized unit run | F-13. Match the backend, enrol the native owner, authorize one job and prove installed readiness. | F-13: 0/4 slices; open: S-43, S-44, S-45, S-46; acceptance: not-required |
 | Native menu app and persistent per-user service | F-01; fixture menu and signed per-user lifecycle constructed; local reconnect/idle stop demonstrated; the menu bar icon's four forms are specified and not built; S-22, landed 2026-12-09, builds the Settings window, opened from Settings… in the menu, with pairing (name, key, controller and Unpair controller), the service with its session and Stop idle service, the battery preference and this Mac's facts, constructed and tested with Greg not having looked, and owned storage and evidence locations not shown because the service chooses none yet; separate host/visual acceptance remains pending. | F-01: 3/3 slices; remaining: Give the menu bar icon its ready, busy, paused and unavailable forms, and show owned storage and evidence locations in the Settings window once the service chooses them. S-22 built that window with pairing, service status, the battery preference and this Mac's facts; no slice holds the icon forms or the locations.; acceptance: not-required |
 | Secure pairing and truthful readiness | F-02; native pairing and read-only readiness constructed and tested; the pairing request names this Mac and the menu shows the same eight characters the Studio will; the default lease producer is read under the D-04 pin; a menu action makes this Mac's own link identity and the menu then shows its key's fingerprint, tested with an in-memory keychain and a throwaway keychain file and never on a real Mac; real paired-host acceptance remains pending. | F-02: 4/4 slices; remaining: Give the readiness check this Mac's enrolled identity so lease observation can be available; on a real Mac it is always unavailable today, and no documented step creates a Mac's enrolment; acceptance: not-required |
 | ~~One globally admitted simulator~~ | F-03; one-simulator admission constructed and tested against recorded replays of the pinned lease backend; host enrolment and real-host acceptance remain pending. | F-03: 1/1 slices; acceptance: not-required |

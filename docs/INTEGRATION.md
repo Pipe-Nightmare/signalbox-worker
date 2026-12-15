@@ -58,6 +58,8 @@ The service and Studio can each replay the landed Core protocol against a stand-
 | S-35 unit order | signalbox-core:S-11 | S-94 dispatch |
 | S-36 receipt transport | signalbox-core:S-12 | S-95 collection and S-96 verifier handoff |
 
+Worker S-43 through S-46 own the [installed readiness handoff](slices/v1.0.0/S-46.md). Control S-109 consumes the S-45 owner contract. The real gate remains downstream.
+
 Before the real unit pilot in signalbox-control:S-12, require enrolled hosts, the service routes and local controls (S-28 and S-31 through S-39 including dependencies), the matching Studio endpoints and explicit opt-in. Record the active pinned lease and executor scripts, prepared engine and producer relocation evidence. Keep private adapter work with claude-config. S-11 still needs actual unit and complete paired gate evidence plus the local UI adapter. S-13 remains the final signed rollout. Neither a fixture nor an inspected render records human or host acceptance.
 
 ## Verification observations
