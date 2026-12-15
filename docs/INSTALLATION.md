@@ -231,6 +231,32 @@ separately if retiring the Mac. Never publish the files or copy them to another 
 `--enrolment-fixture <spec.json> <status|enrol|renew>` runs the same setup against disposable places and
 identities named in a file, labelled as a fixture; it never reads this Mac's records or contacts the service.
 
+### MacBook activation (S-46)
+
+On 2026-12-15 the paired MacBook was moved to a build of `origin/master` `d18a3f5` (S-44 and S-45) and
+enrolled, in this order. The app is built on the Studio and copied; nothing is compiled on the MacBook.
+What was observed is in [acceptance](ACCEPTANCE.md#paired-macbook-readiness-s-46).
+
+1. Build on the Studio with `verify-app.sh --platform macos --build-only` into an ad-hoc arena. Compare
+   `codesign -dr -` of the app and of `Contents/Library/HelperTools/SignalboxWorkerService` with the
+   installed build: the designated requirements must be identical, or the Keychain access lists and the
+   signed XPC check break.
+2. Zip with `ditto -c -k --keepParent`, copy to `~/BuildDrive/scratch/` on the MacBook, unpack there and
+   run `codesign --verify --strict --deep` on the staged app.
+3. Keep a rollback copy before anything stops: `ditto` the installed app and `defaults export` both
+   `com.signalbox.worker` and `com.signalbox.worker.service` into a new dated folder under
+   `~/BuildDrive/evidence/` on the MacBook.
+4. In one command, so the Worker is offline for seconds: `--service stop`, move the installed app into
+   that folder, `ditto` the staged app into its place, verify it, `--service install`, `--service probe`.
+   The pairing survives: the pin is in the login Keychain and the address in the service's preferences.
+5. As the MacBook's owner, create `~/.claude/build-lease.conf` holding exactly `simulator_slots=1`, mode
+   `0600` (it is ignored by that checkout's git). Then `--service enrol`, and `--service enrolment` must
+   read `enrolled`.
+
+**Rollback.** Stop the service, move the kept app back to `~/Applications/Signalbox Worker
+Development.app`, `--service install`, then move the three owner records aside as above. The kept build
+predates S-44 and does not read them.
+
 ## Service storage
 
 At launch the helper resolves this user’s `~/BuildDrive` once. The existing root
