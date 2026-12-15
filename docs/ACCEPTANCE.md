@@ -11,20 +11,23 @@ here. W0 integrates the remaining sections at rollout (S-13).
 ## Paired MacBook readiness (S-46)
 
 Observed on 2026-12-15 on the paired MacBook (host `bddad9ee` on the Studio's card) against the live
-Studio Control, by S-46. The steps are in [installation](INSTALLATION.md#macbook-activation-s-46). Raw
+Studio Control, by S-46. Under [D-13](decisions/D-13.md) (Greg, 2026-12-15) S-46 closes on what the Worker
+can show: enrolled, linked with every report under 30 seconds old through the ten-minute observation,
+and one authoritative place with its lease observed. The compatible requirements answer belongs to
+`signalbox-control:S-111`, which reuses this evidence. The steps are in [installation](INSTALLATION.md#macbook-activation-s-46). Raw
 samples and records are kept on the Studio under
 `~/BuildDrive/evidence/mvp-20261215/signalbox-worker/S-46/`. Identifiers that name the Mac are kept
 there, not here. This record ticks no checklist item below.
 
 | What | Identity |
 |---|---|
-| Worker | `signalbox-worker` `d18a3f5` (S-44, S-45, B-14), built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build |
-| Installed app | `Signalbox Worker` SHA-256 `96d1f1cfa85522f654dd80ea6ba221bfc3b6eb1e763f8fdd23c9c36666deae59`; `SignalboxWorkerService` SHA-256 `b1d5dda40e0ed3f75ac065f34c983f8f85b332ab43487214507a4a415e7e2b2b` |
+| Worker | first `signalbox-worker` `d18a3f5` (S-44, S-45, B-14); from 18:32 UTC the B-15 fix, `fix/b15-report-clock` `6e84a9c` (tree `127034ba`), landed as `a36b5de` (pull request #53). Built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build each time |
+| Installed app | `d18a3f5`: `Signalbox Worker` SHA-256 `96d1f1cfa85522f654dd80ea6ba221bfc3b6eb1e763f8fdd23c9c36666deae59`; `SignalboxWorkerService` SHA-256 `b1d5dda40e0ed3f75ac065f34c983f8f85b332ab43487214507a4a415e7e2b2b`. B-15 build: `Signalbox Worker` `abe74fc57ce90f2498887b702701c3fd3cf7315c8e9ab5a6c9d503f13325dbea`; `SignalboxWorkerService` `68d4ae54916afa5e0b3ae716ed9f4c6cb7ee2a306353799452362594d5f4a27e` |
 | Core | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (the worktree's resolved pin) |
 | Tooling on the MacBook | `claude-config` `6067886`; `scripts/simulator-lease.py` `a19e7211…`, `scripts/worker-unit-executor.py` `9013b620…`, both the pinned digests |
 | Prepared engine on the MacBook | closure `2d17e6a1fe5f46c4…`, engine SHA-256 `a34e6943947bc0aa39453150931be1dcc224872dddf932f966ffb129c1d8388e` |
 | Studio Control | the running `Signalbox Control Development.app` (started 2026-12-11 11:01), executable SHA-256 `55b0b006a44e60c715686836574bea33debe1339cddb213eb07b12869aecf40f` |
-| Rollback | the replaced app and both preference domains, kept on the MacBook in `~/BuildDrive/evidence/signalbox-s46-preinstall-20261215/` |
+| Rollback | the replaced app and both preference domains, kept on the MacBook in `~/BuildDrive/evidence/signalbox-s46-preinstall-20261215/` and, for the B-15 build, `~/BuildDrive/evidence/signalbox-s46-close2-preinstall-20261215/` |
 
 Observed:
 
@@ -44,18 +47,31 @@ Observed:
 - [x] Closing the menu app (`SIGTERM` to the menu process, at about 18:12:45) left the service running with the
       same process and session; `probe` still connected, and the menu was opened again from the new build.
 
-Not met, recorded separately:
+- [x] **Every report under 30 seconds old for ten minutes, on the B-15 build.** The first observation
+      (`d18a3f5`, 18:12:31 to 18:22:30) peaked at 2 to 9 s most of the time but reached 30 to 32 s once
+      (18:17:20–22), when the card read `stale`; one observation had taken about 26 s, 18.5 of them in
+      `simctl list runtimes` ([B-15](issues/B-15.md)). After the B-15 build was installed and the owner
+      records renewed (`--service renew` answered `renewed`; `enrolment` reads `enrolled`, the execution
+      record names the new service), 553 one-second samples from 18:33:25 to 18:43:24 UTC on external
+      power all read `linked` and `setupBlocked` on `requirementsUnknown` alone, with one simulator place;
+      the report age was 0 to 9 s (0–3 s in 511 samples) and no `link.refused.silent` appeared. No
+      observation in that window took more than about 4 s, so the fix's long-observation path was proved
+      by its test, not by the host.
 
-- [ ] **Report age under 30 seconds throughout.** It peaked at 2 to 9 s most of the time, but reached
-      30 to 32 s once (18:17:20–22), when the card read `stale`. Filed as [B-15](issues/B-15.md).
+Not met, owned elsewhere:
+
 - [ ] **A compatible requirements message answered.** Not observed: the running Studio Control holds
       no prepared product, so it reports `requirementsSent: false` and sends none. Its caller is
       `signalbox-control` S-108 (open pull request #138), which needs a verifier-exported product, and
-      sending through the live route is `signalbox-control` S-111, which depends on this slice. Owed
-      decision: [D-13](decisions/D-13.md). No fixture or replayed requirement was counted.
-- Mismatch: one `worker.reject.eventRejected` was in the Studio's last 64 pairing events when sampling
+      sending through the live route is `signalbox-control` S-111. Under [D-13](decisions/D-13.md) this
+      is S-111's to show, not S-46's. No fixture or replayed requirement was counted.
+
+Mismatches, recorded separately:
+
+- One `worker.reject.eventRejected` was in the Studio's last 64 pairing events when sampling
       began, left over from the reinstall; it rolled out by 18:15:36 and none followed. Its cause is not
-      known; a reply superseded by the relink is one possibility.
+      known; a reply superseded by the relink is one possibility. During the second observation the ring held
+      only `pairing.accepted`.
 
 ## Admission checklist (F-03, constructed by S-05)
 

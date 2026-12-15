@@ -253,6 +253,12 @@ What was observed is in [acceptance](ACCEPTANCE.md#paired-macbook-readiness-s-46
    `0600` (it is ignored by that checkout's git). Then `--service enrol`, and `--service enrolment` must
    read `enrolled`.
 
+The same evening (18:32 UTC) the MacBook was moved the same way to a build of the B-15 fix
+(`fix/b15-report-clock` `6e84a9c`, landed as `a36b5de`, readiness published while an observation is out), with a new rollback
+folder `~/BuildDrive/evidence/signalbox-s46-close2-preinstall-20261215/`. The replaced service binary made
+`--service enrolment` read `renewalRequired`, as S-44 intends; `--service renew` answered `renewed`, and
+the execution record names the new service. No re-pair and no new enrolment were needed.
+
 **Rollback.** Stop the service, move the kept app back to `~/Applications/Signalbox Worker
 Development.app`, `--service install`, then move the three owner records aside as above. The kept build
 predates S-44 and does not read them.
