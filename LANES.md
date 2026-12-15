@@ -27,11 +27,11 @@ Every open row in ISSUES.md belongs to the lane that owns the paths its fix touc
 
 | Issue | Lane | Paths the fix touches | State |
 |---|---|---|---|
-| B-14 | W1 | `HeartbeatPublisher.swift`, `ControllerConnection.swift` and their tests in `Tests/WorkerTests/` | open; signalbox-control B-10 confirms on the live pair after it lands |
+| B-14 | W1 | `HeartbeatPublisher.swift`, `ControllerConnection.swift` and their tests in `Tests/WorkerTests/` | fixed; signalbox-control B-10 confirms on the live pair once the fixed Worker is installed |
 
 ### Cross-repository handoffs
 
-- **`signalbox-control` B-10**, the Studio dropping a paired Worker that has been silent for 30 seconds, is this repository's B-14 (W1): the Worker sends nothing while a readiness observation runs. The fix lands here; the Control row stays open until the drop is shown not to recur on the live pair.
+- **`signalbox-control` B-10**, the Studio dropping a paired Worker that has been silent for 30 seconds, is this repository's B-14 (W1): the Worker sends nothing while a readiness observation runs. The fix has landed here: a link heartbeat every ten seconds from its own task, and context and snapshot requests answered from the last observation. The Control row stays open until the drop is shown not to recur on the live pair.
 
 ## Pending work by lane
 

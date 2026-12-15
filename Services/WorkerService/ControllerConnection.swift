@@ -313,6 +313,26 @@ final class ControllerConnection: @unchecked Sendable {
             return try store.frame(header + bytes, peer: peer)
         } catch { close(); throw error }
     }
+    /// This Worker's own contact on `control` (B-14), one heartbeat after every `wait`, from a task of
+    /// its own, so no observation, probe or frame handler can hold it up. Core promises one every ten
+    /// seconds; the Studio lets a link go after thirty silent ones. A failed send closes both lanes,
+    /// and the read loop redials.
+    func heartbeat(wait: @escaping @Sendable () async throws -> Void) -> Task<Void, Never> {
+        Task.detached { [weak self] in
+            var sequence: UInt64 = 0
+            while true {
+                do { try await wait() } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                sequence += 1
+                do { try await self.sendHeartbeat(sequence: sequence) } catch { self.close(); return }
+            }
+        }
+    }
+    func sendHeartbeat(sequence: UInt64) async throws {
+        let (stream, _, peer) = try channels(); try store.authorize(peer)
+        let frame = ControlFrame(requestID: UUID(), operation: .heartbeat(sequence: sequence))
+        try await stream.write(ControlFrameCodec.encode(frame)); try store.authorize(peer)
+    }
     func sendReadiness(_ publication: ReadinessPublication) async throws {
         try await sendSnapshot(publication.snapshot)
     }
@@ -356,6 +376,8 @@ final class ControllerConnection: @unchecked Sendable {
     var artifactCache: ArtifactCache?
     var onControl: (ControlFrame, ProductLane) async throws -> Void = { _, _ in }
     var onDisconnect: () async -> Void = {}
+    /// How long the link waits between its own heartbeats: core's ten seconds. A test waits by hand.
+    var heartbeatWait: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(10)) }
     private var saveAddress: (ControllerAddress?) -> Void = { _ in }
     private let worker: WorkerIdentity
     private let identity: LinkIdentity
@@ -470,6 +492,9 @@ final class ControllerConnection: @unchecked Sendable {
                     try Task.checkCancellation()
                     let products = try connection.productLane(cache: self?.artifactCache)
                     defer { products.cancel() }
+                    // Started before the first read: a frame handler may wait on an observation or a lease.
+                    let beat = connection.heartbeat(wait: self?.heartbeatWait ?? { try await Task.sleep(for: .seconds(10)) })
+                    defer { beat.cancel() }
                     self?.connected = true
                     self?.lastContactNanoseconds = WorkerMonotonicClock().nowNanoseconds()
                     while !Task.isCancelled {

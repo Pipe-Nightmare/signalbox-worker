@@ -41,13 +41,32 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
     var heldBulk: CheckedContinuation<Void, Error>?
     var didHoldBulk = false
     private var beforeRead: (@Sendable () async throws -> Void)?
+    /// A controller that keeps its lane open: a read past what was fed waits for more, or for
+    /// `close`, as a live Studio's does, instead of ending the lane.
+    var keepsOpen = false
+    private var reader: (count: Int, continuation: CheckedContinuation<Data, Error>)?
     func feed(_ bytes: Data, pause: (@Sendable () async throws -> Void)? = nil) {
-        lock.withLock { input.append(bytes); beforeRead = pause }
+        lock.lock(); input.append(bytes); beforeRead = pause
+        var waiting: (CheckedContinuation<Data, Error>, Data)?
+        if let reader, input.count >= reader.count {
+            waiting = (reader.continuation, Data(input.prefix(reader.count))); input.removeFirst(reader.count); self.reader = nil
+        }
+        lock.unlock()
+        if let waiting { waiting.0.resume(returning: waiting.1) }
     }
     func read(_ count: Int) async throws -> Data {
         let pause = lock.withLock { defer { beforeRead = nil }; return beforeRead }
         try await pause?()
-        return try take(count)
+        guard keepsOpen else { return try take(count) }
+        return try await withCheckedThrowingContinuation { continuation in
+            lock.lock()
+            if closed { lock.unlock(); continuation.resume(throwing: PairingFailure.closed); return }
+            if input.count >= count {
+                let value = Data(input.prefix(count)); input.removeFirst(count); lock.unlock()
+                continuation.resume(returning: value); return
+            }
+            reader = (count, continuation); lock.unlock()
+        }
     }
     private func take(_ count: Int) throws -> Data {
         lock.lock(); defer { lock.unlock() }
@@ -110,8 +129,10 @@ final class ControllerFixtureStream: ControllerByteStream, @unchecked Sendable {
         bulk = lane == "bulk"
     }
     func close() {
-        lock.lock(); closed = true; let pending = heldBulk; heldBulk = nil; lock.unlock()
+        lock.lock(); closed = true; let pending = heldBulk; heldBulk = nil
+        let waiting = reader?.continuation; reader = nil; lock.unlock()
         pending?.resume(throwing: PairingFailure.closed)
+        waiting?.resume(throwing: PairingFailure.closed)
     }
     func releaseBulk() {
         lock.lock(); let pending = heldBulk; heldBulk = nil; lock.unlock(); pending?.resume()
@@ -125,6 +146,7 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     var brokenHello = false
     var oversizedHello = false
     var controlBytes: Data?
+    var keepsOpen = false
     var controllerNonce = Data(repeating: 3, count: 32)
     var steer: (@Sendable (Data) -> Data)?
     func open(_ address: ControllerAddress, pin: PublicKeyFingerprint?) async throws -> any ControllerByteStream {
@@ -132,7 +154,7 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     }
     private func create(_ pin: PublicKeyFingerprint?) -> ControllerFixtureStream {
         lock.lock(); defer { lock.unlock() }
-        let stream = ControllerFixtureStream(); stream.brokenHello = brokenHello; stream.oversizedHello = oversizedHello; stream.controlBytes = controlBytes
+        let stream = ControllerFixtureStream(); stream.brokenHello = brokenHello; stream.oversizedHello = oversizedHello; stream.controlBytes = controlBytes; stream.keepsOpen = keepsOpen
         stream.controllerNonce = controllerNonce; stream.steer = steer
         streams.append(stream); pins.append(pin); return stream
     }
@@ -140,6 +162,8 @@ final class ControllerFixtureDialer: ControllerDialing, @unchecked Sendable {
     /// Every introduction written so far, in dialling order.
     func hellos() -> [Data] { lock.lock(); let all = streams; lock.unlock(); return all.compactMap { $0.sentHello() } }
     func first() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.first! }
+    /// How many lanes have been dialled so far.
+    var opened: Int { lock.lock(); defer { lock.unlock() }; return streams.count }
     func last() -> ControllerFixtureStream { lock.lock(); defer { lock.unlock() }; return streams.last! }
 }
 private final class PairingResourceBundle: NSObject {}
