@@ -40,6 +40,7 @@ protocol ServiceTransport: AnyObject {
     func snapshot() async throws -> ServiceSessionSnapshot
     func stopIfIdle() async throws -> Bool
     func enrolment(action: String) async throws -> EnrolmentReport
+    func permission(action: String, payload: Data) async throws -> PermissionReport
     func close()
 }
 
@@ -48,6 +49,7 @@ extension ServiceTransport {
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication { throw XPCServiceTransport.Failure.unavailable }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
     func enrolment(action: String) async throws -> EnrolmentReport { throw XPCServiceTransport.Failure.unavailable }
+    func permission(action: String, payload: Data) async throws -> PermissionReport { throw XPCServiceTransport.Failure.unavailable }
 }
 
 /// Completes once across a reply, invalidation, error and timeout; never blocks a cooperative thread.
@@ -103,6 +105,13 @@ final class XPCServiceTransport: ServiceTransport {
     func enrolment(action: String) async throws -> EnrolmentReport {
         try await request { proxy, reply in
             proxy.enrolment(action: action) { data in reply.finish(Result { try JSONDecoder().decode(EnrolmentReport.self, from: data) }) }
+        }
+    }
+    func permission(action: String, payload: Data) async throws -> PermissionReport {
+        try await request { proxy, reply in
+            proxy.permission(action: action, payload: payload) { data in
+                reply.finish(Result { try JSONDecoder().decode(PermissionReport.self, from: data) })
+            }
         }
     }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
@@ -255,6 +264,13 @@ final class XPCServiceTransport: ServiceTransport {
     func enrol(_ action: String) async -> EnrolmentReport? {
         guard registrar.status == .enabled else { await refresh(); return nil }
         do { return try await transport.enrolment(action: action) }
+        catch { disconnect(); registration = registrar.status; issue = "Service connection unavailable"; return nil }
+    }
+    /// The owner's unit permission through the signed service, which writes and removes its own record (S-45).
+    /// Nil when the service could not be asked.
+    func permit(_ action: String, payload: Data = Data()) async -> PermissionReport? {
+        guard registrar.status == .enabled else { await refresh(); return nil }
+        do { return try await transport.permission(action: action, payload: payload) }
         catch { disconnect(); registration = registrar.status; issue = "Service connection unavailable"; return nil }
     }
     func pair(_ action: String, payload: Data = Data()) async {

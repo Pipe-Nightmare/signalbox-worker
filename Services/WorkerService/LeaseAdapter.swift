@@ -476,7 +476,7 @@ struct OwnerEnrolment: Sendable {
 
     /// The records' directory, refusing a link anywhere on its path or a directory others can write.
     /// Nil when it does not exist and `create` is false.
-    private static func openDirectory(_ url: URL, create: Bool) throws -> Int32? {
+    static func openDirectory(_ url: URL, create: Bool) throws -> Int32? {
         if create, mkdir(url.path, 0o700) != 0, errno != EEXIST { throw errno == ELOOP ? Refusal.linked : Refusal.storage }
         let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard fd >= 0 else {
@@ -490,7 +490,7 @@ struct OwnerEnrolment: Sendable {
     }
 
     /// A record's bytes, nil when there is none. Only a private regular file of this user is a record.
-    private static func read(_ directory: Int32, _ name: String) throws -> Data? {
+    static func read(_ directory: Int32, _ name: String, limit: Int = recordLimit) throws -> Data? {
         let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else {
             if errno == ENOENT { return nil }
@@ -501,7 +501,7 @@ struct OwnerEnrolment: Sendable {
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Refusal.unrecognized }
         guard info.st_uid == getuid() else { throw Refusal.foreignUser }
         guard info.st_nlink == 1 else { throw Refusal.linked }
-        guard info.st_mode & 0o077 == 0, info.st_size <= recordLimit,
+        guard info.st_mode & 0o077 == 0, info.st_size <= limit,
               let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() else { throw Refusal.unrecognized }
         return data
     }
@@ -515,7 +515,7 @@ struct OwnerEnrolment: Sendable {
 
     /// Whole or not at all: a private temporary file beside the record, synced, then renamed over it.
     /// A stopped write leaves only its own uniquely named temporary file.
-    private static func put(_ directory: Int32, _ name: String, _ data: Data) throws {
+    static func put(_ directory: Int32, _ name: String, _ data: Data) throws {
         let temporary = "." + name + "." + UUID().uuidString + ".new"
         let fd = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw Refusal.storage }

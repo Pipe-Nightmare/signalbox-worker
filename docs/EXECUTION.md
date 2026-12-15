@@ -5,9 +5,10 @@ execution adapter once, and reports the tests that ran and where the raw result 
 
 Construction only. No Xcode test has been started by this product. The adapter is bound
 as a pinned child process, exercised only with recorded dialogues and a stand-in child;
-the real adapter has never been started by the Worker, no host has been prepared for it,
-and the installed service grants no execution permission. See [acceptance](ACCEPTANCE.md) for what is
-still owed.
+the real adapter has never been started by the Worker, and no host has been prepared for it.
+Since S-45 the installed service runs an order only under its owner's own local
+[unit permission](#unit-permission); none has been installed on a real Mac. See
+[acceptance](ACCEPTANCE.md) for what is still owed.
 
 ## What decides
 
@@ -57,10 +58,10 @@ product acknowledgement (1.4), reserves a simulator (1.2) and sends a unit
 order (1.5). A poll uses the original ticket. A beat before the order grants
 no execution time. The legacy execute operation stays closed.
 
-The order carries no repository. A trusted local `UnitPermission` must supply
-the whole-run envelope, enabled repository, machine, simulator unit kind and
-manifest digest independently. Only the test supplies one. No setting,
-network input or path enables the installed helper. Real use still requires
+The order carries no repository. The owner's local [unit permission](#unit-permission)
+must supply the whole-run envelope, repository, installation, simulator unit kind
+and manifest digest independently, and is read again for every order. No setting,
+network input or received frame enables the installed helper. Real use still requires
 approved enrollment, matching tooling, a prepared engine and host acceptance.
 Since S-44 the adapter is started only while this service is the owner its
 [owner setup](INSTALLATION.md#owner-setup-s-44) records name: a missing or
@@ -78,6 +79,69 @@ Only the execution owner can give back its running reservation.
 The executor uses the service process identity and owned arena and evidence
 directories. The child dialogue runs off the control loop so the same journal
 can renew or fence the running attempt. S-36 owns receipt return.
+
+## Unit permission
+
+Since S-45 an order runs only under one local permission that the owner installed on this Mac
+through the signed client. It is the private provisioning contract that Control S-109 prepares for
+the operator. The Worker never takes it from the Studio, and an order or a viewer cannot grant it.
+
+```
+"<app>" --service permit /absolute/path/request.json   # install, in place of any other
+"<app>" --service permission                           # ready, consumed, expired or none
+"<app>" --service revoke                               # remove, and fence the attempt it launched
+```
+
+The service checks the request, then writes its own private record:
+`~/Library/Application Support/Signalbox/worker-unit-permission.json`. The record is mode 0600 and is
+written whole or not at all. It sits beside the [owner setup](INSTALLATION.md#owner-setup-s-44)
+records and is held to the same rules. A link, another user's file or anything that is not this
+record is `unsafe` and left as it is. The reply names no path, digest, repository or run.
+
+The request is one JSON object with exactly these members, and nothing else:
+
+| Member | Meaning |
+|---|---|
+| `api` | `signalbox-worker-unit-permission-v1` |
+| `grant` | UUID naming this permission, so a revocation names what it ends |
+| `installation` | Core installation UUID: the `machine_id` of `worker-unit-execution.json` (S-44), which claude-config S-107 compares. Never the hardware UUID |
+| `kind` | `simulatorUnit` |
+| `manifestDigest` | The admitted product's manifest SHA-256, lowercase hexadecimal |
+| `envelope` | Core's `RunEnvelope`, version 1: repository, run, candidate tree, plan, configuration, partition and attempt generation, all present |
+| `notAfter` | ISO 8601 time. Later than now and no more than 24 hours ahead |
+
+`permit` refuses `notEnrolled` unless this service is the enrolled execution owner, and `busy` while
+an attempt runs. Any other installation, kind, an empty repository, a past time and a malformed request
+are refused too. A new permission replaces an unspent one; the old one is then superseded.
+
+For each order the service reads the record again and refuses before anything else. Each refusal
+launches nothing and spends nothing:
+
+| Refusal | When |
+|---|---|
+| `missing` | No permission is installed, or it was revoked |
+| `consumed` | It was already spent on an order: one permission, one launch |
+| `wrongWorker` | It names another installation |
+| `wrongKind` | It or the order is not simulator unit work |
+| `wrongRepository` | It names no repository |
+| `expired` | Its time has passed |
+| `wrongAttempt` | Another run, partition or attempt generation, including one superseded by a newer permission |
+| `wrongTree` | Another candidate tree, plan or configuration |
+| `wrongProduct` | Another manifest digest |
+
+The order must then pass every existing check: the live admitted reservation, the
+product acknowledgement and the receiver. The permission is spent, under the
+order's key, just before the executor starts the attempt. It is given back only if
+the executor refused before anything started. The envelope it carries is the one the
+executor and adapter treat as trusted. A replay after a restart finds it spent and
+the order's key already journaled, so nothing runs again. The journaled receipt
+resumes as before.
+
+`revoke` never waits. It removes the record. If an attempt is running under that
+permission, it fences that attempt as an operator stop through the recovery journal
+([pause, drain and stop](DRAIN.md)). The adapter then stops its own test process
+group, and the reservation is released once. Revoking after an attempt has finished
+changes nothing it reported: a failed test stays failed.
 
 ## The pinned adapter child
 

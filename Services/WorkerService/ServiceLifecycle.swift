@@ -40,6 +40,9 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     func stopIfIdle(reply: @escaping (Bool) -> Void)
     /// The owner's local enrolment (S-44): `status`, `enrol` or `renew`, answered with an `EnrolmentReport`.
     func enrolment(action: String, reply: @escaping (Data) -> Void)
+    /// The owner's one unit permission (S-45): `status`, `permit` with the request's bytes, or `revoke`, answered
+    /// with a `PermissionReport`.
+    func permission(action: String, payload: Data, reply: @escaping (Data) -> Void)
 }
 
 /// One instance in the helper, independent of every UI connection.
@@ -126,6 +129,12 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         let perform = enrolmentAction
         DispatchQueue.global().async { reply((try? JSONEncoder().encode(perform(action, busy))) ?? Data()) }
     }
+    func permission(action: String, payload: Data, reply: @escaping (Data) -> Void) {
+        Task { @MainActor in
+            let report = authority?.permission(action, payload: payload) ?? PermissionReport(state: .none, refusal: .storage)
+            reply((try? JSONEncoder().encode(report)) ?? Data())
+        }
+    }
     func stopIfIdle(reply: @escaping (Bool) -> Void) {
         guard claimStop() else { reply(false); return }
         reply(true)
@@ -153,20 +162,196 @@ final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
     }
 }
 
-/// Core orders name no repository. Only a trusted local whole-run record
-/// can bind the repository policy to this exact attempt and artifact.
-struct UnitPermission: Sendable {
-    let worker: MachineIdentity
-    let repository: RepositoryIdentity
-    let kind: WorkKind
-    let envelope: RunEnvelope
-    let digest: ArtifactDigest
+// MARK: Unit permission (S-45)
 
-    func allows(_ order: UnitOrder, on machine: MachineIdentity) -> Bool {
-        worker == machine && kind == .simulatorUnit && order.partition.kind == kind &&
-        !repository.key.isEmpty && envelope.repository == repository &&
-        envelope.identity == order.binding.attempt.run && digest == order.acknowledgement.manifestDigest
+/// The owner's one local permission for one unit attempt. Core orders name no repository, and a grant from the
+/// Studio is never trusted (Control S-109), so this record is the only thing that binds the repository, the whole-run
+/// envelope, the product and this installation to one attempt. The service writes it itself, beside its owner
+/// enrolment, only when its owner asks through the signed local client; a received order or a viewer cannot.
+///
+/// The owner's request is this record without `consumedBy`: the private provisioning contract Control S-109
+/// prepares for the operator to install on the Worker (docs/EXECUTION.md, "Unit permission").
+struct UnitPermission: Codable, Equatable, Sendable {
+    static let api = "signalbox-worker-unit-permission-v1"
+    static let fileName = "worker-unit-permission.json"
+    /// The furthest ahead an owner may let one permission stand.
+    static let longest: TimeInterval = 24 * 60 * 60
+    static let byteLimit = 64 * 1024
+    static let requestKeys: Set<String> = ["api", "grant", "installation", "kind", "manifestDigest", "envelope", "notAfter"]
+
+    let api: String
+    /// This permission's own identity, so a revocation names what it ends.
+    let grant: UUID
+    /// Core's installation, as the execution owner record names it. Never the hardware UUID.
+    let installation: UUID
+    let kind: WorkKind
+    /// The admitted product's manifest digest, lowercase hexadecimal SHA-256.
+    let manifestDigest: String
+    /// The whole-run envelope the executor and adapter treat as trusted: repository, run, candidate and attempt.
+    let envelope: RunEnvelope
+    let notAfter: Date
+    /// The order key it was spent on. Written once by this service, never present in an owner's request.
+    var consumedBy: UUID? = nil
+
+    enum Refusal: String, Error, Codable, Sendable, CaseIterable {
+        /// No permission is installed.
+        case missing
+        /// Its time has passed.
+        case expired
+        /// It was already spent on an order: one permission, one launch.
+        case consumed
+        /// It names another installation.
+        case wrongWorker
+        /// It is not for simulator unit work, or the order is not.
+        case wrongKind
+        /// It names no repository.
+        case wrongRepository
+        /// It names another run, partition or attempt generation.
+        case wrongAttempt
+        /// It names another candidate tree, plan or configuration.
+        case wrongTree
+        /// It names another product.
+        case wrongProduct
+        /// The request is not exactly this contract, or asks for longer than a day.
+        case malformed
+        /// This service is not enrolled as this Mac's execution owner (S-44).
+        case notEnrolled
+        /// An attempt is running. Revoke, or wait for it to end.
+        case busy
+        /// A link, another user's file or something that is not this record in its place. Left as it is.
+        case unsafe
+        /// The record could not be written or removed.
+        case storage
     }
+
+    /// Nil when this permission lets exactly this order run on this installation at `now`; otherwise why not.
+    func refusal(for order: UnitOrder, on machine: MachineIdentity, at now: Date) -> Refusal? {
+        let attempt = order.binding.attempt
+        if consumedBy != nil { return .consumed }
+        if installation != machine.installationID { return .wrongWorker }
+        if kind != .simulatorUnit || order.partition.kind != .simulatorUnit { return .wrongKind }
+        if envelope.repository.key.isEmpty { return .wrongRepository }
+        if now >= notAfter { return .expired }
+        if envelope.version != 1 || envelope.identity != attempt.run || envelope.partitionID != attempt.partitionID ||
+            order.partition.identifier != attempt.partitionID || envelope.attemptGeneration != attempt.generation { return .wrongAttempt }
+        if envelope.candidateTree != order.candidateTree || envelope.plan != order.plan ||
+            envelope.configuration != order.configuration { return .wrongTree }
+        if manifestDigest != order.acknowledgement.manifestDigest.sha256 { return .wrongProduct }
+        return nil
+    }
+
+    static func decode(_ data: Data, record: Bool) throws -> Self {
+        let keys = record ? requestKeys.union(["consumedBy"]) : requestKeys
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard data.count <= byteLimit, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              Set(object.keys).isSubset(of: keys), requestKeys.isSubset(of: Set(object.keys)),
+              let value = try? decoder.decode(Self.self, from: data), value.api == api else { throw Refusal.malformed }
+        return value
+    }
+
+    func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(self), data.count < Self.byteLimit else { throw Refusal.storage }
+        return data + Data([10])
+    }
+}
+
+/// The one permission record, beside the owner's enrolment records and as private as they are.
+struct UnitPermissionStore: Sendable {
+    let directory: URL
+    /// This service's own Core installation.
+    let installation: UUID
+    let now: @Sendable () -> Date
+    /// Whether this service is enrolled as this Mac's execution owner now.
+    let enrolled: @Sendable () -> Bool
+
+    static func production(installation: UUID) -> Self {
+        .init(directory: OwnerEnrolment.Places.production.directory, installation: installation, now: { Date() },
+              enrolled: { (try? OwnerEnrolment.current())?.standing() == .enrolled })
+    }
+
+    private func open(create: Bool) throws -> Int32? {
+        do { return try OwnerEnrolment.openDirectory(directory, create: create) }
+        catch OwnerEnrolment.Refusal.storage { throw UnitPermission.Refusal.storage }
+        catch { throw UnitPermission.Refusal.unsafe }
+    }
+
+    /// The installed permission, nil when there is none. Read again for every order: nothing is cached.
+    func current() throws -> UnitPermission? {
+        guard let fd = try open(create: false) else { return nil }
+        defer { close(fd) }
+        let data: Data?
+        do { data = try OwnerEnrolment.read(fd, UnitPermission.fileName, limit: UnitPermission.byteLimit) }
+        catch { throw UnitPermission.Refusal.unsafe }
+        guard let data else { return nil }
+        do { return try UnitPermission.decode(data, record: true) } catch { throw UnitPermission.Refusal.unsafe }
+    }
+
+    /// Checks the owner's request against this installation and enrolment, then installs it in place of any other.
+    func permit(_ request: Data) throws -> UnitPermission {
+        let permission = try UnitPermission.decode(request, record: false)
+        let envelope = permission.envelope, now = now()
+        guard permission.installation == installation else { throw UnitPermission.Refusal.wrongWorker }
+        guard permission.kind == .simulatorUnit else { throw UnitPermission.Refusal.wrongKind }
+        guard !envelope.repository.key.isEmpty else { throw UnitPermission.Refusal.wrongRepository }
+        guard permission.notAfter > now else { throw UnitPermission.Refusal.expired }
+        guard permission.notAfter <= now.addingTimeInterval(UnitPermission.longest), envelope.version == 1,
+              (try? ArtifactDigest(sha256: permission.manifestDigest)) != nil,
+              [envelope.candidateTree, envelope.partitionID, envelope.plan, envelope.configuration].allSatisfy({ $0?.isEmpty == false }),
+              envelope.attemptGeneration != nil else { throw UnitPermission.Refusal.malformed }
+        guard enrolled() else { throw UnitPermission.Refusal.notEnrolled }
+        _ = try current()
+        try write(permission)
+        return permission
+    }
+
+    /// Spends the permission on one order before it launches. Refused unless it is still the one installed.
+    func consume(_ permission: UnitPermission, by order: UUID) throws {
+        guard try current() == permission else { throw UnitPermission.Refusal.consumed }
+        var spent = permission
+        spent.consumedBy = order
+        try write(spent)
+    }
+
+    /// Gives an unspent permission back when nothing started under it. Fails closed: if this cannot be written,
+    /// the permission stays spent.
+    func restore(_ permission: UnitPermission, from order: UUID) {
+        var spent = permission
+        spent.consumedBy = order
+        guard (try? current()) == spent else { return }
+        try? write(permission)
+    }
+
+    /// Removes the installed permission and returns it. Nil when there was none.
+    func revoke() throws -> UnitPermission? {
+        guard let removed = try current(), let fd = try open(create: false) else { return nil }
+        defer { close(fd) }
+        guard unlinkat(fd, UnitPermission.fileName, 0) == 0 else { throw UnitPermission.Refusal.storage }
+        _ = fsync(fd)
+        return removed
+    }
+
+    private func write(_ permission: UnitPermission) throws {
+        let data = try permission.encoded()
+        guard let fd = try open(create: true) else { throw UnitPermission.Refusal.storage }
+        defer { close(fd) }
+        do { try OwnerEnrolment.put(fd, UnitPermission.fileName, data) } catch { throw UnitPermission.Refusal.storage }
+    }
+}
+
+/// The reply to the owner's permission request. It names no path, digest, repository or run.
+struct PermissionReport: Codable, Equatable, Sendable {
+    enum State: String, Codable, Sendable { case none, ready, consumed, expired }
+    enum Outcome: String, Codable, Sendable { case permitted, revoked }
+    let state: State
+    var grant: UUID? = nil
+    var outcome: Outcome? = nil
+    var refusal: UnitPermission.Refusal? = nil
+    /// True when a revocation fenced the attempt running under the permission it removed.
+    var stopped: Bool? = nil
 }
 
 /// Open the owned journal before taking work. On a new installation only an
@@ -178,7 +363,10 @@ struct UnitPermission: Sendable {
     private(set) var supervisor: AuthoritySupervisor?
     private let processes: any OwnedProcessInspecting
     private let storage: WorkerStorage
-    private let permission: UnitPermission?
+    /// The owner's local unit permission, read again for every order. Nil grants nothing, ever.
+    private let permissions: UnitPermissionStore?
+    /// The permission the running attempt was launched under, so revoking it fences that attempt.
+    private var running: (grant: UUID, attempt: AttemptIdentity)?
     private let runner: any UnitRunning
     private let simulator: any OwnedSimulatorStopping
     private var admission: AdmissionCoordinator?
@@ -193,6 +381,43 @@ struct UnitPermission: Sendable {
             local?.stopDrained() ?? false
         })
         local?.observe(drain)
+    }
+
+    /// The owner's unit permission through the signed local client: `status`, `permit` with the request's bytes,
+    /// or `revoke`. A new permission waits for the running attempt to end; a revocation never waits, and fences
+    /// the attempt running under the permission it removes, through the journal like any operator stop.
+    func permission(_ action: String, payload: Data = Data()) -> PermissionReport {
+        guard let permissions else { return .init(state: .none, refusal: .storage) }
+        func report(outcome: PermissionReport.Outcome? = nil, refusal: UnitPermission.Refusal? = nil, stopped: Bool? = nil) -> PermissionReport {
+            let found: UnitPermission?
+            do { found = try permissions.current() } catch {
+                return .init(state: .none, outcome: outcome, refusal: refusal ?? error as? UnitPermission.Refusal ?? .unsafe, stopped: stopped)
+            }
+            let state: PermissionReport.State
+            switch found {
+            case nil: state = .none
+            case let found? where found.consumedBy != nil: state = .consumed
+            case let found? where permissions.now() >= found.notAfter: state = .expired
+            default: state = .ready
+            }
+            return .init(state: state, grant: found?.grant, outcome: outcome, refusal: refusal, stopped: stopped)
+        }
+        do {
+            switch action {
+            case "status": return report()
+            case "permit":
+                guard running == nil, supervisor?.snapshot.attempts.contains(where: \.isActive) != true else { return report(refusal: .busy) }
+                _ = try permissions.permit(payload)
+                return report(outcome: .permitted)
+            case "revoke":
+                let removed = try permissions.revoke()
+                guard let removed, let running, running.grant == removed.grant else { return report(outcome: .revoked) }
+                return report(outcome: .revoked, stopped: drain?.stopCurrentWork(expected: running.attempt) != nil)
+            default: return report(refusal: .malformed)
+            }
+        } catch {
+            return report(refusal: error as? UnitPermission.Refusal ?? .storage)
+        }
     }
 
     func localControl(_ action: String) -> DrainStatus? {
@@ -260,10 +485,10 @@ struct UnitPermission: Sendable {
     init(storage: WorkerStorage, owner: QualifiedProcessIdentity,
          clock: any MonotonicClock = SleepCountingClock(),
          processes: any OwnedProcessInspecting = OwnedProcessInspector(),
-         permission: UnitPermission? = nil, runner: any UnitRunning = UnitExecutorChild(),
+         permissions: UnitPermissionStore? = nil, runner: any UnitRunning = UnitExecutorChild(),
          simulator: any OwnedSimulatorStopping = SimulatorShutdown()) throws {
         self.storage = storage
-        self.permission = permission
+        self.permissions = permissions
         self.runner = runner
         self.simulator = simulator
         guard let directory = storage.journal else { throw JournalFailure.storage }
@@ -342,9 +567,11 @@ struct UnitPermission: Sendable {
                 approval: ControllerApproval, peer: PresentedController, cache: ArtifactCache,
                 product: ProductOffer, acknowledgement: ProductAcknowledgement,
                 record: ArtifactCacheRecord, observed: WorkerCapabilities) throws {
-        guard case .unitOrder(let order) = frame.operation, let permission, let transport,
-              worker == owner.machine, permission.allows(order, on: worker),
-              let supervisor, let drain, supervisor.snapshot.controller == paired.controller, canAdmit,
+        guard case .unitOrder(let order) = frame.operation else { throw PairingFailure.wrongOperation }
+        // The owner's permission comes first and from this Mac alone: nothing in the order can supply it.
+        guard let permissions, let permission = try permissions.current() else { throw UnitPermission.Refusal.missing }
+        if let refusal = permission.refusal(for: order, on: worker, at: permissions.now()) { throw refusal }
+        guard let transport, worker == owner.machine, let supervisor, let drain, supervisor.snapshot.controller == paired.controller, canAdmit,
               let admission, let reservation = admission.snapshot().records.first(where: {
                   $0.origin == .controller && $0.state == .admitted && $0.binding.attempt == order.binding.attempt
               }), let arena = storage.arena, let evidence = storage.evidence,
@@ -367,12 +594,18 @@ struct UnitPermission: Sendable {
             capabilities: { observed }, clock: clock, controller: paired.controller, localOwner: owner,
             roots: .init(arena: arena, evidence: evidence), supervisor: supervisor)
         let partition = PartitionOrder(command: command, envelope: permission.envelope, offer: offer)
-        let started = try executor.submit(partition, selection: selection)
+        // Spent before the launch and given back only if nothing started, so it can never launch twice.
+        try permissions.consume(permission, by: frame.requestID)
+        let started: Task<PartitionResult, Error>
+        do { started = try executor.submit(partition, selection: selection) }
+        catch { permissions.restore(permission, from: frame.requestID); throw error }
+        running = (permission.grant, attempt)
         let context = PairedReceiptContext(order: order, orderID: frame.requestID, pin: peer.fingerprint)
         let name = reservation.label
         latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .testing)
         execution = Task {
             let result: PartitionResult
+            defer { if running?.attempt == attempt { running = nil } }
             do { result = try await started.value }
             catch {
                 latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify)
@@ -446,7 +679,8 @@ struct UnitPermission: Sendable {
             let machine = ReadinessService.installationSource().machine
             let admission = AdmissionService.production(machine: machine, holdService: { supervisor.setActiveWork($0) })
             let cache = storage.cache.flatMap { try? ArtifactCache(root: $0) }
-            let authority = try? ServiceAuthority(storage: storage, owner: ServiceAuthority.localOwner(machine))
+            let authority = try? ServiceAuthority(storage: storage, owner: ServiceAuthority.localOwner(machine),
+                                                  permissions: .production(installation: machine.installationID))
             await authority?.recover(cache: cache, admission: admission.coordinator)
             PairingService.shared.artifactCache = cache
             ServiceAuthority.connect(.shared, authority: authority, admission: admission, local: supervisor, readiness: .shared)

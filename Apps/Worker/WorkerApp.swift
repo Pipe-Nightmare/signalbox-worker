@@ -250,16 +250,23 @@ struct WorkerOptions: Equatable {
             Task { @MainActor in
                 let connection = ServiceConnection()
                 var enrolment: EnrolmentReport?
+                var permission: PermissionReport?
                 switch command.action {
                 case "install": await connection.install()
                 case "stop": await connection.stop()
                 case "enrolment": enrolment = await connection.enrol("status")
                 case "enrol", "renew": enrolment = await connection.enrol(command.action)
+                case "permission": permission = await connection.permit("status")
+                case "revoke": permission = await connection.permit("revoke")
+                case "permit":
+                    // The owner names the request; the service checks it and writes its own private record.
+                    guard let file = command.file, let request = ServiceCommandOptions.request(file) else { exit(2) }
+                    permission = await connection.permit("permit", payload: request)
                 default: await connection.refresh()
                 }
-                if enrolment != nil { await connection.refresh() }
+                if enrolment != nil || permission != nil { await connection.refresh() }
                 let record = ServiceCommandRecord(registration: connection.registration, label: connection.label, session: connection.session,
-                                                  enrolment: enrolment)
+                                                  enrolment: enrolment, permission: permission)
                 if command.action == "capture" {
                     let view = WorkerServiceMenu(connection: connection, language: command.language)
                         .environment(\.locale, Locale(identifier: command.language))
@@ -270,8 +277,10 @@ struct WorkerOptions: Equatable {
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
                 }
                 let enrolled = enrolment.map { $0.refusal == nil && $0.standing == .enrolled } ?? false
+                let permitted = permission.map { $0.refusal == nil } ?? false
                 let success = connection.issue == nil && (["status", "capture"].contains(command.action) || (command.action == "stop" ? connection.registration == .missing
-                    : ["enrolment", "enrol", "renew"].contains(command.action) ? enrolled : connection.session != nil))
+                    : ["enrolment", "enrol", "renew"].contains(command.action) ? enrolled
+                    : ["permission", "permit", "revoke"].contains(command.action) ? permitted : connection.session != nil))
                 connection.disconnect(); exit(success ? 0 : 2)
             }
             return
@@ -341,18 +350,29 @@ struct ServiceCommandRecord: Codable {
     let label: String
     let session: ServiceSessionSnapshot?
     var enrolment: EnrolmentReport? = nil
+    var permission: PermissionReport? = nil
 }
 
 struct ServiceCommandOptions: Equatable {
     let action: String
     var language = "en"
     var dark = false
+    /// The owner's permission request, for `permit` only.
+    var file: String? = nil
     static func parse(_ arguments: [String]) throws -> Self {
         guard arguments.first == "--service", arguments.count >= 2 else { throw WorkerOptions.Invalid.arguments }
         let action = arguments[1]
-        if ["status", "install", "probe", "stop", "enrolment", "enrol", "renew"].contains(action), arguments.count == 2 { return Self(action: action) }
+        if ["status", "install", "probe", "stop", "enrolment", "enrol", "renew", "permission", "revoke"].contains(action),
+           arguments.count == 2 { return Self(action: action) }
+        if action == "permit", arguments.count == 3, arguments[2].hasPrefix("/") { return Self(action: action, file: arguments[2]) }
         guard action == "capture", arguments.count == 4,
               WorkerStrings.languages.contains(arguments[2]), ["light", "dark"].contains(arguments[3]) else { throw WorkerOptions.Invalid.arguments }
         return Self(action: action, language: arguments[2], dark: arguments[3] == "dark")
+    }
+    /// An owner's request file: a regular file no larger than the contract allows. Its content is checked by the service.
+    static func request(_ path: String) -> Data? {
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, (values.fileSize ?? .max) <= UnitPermission.byteLimit else { return nil }
+        return try? Data(contentsOf: URL(fileURLWithPath: path))
     }
 }
