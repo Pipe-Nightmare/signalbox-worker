@@ -1,11 +1,61 @@
 # Signalbox Worker acceptance
 
-No acceptance has happened. Nothing below has been observed on a real host.
+No acceptance has happened. The only real-host observations so far are S-46's
+[MacBook readiness record](#paired-macbook-readiness-s-46); it ticks no checklist item.
 
 This file holds the checks that only a real Mac, a real paired Studio or Greg can
 settle, with the dependency identities they must be run against. Construction evidence
 (fixtures, replayed transcripts, app-hosted tests, headless captures) never ticks a box
 here. W0 integrates the remaining sections at rollout (S-13).
+
+## Paired MacBook readiness (S-46)
+
+Observed on 2026-12-15 on the paired MacBook (host `bddad9ee` on the Studio's card) against the live
+Studio Control, by S-46. The steps are in [installation](INSTALLATION.md#macbook-activation-s-46). Raw
+samples and records are kept on the Studio under
+`~/BuildDrive/evidence/mvp-20261215/signalbox-worker/S-46/`. Identifiers that name the Mac are kept
+there, not here. This record ticks no checklist item below.
+
+| What | Identity |
+|---|---|
+| Worker | `signalbox-worker` `d18a3f5` (S-44, S-45, B-14), built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build |
+| Installed app | `Signalbox Worker` SHA-256 `96d1f1cfa85522f654dd80ea6ba221bfc3b6eb1e763f8fdd23c9c36666deae59`; `SignalboxWorkerService` SHA-256 `b1d5dda40e0ed3f75ac065f34c983f8f85b332ab43487214507a4a415e7e2b2b` |
+| Core | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (the worktree's resolved pin) |
+| Tooling on the MacBook | `claude-config` `6067886`; `scripts/simulator-lease.py` `a19e7211…`, `scripts/worker-unit-executor.py` `9013b620…`, both the pinned digests |
+| Prepared engine on the MacBook | closure `2d17e6a1fe5f46c4…`, engine SHA-256 `a34e6943947bc0aa39453150931be1dcc224872dddf932f966ffb129c1d8388e` |
+| Studio Control | the running `Signalbox Control Development.app` (started 2026-12-11 11:01), executable SHA-256 `55b0b006a44e60c715686836574bea33debe1339cddb213eb07b12869aecf40f` |
+| Rollback | the replaced app and both preference domains, kept on the MacBook in `~/BuildDrive/evidence/signalbox-s46-preinstall-20261215/` |
+
+Observed:
+
+- [x] The swap kept the pairing: `--service stop` at 18:11:01 UTC, `--service install` and `probe`
+      connected by 18:11:10, and the Studio's card read `linked` again within seconds. No re-pair.
+- [x] Owner policy: `~/.claude/build-lease.conf` holds exactly `simulator_slots=1`, mode `0600`.
+- [x] Enrolment: `--service enrolment` read `notEnrolled`, `--service enrol` answered `enrolled`, a
+      second `enrol` answered `unchanged`. Three records, each `0600`; the execution record names the
+      installed service's SHA-256 above. `--service permission` reads `none`: no unit permission is held.
+- [x] One authoritative place, lease observed: before enrolment the Studio's card blocked on
+      `leaseUnavailable` and `requirementsUnknown`; within ten seconds after it only `requirementsUnknown`
+      remained. The card shows one simulator place, power `external`. The read-only
+      `verification-fleet.py --mode worker` on the MacBook reads configured capacity 1 from that policy
+      (it read "capacity configuration unavailable" under S-43).
+- [x] Link held for ten minutes: 565 one-second samples of the Studio's live link state from 18:12:31
+      to 18:22:30 UTC all read `linked`, with no `link.refused.silent`.
+- [x] Closing the menu app (`SIGTERM` to the menu process, at about 18:12:45) left the service running with the
+      same process and session; `probe` still connected, and the menu was opened again from the new build.
+
+Not met, recorded separately:
+
+- [ ] **Report age under 30 seconds throughout.** It peaked at 2 to 9 s most of the time, but reached
+      30 to 32 s once (18:17:20–22), when the card read `stale`. Filed as [B-15](issues/B-15.md).
+- [ ] **A compatible requirements message answered.** Not observed: the running Studio Control holds
+      no prepared product, so it reports `requirementsSent: false` and sends none. Its caller is
+      `signalbox-control` S-108 (open pull request #138), which needs a verifier-exported product, and
+      sending through the live route is `signalbox-control` S-111, which depends on this slice. Owed
+      decision: [D-13](decisions/D-13.md). No fixture or replayed requirement was counted.
+- Mismatch: one `worker.reject.eventRejected` was in the Studio's last 64 pairing events when sampling
+      began, left over from the reinstall; it rolled out by 18:15:36 and none followed. Its cause is not
+      known; a reply superseded by the relink is one possibility.
 
 ## Admission checklist (F-03, constructed by S-05)
 
@@ -19,7 +69,7 @@ Dependency identities for this checklist:
 |---|---|
 | Core admission contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (protocol 1.2) |
 | Lease script | `claude-config` `6067886dc4209f10345e5529ecc1978d992d3db8`, `scripts/simulator-lease.py` SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` (S-43; same bytes through `origin/master` `53fd9f7`) |
-| Host enrolment | Not created on any Mac. S-44 supplies the service's own setup (`--service enrol`), tested only with disposable records; the MacBook also needs the owner's private `simulator_slots=1` policy (S-46). |
+| Host enrolment | Created on the MacBook on 2026-12-15 by S-46 with the service's own setup (`--service enrol`, S-44) from a build of `d18a3f5`, beside the owner's private `simulator_slots=1` policy. See [MacBook readiness](#paired-macbook-readiness-s-46). |
 
 S-43 read the MacBook over SSH on 2026-12-15, without changing it: its `~/.claude` was at
 `6067886`, and its `scripts/simulator-lease.py` hashed to the selected
