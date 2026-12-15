@@ -148,12 +148,17 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `9013b620feab32dd6b5a88f38a8d3d34368644c456816588d4a3a8f749405986` |
-| Revision | `9975a357cbc1db0c9be42d2d1e289b3c70087142` |
+| SHA-256 | `da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6` |
+| Revision | `f37ab4fa0381ceb02640ca78c4fd460bf3bbdbef` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`2d17e6a1fe5f46c4a83d9fac6c5bb39046aaadf03c2a5a96cdad3bb3b7c46046`.
+`f9b5083b8234b09bddc308582e45b1909974489d26672a2d7723565b77387148`.
+The pin moved on 2026-12-15 (B-16) from `9013b620…` (revision `9975a357`, closure
+`2d17e6a1…`), when `claude-config` B-112 made the adapter's helper name the owner by the
+kernel's absolute path for its process instead of `ps`, so that the installed service,
+which launchd starts by a bundle-relative path, is accepted as the owner. The recorded
+dialogues are byte-identical at both revisions, so their digests did not change.
 That one script digest fixes the whole adapter: the script carries a table of the SHA-256 of
 every file its engine is built from and every helper it runs, and refuses to serve when
 one differs. **So a change to that script, or to any file its table names, is a new
