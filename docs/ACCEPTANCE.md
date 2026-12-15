@@ -18,8 +18,20 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core admission contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (protocol 1.2) |
-| Lease script | `claude-config` `9975a357cbc1db0c9be42d2d1e289b3c70087142`, `scripts/simulator-lease.py` SHA-256 `143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088` |
+| Lease script | `claude-config` `6067886dc4209f10345e5529ecc1978d992d3db8`, `scripts/simulator-lease.py` SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` (S-43; same bytes through `origin/master` `53fd9f7`) |
 | Host enrolment | Not created. Needs the per-user enrolment file and an explicit one-simulator policy on the MacBook. |
+
+S-43 read the MacBook over SSH on 2026-12-15, without changing it: its `~/.claude` was at
+`6067886`, and its `scripts/simulator-lease.py` hashed to the selected
+`a19e7211…`, so the producer is compatible once a Worker carrying this pin is installed.
+`~/Library/Application Support/Signalbox/` held only `unit-executor/`, with no
+`worker-enrollment.json`. Its default-root read-only observation
+(`verification-fleet.py --mode worker`) named the selected digest, read the lease state,
+inventory and process table, and was blocked only by `capacity configuration unavailable`
+(no `simulator_slots=1` policy) and `machine/session identity unavailable`. What remains
+there is missing enrolment and policy (S-44), not an incompatible producer. The Worker it
+ran then expected `143ad3fa…`, which on its own made it report lease observation
+unavailable. The observation is repeated after installation in S-46.
 
 Pending:
 

@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 import SignalboxCore
 import Testing
 @testable import SignalboxWorker
@@ -542,6 +543,50 @@ struct AdmissionTests {
             report] + launch.environment.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value }, environment: entitled, machineID: "caller"),
             timeout: patience)
         #expect(try caller.exchange(Data("x".utf8)) == Data("none|4242|8|/bin/echo|C > absent|absent|absent|C".utf8))
+    }
+    /// S-43. Readiness and admission trust one reviewed script: the one installed on the MacBook. The script it
+    /// replaced, and any other bytes, start neither the observation nor the backend.
+    @Test func onlyTheReviewedInstalledScriptSuppliesReadinessAndAdmission() throws {
+        let selected = "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+        let previous = "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+        #expect(AuthoritativeLeaseObserver.sourceHash == selected)
+        #expect(AuthoritativeLeaseObserver.sourceRevision == "6067886dc4209f10345e5529ecc1978d992d3db8")
+        // The enrollment path may not pass through a link, so resolve the scratch root first.
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath()
+            .appendingPathComponent("signalbox-admission-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = root.appendingPathComponent("scripts/simulator-lease.py")
+        try Data("# not the reviewed lease script\n".utf8).write(to: script)
+        let enrollment = root.appendingPathComponent("worker-enrollment.json")
+        try JSONSerialization.data(withJSONObject: ["machine_id": "FIXTURE-PHYSICAL-UUID", "execution_uid": Int(getuid()),
+                                                   "context": "worker-one-simulator-v1"]).write(to: enrollment)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: enrollment.path)
+        // The selected digest starts the backend; the replaced one, a one-character change and the real bytes here do not.
+        let launch = try LeaseChild.launch(toolRoot: root, enrollment: enrollment, digest: { _ in selected })
+        #expect(launch.arguments == ["-B", script.path, "worker-service", "--enrollment", enrollment.path])
+        let near = String(selected.dropLast()) + (selected.hasSuffix("e") ? "f" : "e")
+        for digest in [previous, near] {
+            #expect(throws: AdmissionFailure.unavailable) { _ = try LeaseChild.launch(toolRoot: root, enrollment: enrollment, digest: { _ in digest }) }
+        }
+        #expect(throws: AdmissionFailure.unavailable) { _ = try LeaseChild.launch(toolRoot: root, enrollment: enrollment) }
+        // Readiness refuses the same scripts before the producer is ever started, using the same pin.
+        let machine = UUID(), session = UUID()
+        for digest in [previous, near, nil] as [String?] {
+            let observer = AuthoritativeLeaseObserver(root: root, machine: machine, session: session, probe: { _ in
+                Issue.record("a script that is not the reviewed one was started"); throw ReadinessFailure.unavailable
+            }, sourceDigest: digest.map { value in { _ in value } } ?? { root in
+                SHA256.hash(data: try Data(contentsOf: root.appendingPathComponent("scripts/simulator-lease.py"))).map { String(format: "%02x", $0) }.joined()
+            })
+            #expect(throws: ReadinessFailure.unavailable) { _ = try observer.observe() }
+        }
+        let started = Recorder<UInt64>()
+        let reviewed = AuthoritativeLeaseObserver(root: root, machine: machine, session: session, probe: { query in
+            guard case .worker(let tools, _, _, let sequence) = query, tools == root else { throw ReadinessFailure.unavailable }
+            started.add(sequence); throw ReadinessFailure.unavailable
+        }, sourceDigest: { _ in selected })
+        #expect(throws: ReadinessFailure.unavailable) { _ = try reviewed.observe() }
+        #expect(started.all == [1])
     }
     @Test func nothingChangesTheEnvironmentOfTheProcessItRunsIn() throws {
         // Suites run side by side in one process, and a child start reads that process's environment as it stands, so

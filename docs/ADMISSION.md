@@ -11,15 +11,30 @@ no real host has been observed. Execution stays disabled; see
 
 The decision belongs to the private lease script in `claude-config`, pinned by exact
 digest (D-04): `scripts/simulator-lease.py`, SHA-256
-`143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088`, revision
-`9975a357cbc1db0c9be42d2d1e289b3c70087142`. Its `worker-service` operation is the only
-one the Worker starts. That script owns the one-simulator policy, the queue order, the
+`a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce`, revision
+`6067886dc4209f10345e5529ecc1978d992d3db8`. Its `worker-service` operation is the only
+one the Worker starts, and readiness reads its `observe_resources` through the same pin. That script owns the one-simulator policy, the queue order, the
 unmanaged-simulator and stale-inventory checks, the exclusive per-machine supervisor
 lock and the ownership checks on release. The Worker reimplements none of them.
 
 The wire contract is Core's admission vocabulary at protocol 1.2, pinned at Core
 `d56f1ca8e8930656581c3bac222c9e1b3608d4fd`. The Worker advertises protocol 1.2 and
 accepts `admissionRequest` only from the pinned, authenticated controller.
+
+### The S-43 re-pin
+
+The pin moved on 2026-12-15 from `143ad3fa…` (revision `9975a357`) to the script installed
+on the MacBook, whose `~/.claude` was at `6067886` with the same bytes as `origin/master`
+`53fd9f7`. The only change between the two is claude-config S-56, extra simulator places
+under one lease. A Worker host runs `simulator_slots=1`, where the script accepts an extra
+count only of zero, and a Worker reservation carrying one makes the observation invalid. The
+observation's schema, API and fields are unchanged; it can name two new blockers, `testing
+inventory unavailable` and `invalid simulator reservation or inventory`, and either one
+makes the observation incomplete, which the Worker already reads as lease unavailable.
+The Worker producer `verification_fleet/worker.py` and its `snapshot.py` are byte-identical
+at both revisions. The recorder replayed every admission and recovery step through both
+scripts and got the same answers, and `lease-producers.json` keeps both scripts'
+observations of the same enrolled inputs for the hosted tests.
 
 ## Pieces
 
@@ -91,13 +106,20 @@ and token providers, in an isolated lease root. Replay hands back a recorded rep
 for the exact next recorded request, and refuses a transcript whose digest or revision
 differs from the pin.
 
-After a reviewed re-pin, re-record and commit them:
+After a reviewed re-pin, re-record and commit them. Export both revisions with
+`git archive <revision> scripts`, so the recording names exact bytes rather than a
+working checkout:
 
 ```sh
-python3 -B tools/record-admission-fixtures.py --scratch "$HOME/BuildDrive/scratch/signalbox-worker-admission"
+python3 -B tools/record-admission-fixtures.py --scratch "$HOME/BuildDrive/scratch/signalbox-worker-admission" \
+  --tool-root <selected export> --compare-tool-root <previous export> --compare-revision <previous revision>
 ```
 
-Use `--tool-root` for the reviewed checkout if the default one has a different digest.
+With `--compare-tool-root` the recorder stops if the previous script answers any admission
+or recovery step differently, and writes the test-only `Resources/Fixtures/lease-producers.json`:
+both producers' observations of an idle, an occupied, an expired and an abandoned
+enrolled host. `ReadinessTests` checks they match apart from the digest and that only the
+selected one is read. Without it the recorder writes the admission fixtures alone.
 The recorder also writes the test-only `Resources/Fixtures/recovery.json`. It starts
 two backend owners in turn over the same isolated state. Both recordings keep the
 next job blocked until shutdown. Repeating the confirmed request returns the same

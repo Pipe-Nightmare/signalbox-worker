@@ -753,6 +753,58 @@ struct ReadinessTests {
         #expect(throws: (any Error).self) { try wrong.observe() }
         #expect(!FileManager.default.fileExists(atPath: "/never-created"))
     }
+    /// S-43. `tools/record-admission-fixtures.py` gave the selected lease script and the one it replaced the same
+    /// enrolled inputs. They observe the same thing; only the selected script's observation is read.
+    @Test func theSelectedProducerObservesWhatTheReplacedOneDidAndOnlyItIsRead() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: repo.appendingPathComponent("Resources/Fixtures/lease-producers.json"))) as? [String: Any])
+        let enrolled = try #require(fixture["enrolled"] as? [String: String])
+        let machine = try #require(UUID(uuidString: enrolled["machine_id"] ?? "")), session = try #require(UUID(uuidString: enrolled["boot_id"] ?? ""))
+        let now = try #require(fixture["now"] as? Double)
+        let producers = try #require(fixture["producers"] as? [String: [String: Any]])
+        let selected = try #require(producers["selected"]), previous = try #require(producers["previous"])
+        #expect(selected["revision"] as? String == AuthoritativeLeaseObserver.sourceRevision)
+        #expect(selected["sha256"] as? String == AuthoritativeLeaseObserver.sourceHash)
+        #expect(previous["revision"] as? String == "9975a357cbc1db0c9be42d2d1e289b3c70087142")
+        #expect(previous["sha256"] as? String == "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088")
+        let ours = try #require(selected["observations"] as? [String: [String: Any]])
+        let theirs = try #require(previous["observations"] as? [String: [String: Any]])
+        #expect(Set(ours.keys) == ["idle", "occupied", "expired", "stale-owner"] && Set(theirs.keys) == Set(ours.keys))
+        func withoutDigest(_ observation: [String: Any]) -> NSDictionary {
+            var observation = observation, producer = observation["producer"] as? [String: Any] ?? [:]
+            producer["source_sha256"] = nil; observation["producer"] = producer
+            return observation as NSDictionary
+        }
+        func map(_ observation: [String: Any]?, machine: UUID) throws -> LeaseReadiness {
+            try AuthoritativeLeaseObserver.map(JSONSerialization.data(withJSONObject: try #require(observation)),
+                expectedMachine: machine, expectedSession: session, expectedSequence: 1, now: now)
+        }
+        for (name, observation) in ours {
+            let other = try #require(theirs[name])
+            #expect(withoutDigest(observation) == withoutDigest(other), "\(name) differs between the two scripts")
+            // Changed bytes refuse work: the replaced script's observation is not read at all.
+            #expect(throws: ReadinessFailure.unavailable) { _ = try map(other, machine: machine) }
+        }
+        let collector = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()), leases: UnavailableLeaseObserver())
+        func report(_ lease: LeaseReadiness) -> ReadinessReport {
+            collector.report(.init(host: ReadinessFixture.host(), lease: lease), policy: ReadinessFixture.policy, batteryAllowed: false)
+        }
+        let idle = try map(ours["idle"], machine: machine)
+        #expect(idle.available && idle.occupied == 0 && idle.status == .current && report(idle).eligible)
+        let occupied = try map(ours["occupied"], machine: machine)
+        #expect(occupied.available && occupied.occupied == 1 && report(occupied).blockers == [.capacityOccupied])
+        // An expired inventory is unknown, never free and never occupied.
+        let expired = try map(ours["expired"], machine: machine)
+        #expect(!expired.available && expired.status == .stale && expired.sourceStates["inventory"] == "stale")
+        #expect(report(expired).blockers == [.leaseUnavailable] && report(expired).lease == .unknown)
+        // A claim whose owner is gone keeps the place and stops new work until its owner reconciles it.
+        let abandoned = try map(ours["stale-owner"], machine: machine)
+        #expect(!abandoned.available && abandoned.occupied == 1 && abandoned.blockers.contains("owner identity stale"))
+        #expect(report(abandoned).blockers.contains(.leaseUnavailable) && !report(abandoned).eligible)
+        // The same observation names another Mac when this Worker is enrolled as someone else.
+        let foreign = try map(ours["idle"], machine: UUID())
+        #expect(!foreign.available && foreign.blockers == ["machine/session identity unavailable"] && !report(foreign).eligible)
+    }
     @Test func supportedRuntimeQueryMapsModernExactBuildAndModelsAndRefusesPartialData() throws {
         let complete = Data(#"{"runtimes":[{"identifier":"modern-cryptex","buildversion":"24B8117","isAvailable":true,"supportedDeviceTypes":[{"identifier":"phone-model"}]},{"identifier":"unavailable","buildversion":"old","isAvailable":false}]}"#.utf8)
         let result = try NativeHostReadinessObserver.runtimeCapabilities(complete)

@@ -1,0 +1,734 @@
+{
+  "enrolled": {
+    "boot_id": "5A6B0000-0000-4000-8000-0000000000B1",
+    "machine_id": "5A6B0000-0000-4000-8000-0000000000A1"
+  },
+  "fixture": "lease-producers",
+  "label": "Fixture — both lease scripts given the same enrolled readiness inputs. No simulator or live lease was used.",
+  "now": 100.0,
+  "producers": {
+    "previous": {
+      "api_version": 1,
+      "observations": {
+        "expired": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [
+              "simulator inventory stale"
+            ],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": false,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 40.0,
+              "observed_at": 60.0,
+              "provider": "fixture",
+              "reason": "inventory time missing, future or older than 30 seconds",
+              "status": "stale"
+            },
+            "occupied_observed_minimum": 0,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": null,
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": false,
+                "owners": [],
+                "ownership": "unknown",
+                "state": "shutdown"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "6efa0db884cb73b5ede9b1b6a4cca9bc64d490fa83d0844338c7e56974db4792",
+              "status": "available"
+            },
+            "state": "unknown",
+            "tickets": [],
+            "unoccupied_observed": null
+          }
+        },
+        "idle": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": true,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 0,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": null,
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": false,
+                "owners": [],
+                "ownership": "unknown",
+                "state": "shutdown"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "6efa0db884cb73b5ede9b1b6a4cca9bc64d490fa83d0844338c7e56974db4792",
+              "status": "available"
+            },
+            "state": "idle",
+            "tickets": [],
+            "unoccupied_observed": 1
+          }
+        },
+        "occupied": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": true,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 1,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": {
+                  "label": "Unit partition 1 of 2 — supplied title",
+                  "owners": {
+                    "token-4242": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4242,
+                      "start": "Mon Dec 14 09:00:00 2026"
+                    }
+                  }
+                },
+                "device": {
+                  "state": "Booted",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": true,
+                "owners": [
+                  {
+                    "identity": {
+                      "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+                      "machine_id": "5A6B0000-0000-4000-8000-0000000000A1",
+                      "pid": 4242,
+                      "process_start": "Mon Dec 14 09:00:00 2026",
+                      "provenance": "legacy-local-record; machine/session supplied by observer"
+                    },
+                    "ownership": "process-start-matched-local-record",
+                    "record": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4242,
+                      "start": "Mon Dec 14 09:00:00 2026"
+                    },
+                    "state": "matched"
+                  }
+                ],
+                "ownership": "process-start-matched-local-record",
+                "state": "running-or-transitioning"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "38d5340e535ba4bee9b02195ae698ec3569e89231087c2842da2b2d86e6dcfdc",
+              "status": "available"
+            },
+            "state": "occupied",
+            "tickets": [],
+            "unoccupied_observed": 0
+          }
+        },
+        "stale-owner": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [
+              "owner identity stale",
+              "ownerless or uncertain claim requires owning backend reconciliation"
+            ],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": false,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 1,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": {
+                  "label": "Unit partition 1 of 2 — supplied title",
+                  "owners": {
+                    "token-4343": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4343,
+                      "start": "Sun Dec 13 08:00:00 2026"
+                    }
+                  }
+                },
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": true,
+                "owners": [
+                  {
+                    "identity": {
+                      "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+                      "machine_id": "5A6B0000-0000-4000-8000-0000000000A1",
+                      "pid": 4343,
+                      "process_start": "Sun Dec 13 08:00:00 2026",
+                      "provenance": "legacy-local-record; machine/session supplied by observer"
+                    },
+                    "ownership": "unknown",
+                    "record": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4343,
+                      "start": "Sun Dec 13 08:00:00 2026"
+                    },
+                    "state": "stale"
+                  }
+                ],
+                "ownership": "unknown",
+                "state": "reserved-or-uncertain"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "abeba6ab44e0bd3042b58b5686d4369e6c7ae02e55a974ed7a572d67270be5ed",
+              "status": "available"
+            },
+            "state": "occupied",
+            "tickets": [],
+            "unoccupied_observed": null
+          }
+        }
+      },
+      "revision": "9975a357cbc1db0c9be42d2d1e289b3c70087142",
+      "sha256": "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+    },
+    "selected": {
+      "api_version": 1,
+      "observations": {
+        "expired": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [
+              "simulator inventory stale"
+            ],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": false,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 40.0,
+              "observed_at": 60.0,
+              "provider": "fixture",
+              "reason": "inventory time missing, future or older than 30 seconds",
+              "status": "stale"
+            },
+            "occupied_observed_minimum": 0,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": null,
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": false,
+                "owners": [],
+                "ownership": "unknown",
+                "state": "shutdown"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "6efa0db884cb73b5ede9b1b6a4cca9bc64d490fa83d0844338c7e56974db4792",
+              "status": "available"
+            },
+            "state": "unknown",
+            "tickets": [],
+            "unoccupied_observed": null
+          }
+        },
+        "idle": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": true,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 0,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": null,
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": false,
+                "owners": [],
+                "ownership": "unknown",
+                "state": "shutdown"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "6efa0db884cb73b5ede9b1b6a4cca9bc64d490fa83d0844338c7e56974db4792",
+              "status": "available"
+            },
+            "state": "idle",
+            "tickets": [],
+            "unoccupied_observed": 1
+          }
+        },
+        "occupied": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": true,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 1,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": {
+                  "label": "Unit partition 1 of 2 — supplied title",
+                  "owners": {
+                    "token-4242": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4242,
+                      "start": "Mon Dec 14 09:00:00 2026"
+                    }
+                  }
+                },
+                "device": {
+                  "state": "Booted",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": true,
+                "owners": [
+                  {
+                    "identity": {
+                      "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+                      "machine_id": "5A6B0000-0000-4000-8000-0000000000A1",
+                      "pid": 4242,
+                      "process_start": "Mon Dec 14 09:00:00 2026",
+                      "provenance": "legacy-local-record; machine/session supplied by observer"
+                    },
+                    "ownership": "process-start-matched-local-record",
+                    "record": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4242,
+                      "start": "Mon Dec 14 09:00:00 2026"
+                    },
+                    "state": "matched"
+                  }
+                ],
+                "ownership": "process-start-matched-local-record",
+                "state": "running-or-transitioning"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "38d5340e535ba4bee9b02195ae698ec3569e89231087c2842da2b2d86e6dcfdc",
+              "status": "available"
+            },
+            "state": "occupied",
+            "tickets": [],
+            "unoccupied_observed": 0
+          }
+        },
+        "stale-owner": {
+          "capabilities": {
+            "admission": false,
+            "physical_devices": false,
+            "ready": false,
+            "simulator_observation": true
+          },
+          "kind": "worker_resource_observation",
+          "last_known": null,
+          "machine": {
+            "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+            "identity_provenance": "supplied",
+            "installation_id": "5A6B0000-0000-4000-8000-0000000000A1"
+          },
+          "observed_at": 100.0,
+          "process_source": {
+            "provider": "injected PID to locale-C start; CLI uses ps pid,lstart,stat excluding zombies",
+            "status": "available"
+          },
+          "producer": {
+            "api": "simulator-lease.observe_resources",
+            "api_version": 1,
+            "source_sha256": "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+          },
+          "schema_version": 1,
+          "sequence": "1",
+          "simulator_pool": {
+            "admission_authority": false,
+            "blockers": [
+              "owner identity stale",
+              "ownerless or uncertain claim requires owning backend reconciliation"
+            ],
+            "capacity_source": {
+              "modified_at": 90.0,
+              "path": "<lease root>/policy",
+              "reason": null,
+              "sha256": "8677cb09d260323432ca4cd9a2b3bab154a78d15ccb4bc1658a89c987842693e",
+              "status": "available"
+            },
+            "complete": false,
+            "configured_capacity": 1,
+            "inventory_source": {
+              "age_seconds": 0,
+              "observed_at": 100.0,
+              "provider": "fixture",
+              "status": "available"
+            },
+            "occupied_observed_minimum": 1,
+            "policy_origin": "simulator_slots",
+            "resources": [
+              {
+                "claim": {
+                  "label": "Unit partition 1 of 2 — supplied title",
+                  "owners": {
+                    "token-4343": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4343,
+                      "start": "Sun Dec 13 08:00:00 2026"
+                    }
+                  }
+                },
+                "device": {
+                  "state": "Shutdown",
+                  "udid": "00000000-0000-0000-0000-000000000001"
+                },
+                "id": "00000000-0000-0000-0000-000000000001",
+                "occupied": true,
+                "owners": [
+                  {
+                    "identity": {
+                      "boot_session_id": "5A6B0000-0000-4000-8000-0000000000B1",
+                      "machine_id": "5A6B0000-0000-4000-8000-0000000000A1",
+                      "pid": 4343,
+                      "process_start": "Sun Dec 13 08:00:00 2026",
+                      "provenance": "legacy-local-record; machine/session supplied by observer"
+                    },
+                    "ownership": "unknown",
+                    "record": {
+                      "at": 90.0,
+                      "label": "Unit partition 1 of 2 — supplied title",
+                      "pid": 4343,
+                      "start": "Sun Dec 13 08:00:00 2026"
+                    },
+                    "state": "stale"
+                  }
+                ],
+                "ownership": "unknown",
+                "state": "reserved-or-uncertain"
+              }
+            ],
+            "source": {
+              "age_seconds": 10.0,
+              "modified_at": 90.0,
+              "path": "<lease root>/state.json",
+              "reason": null,
+              "sha256": "abeba6ab44e0bd3042b58b5686d4369e6c7ae02e55a974ed7a572d67270be5ed",
+              "status": "available"
+            },
+            "state": "occupied",
+            "tickets": [],
+            "unoccupied_observed": null
+          }
+        }
+      },
+      "revision": "6067886dc4209f10345e5529ecc1978d992d3db8",
+      "sha256": "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
+    }
+  },
+  "sequence": 1
+}
