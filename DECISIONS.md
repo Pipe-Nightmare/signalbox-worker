@@ -39,7 +39,7 @@ No open product decision is required to begin the contract-backed walking skelet
 - [D-10 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED](docs/decisions/D-10.md)
 
 <a name="d-11--which-commitment-which-order-and-which-code-length-does-the-new-pairing-exchange-use--unattended-agent-decision"></a>
-- [D-11 · Which commitment, which order and which code length does the new pairing exchange use? — unattended agent decision](docs/decisions/D-11.md)
+- [D-11 · Which commitment, which order and which code length does the new pairing exchange use? — unattended agent decision — RESOLVED](docs/decisions/D-11.md)
 
 <a name="d-12--what-is-the-smallest-signalbox-worth-using-and-what-waits--resolved"></a>
 - [D-12 · What is the smallest Signalbox worth using, and what waits? — RESOLVED](docs/decisions/D-12.md)
