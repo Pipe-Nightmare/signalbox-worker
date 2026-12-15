@@ -418,6 +418,39 @@ struct ReadinessTests {
         probe.release(); await observing.value
         #expect(probe.entered == 2 && probe.onMain == 0)
     }
+    /// B-15. The Studio judges a report's age from when it arrived and calls it stale at 30 seconds,
+    /// and on the enrolled MacBook one observation took 26 (`simctl list runtimes` alone took 18). Here
+    /// one observation is out for 40 seconds of the publisher's clock: the last observation is still
+    /// published every 10, with the next sequence each time, and nothing waits for the one that is out.
+    @Test @MainActor func reportsLeaveEveryTenSecondsWhileOneObservationTakesForty() async throws {
+        let probe = HeldProbe(holding: false, limit: 60)
+        let clock = ReadinessClock()
+        let readiness = ReadinessService(collector: .init(host: probe, leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "fixture"))),
+                                         clock: clock, source: ReadinessFixture.source, batteryAllowed: false, saveBattery: { _ in })
+        var published: [ReadinessPublication] = []
+        readiness.onPublication = { published.append($0) }
+        let beat = LinkBeat()
+        readiness.publicationWait = { try await beat.wait() }
+        defer { readiness.shutdown(); probe.release() }
+        await readiness.sample()
+        #expect(published.map(\.event.sequence) == [1])
+        probe.hold()
+        readiness.start()
+        await probe.reached(2)
+        for second in stride(from: 10, through: 40, by: 10) {
+            clock.set(UInt64(second) * 1_000_000_000)
+            beat.tick()
+            #expect(await eventually { published.count == 1 + second / 10 }, "no report by \(second) s")
+            #expect(probe.inside && probe.entered == 2, "the observation ended before \(second) s")
+        }
+        #expect(published.map(\.event.sequence) == [1, 2, 3, 4, 5])
+        #expect(published.allSatisfy { $0.report == published[0].report && $0.leaseObservation == published[0].leaseObservation })
+        #expect(published.map(\.event.observedAtNanoseconds) == [0, 10, 20, 30, 40].map { UInt64($0) * 1_000_000_000 })
+        // Not due yet: a look one second after the last report sends nothing.
+        clock.set(41_000_000_000); beat.tick()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(published.count == 5)
+    }
     /// One observation is out at a time. A request that arrives while it runs waits for that one
     /// instead of starting its own, and is answered from the service's state as it is when the
     /// observation lands. Once something has been published, the menu's poll is answered with it
