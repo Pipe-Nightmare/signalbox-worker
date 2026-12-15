@@ -82,6 +82,11 @@ struct NativeReadinessReceiver: Sendable {
     private var observing: Task<ReadinessObservation, Never>?
     private let probes = DispatchQueue(label: "com.signalbox.worker.readiness")
     private var loop: Task<Void, Never>?
+    /// Publishes from the last observation while the next one is out (B-15). See `start`.
+    private var beat: Task<Void, Never>?
+    /// The wait between the readiness clock's looks: a second, so a report that is due leaves within
+    /// one. Tests replace it.
+    var publicationWait: () async throws -> Void = { try await Task.sleep(for: .seconds(1)) }
     private var batteryAllowed: Bool
     private let saveBattery: (Bool) -> Void
     private var presence = (awake: true, loggedIn: true)
@@ -192,6 +197,17 @@ struct NativeReadinessReceiver: Sendable {
         }
     }
     var onSnapshotResponse: (ReadinessSnapshot) async throws -> Void = { _ in }
+    /// The readiness clock's look (B-15). The Studio judges a report's age from when it arrived and
+    /// calls it stale at 30 seconds, but `sample` publishes only when an observation comes back, and
+    /// one observation can take far longer: on the enrolled MacBook on 2026-12-15 `simctl list
+    /// runtimes` alone took 18 seconds. So while an observation is out, the last one is judged
+    /// against this owner's state now and published whenever the publisher's ten-second heartbeat is
+    /// due, as a context or snapshot request already is (B-14). Its lease observation keeps its own
+    /// age, and a new observation replaces it as soon as it lands.
+    func publishWhileObserving() async {
+        guard observing != nil, let observed else { return }
+        await emit(observed, significant: false, publish: true)
+    }
     /// Why new simulator work may not be admitted now. Occupancy is left out: a busy
     /// simulator is for the lease backend to queue behind, never a reason to refuse a ticket.
     /// Judged now from the last observation, so a context, preference or presence that has just
@@ -222,9 +238,18 @@ struct NativeReadinessReceiver: Sendable {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
+        // A clock of its own, so no observation, probe or lease exchange holds a report up (B-15).
+        beat = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let wait = self?.publicationWait else { return }
+                do { try await wait() } catch { return }
+                await self?.publishWhileObserving()
+            }
+        }
     }
     func shutdown() {
         loop?.cancel(); loop = nil
+        beat?.cancel(); beat = nil
         for notification in notifications { NSWorkspace.shared.notificationCenter.removeObserver(notification) }
         notifications.removeAll()
     }
