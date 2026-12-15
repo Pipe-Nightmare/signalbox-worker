@@ -78,27 +78,23 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 
 <!-- tracker-records: docs/slices/v1.0.0/S-*.md bodies -->
 
-## v1.1.0 — Verification observations
+## Parked
 
-[Slice records](docs/slices/v1.1.0/) follow the existing service work. Read the [external prerequisites](docs/INTEGRATION.md#verification-observations) before claiming a local row. W1 uses one authenticated connection throughout.
+[Parked records](docs/slices/parked/). Parked 2026-12-15 by Greg's MVP ruling ([D-12](DECISIONS.md)): S-11 (simulator UI), S-13 (signed hosts drain and recover) and S-40, S-41 and S-42, the whole of v1.1.0 (verification observations). Each keeps its ID, brief and dependencies; move its record back into a version folder to schedule it again.
 
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
-<!-- tracker-records: docs/slices/v1.1.0/S-*.md rows -->
+<!-- tracker-records: docs/slices/parked/S-*.md rows -->
 
-<!-- tracker-records: docs/slices/v1.1.0/S-*.md bodies -->
-
-## Parked
-
-None. The simulator UI row remains ineligible until its explicit real-unit and paired-gate acceptance prerequisites are met.
+<!-- tracker-records: docs/slices/parked/S-*.md bodies -->
 
 ## Moved briefs
 
 <a name="s-11--a-declared-simulator-ui-partition-uses-its-local-gate"></a>
-- [S-11 — A declared simulator UI partition uses its local gate](docs/slices/v1.0.0/S-11.md)
+- [S-11 — A declared simulator UI partition uses its local gate](docs/slices/parked/S-11.md)
 
 <a name="s-13--signed-hosts-drain-and-recover-safely"></a>
-- [S-13 — Signed hosts drain and recover safely](docs/slices/v1.0.0/S-13.md)
+- [S-13 — Signed hosts drain and recover safely](docs/slices/parked/S-13.md)
 
 <a name="s-16--the-menu-stands-on-the-studios-surface-text-and-hairline-colours"></a>
 - [S-16 — The menu stands on the Studio's surface, text and hairline colours](docs/slices/v1.0.0/S-16.md)

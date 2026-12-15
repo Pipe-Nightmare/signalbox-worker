@@ -62,7 +62,7 @@ Before the real unit pilot in signalbox-control:S-12, require enrolled hosts, th
 
 ## Verification observations
 
-Use the existing paired routes above. These are external prerequisites for the [next records](slices/v1.1.0/).
+Use the existing paired routes above. These are external prerequisites for the [parked records](slices/parked/).
 A planning merge supplies no types. Before integrating S-40, W0 verifies that the exact Core
 revision is on fetched master and contains implemented signalbox-core:S-13 through S-16.
 Pin it in Dependencies.json, the Xcode project and Package.resolved. Run Core’s ObservationsV1
