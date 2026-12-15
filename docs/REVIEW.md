@@ -376,7 +376,7 @@ They are now one line, **Can't take work** and its count of issues (`Can't take 
 colour with the status's own symbol and a chevron, and it replaces New work blocked. In the menu a person opens
 the line starts closed. Opened, it lists each blocker, still in its own words and in attention, and under each one
 sentence in the caption colour saying what would clear it, and only what is true: the lease line says the lease
-must be readable and this Mac enrolled with it, and that no step in this app enrols it yet (F-02's remaining work);
+must be readable and this Mac enrolled with it, and (since S-44) that its owner enrols it from the installed app's command line;
 pause and drain say they were asked for at this Mac; a held simulator says it is in use. Only the power blocker has
 a button, **Allow work on battery**, beside it, which sets the menu's existing battery preference; no other action
 was added. While that button is shown, the battery switch further down is not drawn a second time with the same

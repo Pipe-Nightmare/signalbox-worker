@@ -87,7 +87,8 @@ observations of the same enrolled inputs for the hosted tests.
 Admission needs `~/Library/Application Support/Signalbox/worker-enrollment.json`: a
 regular file owned by the user, not readable by group or other, at most 4096 bytes, not
 reached through a link, naming this user and the `worker-one-simulator-v1` context.
-Nothing in this repository creates it. Without it, or with a script whose digest differs
+The service writes it, with the adapter's two records, when its owner runs `--service enrol`
+([owner setup](INSTALLATION.md#owner-setup-s-44), S-44); no real Mac has been enrolled. Without it, or with a script whose digest differs
 from the pin, the backend cannot start and every request answers `unknown` with
 "Admission backend unavailable". That is intended until host enrolment is accepted.
 

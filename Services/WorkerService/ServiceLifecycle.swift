@@ -38,6 +38,8 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     func readiness(action: String, payload: Data, reply: @escaping (Data) -> Void)
     func pairing(action: String, payload: Data, reply: @escaping (Data) -> Void)
     func stopIfIdle(reply: @escaping (Bool) -> Void)
+    /// The owner's local enrolment (S-44): `status`, `enrol` or `renew`, answered with an `EnrolmentReport`.
+    func enrolment(action: String, reply: @escaping (Data) -> Void)
 }
 
 /// One instance in the helper, independent of every UI connection.
@@ -57,7 +59,9 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     private let pairingAction: @MainActor @Sendable (String, Data) async -> Data
     private let readinessAction: @MainActor @Sendable (String, Data) async -> Data
     private let terminateSelf: @Sendable () -> Void
+    private let enrolmentAction: @Sendable (String, Bool) -> EnrolmentReport
     init(processID: Int32 = getpid(), storage: WorkerStorage? = nil,
+         enrolmentAction: @escaping @Sendable (String, Bool) -> EnrolmentReport = { OwnerEnrolment.perform($0, busy: $1) },
          pairingAction: @escaping @MainActor @Sendable (String, Data) async -> Data = { action, payload in
              await PairingService.shared.perform(action, payload: payload)
          }, readinessAction: @escaping @MainActor @Sendable (String, Data) async -> Data = { action, payload in
@@ -65,6 +69,7 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
          }, terminateSelf: @escaping @Sendable () -> Void) {
         self.storage = storage
         self.processID = processID; self.terminateSelf = terminateSelf; self.pairingAction = pairingAction; self.readinessAction = readinessAction
+        self.enrolmentAction = enrolmentAction
     }
     // Installed only by the helper. The listener checks both uid and code identity
     // before exporting this object. No paired frame is forwarded to this entry.
@@ -110,6 +115,16 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
         guard activeWorkID == nil, !stopping, drain?.idle != false else { return false }
         stopping = true
         return true
+    }
+    /// Never while work is held or the service is stopping, so no attempt runs across a change of owner records.
+    /// The files are read and written off the XPC queue.
+    func enrolment(action: String, reply: @escaping (Data) -> Void) {
+        let busy: Bool = {
+            lock.lock(); defer { lock.unlock() }
+            return activeWorkID != nil || stopping || drain?.idle == false
+        }()
+        let perform = enrolmentAction
+        DispatchQueue.global().async { reply((try? JSONEncoder().encode(perform(action, busy))) ?? Data()) }
     }
     func stopIfIdle(reply: @escaping (Bool) -> Void) {
         guard claimStop() else { reply(false); return }

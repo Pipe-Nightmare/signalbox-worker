@@ -39,6 +39,7 @@ protocol ServiceTransport: AnyObject {
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot
     func snapshot() async throws -> ServiceSessionSnapshot
     func stopIfIdle() async throws -> Bool
+    func enrolment(action: String) async throws -> EnrolmentReport
     func close()
 }
 
@@ -46,6 +47,7 @@ extension ServiceTransport {
     func localControl(_ action: String, expected: UUID?) async throws -> DrainStatus { throw XPCServiceTransport.Failure.unavailable }
     func readiness(action: String, payload: Data) async throws -> ReadinessPublication { throw XPCServiceTransport.Failure.unavailable }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot { throw XPCServiceTransport.Failure.unavailable }
+    func enrolment(action: String) async throws -> EnrolmentReport { throw XPCServiceTransport.Failure.unavailable }
 }
 
 /// Completes once across a reply, invalidation, error and timeout; never blocks a cooperative thread.
@@ -97,6 +99,11 @@ final class XPCServiceTransport: ServiceTransport {
     }
     func stopIfIdle() async throws -> Bool {
         try await request { proxy, reply in proxy.stopIfIdle { reply.finish(.success($0)) } }
+    }
+    func enrolment(action: String) async throws -> EnrolmentReport {
+        try await request { proxy, reply in
+            proxy.enrolment(action: action) { data in reply.finish(Result { try JSONDecoder().decode(EnrolmentReport.self, from: data) }) }
+        }
     }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
         try await request { proxy, reply in
@@ -242,6 +249,13 @@ final class XPCServiceTransport: ServiceTransport {
             guard try await transport.stopIfIdle() else { issue = "Active work prevents stopping"; return }
             try await registrar.unregister(); disconnect(); registration = registrar.status; issue = nil
         } catch { disconnect(); registration = registrar.status; issue = "Service stop failed" }
+    }
+    /// The owner's local enrolment through the signed service, which writes its own records (S-44). Nil when
+    /// the service could not be asked.
+    func enrol(_ action: String) async -> EnrolmentReport? {
+        guard registrar.status == .enabled else { await refresh(); return nil }
+        do { return try await transport.enrolment(action: action) }
+        catch { disconnect(); registration = registrar.status; issue = "Service connection unavailable"; return nil }
     }
     func pair(_ action: String, payload: Data = Data()) async {
         do { pairing = try await transport.pairing(action: action, payload: payload) }

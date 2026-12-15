@@ -689,4 +689,268 @@ struct AdmissionTests {
         try WorkerOptions.parse(["--admission-fixture", "unknown", "--capture", "/dev/null", "--state", "/dev/null"]).export()
         try WorkerOptions.parse(["--admission-fixture", "cancelled", "--capture", "/dev/null"]).export()
     }
+
+    // MARK: Owner enrolment (S-44)
+
+    /// The owner's setup writes exactly the three records the pinned scripts read, privately, and the readers this
+    /// product already has accept them. Repeating it, or running it from a restarted service, changes nothing.
+    @Test func ownerSetupWritesTheRecordsThePinnedScriptsReadAndRepeatsAsNothing() throws {
+        let scene = try OwnerScene()
+        defer { scene.remove() }
+        // An unrelated file beside the records is never touched.
+        try FileManager.default.createDirectory(at: scene.places.directory, withIntermediateDirectories: false)
+        let unrelated = scene.places.directory.appendingPathComponent("notes.txt")
+        try Data("owner's own notes\n".utf8).write(to: unrelated)
+        #expect(scene.owner().standing() == .notEnrolled)
+        #expect(try scene.owner().setup(renew: false) == .enrolled)
+
+        #expect(try scene.record(OwnerEnrolment.enrollmentName) as NSDictionary == [
+            "machine_id": "FIXTURE-PHYSICAL-UUID", "execution_uid": Int(getuid()), "context": "worker-one-simulator-v1"] as NSDictionary)
+        #expect(try scene.record(OwnerEnrolment.admissionName) as NSDictionary == [
+            "toolRoot": scene.root.path, "leaseRoot": scene.root.appendingPathComponent("lease").path,
+            "policy": scene.places.policy.path, "enrollment": scene.places.enrollment.path] as NSDictionary)
+        let binary = try OwnerEnrolment.sha256(scene.host.executable)
+        #expect(try scene.record(OwnerEnrolment.executionName) as NSDictionary == [
+            "api": "verifier-unit-owner-v1", "machine_id": scene.host.installation.uuidString,
+            "backend_machine_id": "FIXTURE-PHYSICAL-UUID", "owner_executable": scene.host.executable.path,
+            "owner_sha256": binary, "owner_kind": "native-worker"] as NSDictionary)
+        // Core's installation and the hardware are both named and never equated.
+        #expect(scene.host.installation.uuidString != scene.host.hardware)
+        for name in [OwnerEnrolment.enrollmentName, OwnerEnrolment.admissionName, OwnerEnrolment.executionName] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: scene.places.directory.appendingPathComponent(name).path)
+            #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600, "\(name)")
+            #expect((attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(), "\(name)")
+        }
+        // The backend's own reader in this product takes the enrolment, and the backend starts against it.
+        #expect(try WorkerEnrollment.read(scene.places.enrollment).machine_id == "FIXTURE-PHYSICAL-UUID")
+        let launch = try LeaseChild.launch(toolRoot: scene.root, enrollment: scene.places.enrollment, digest: { _ in AuthoritativeLeaseObserver.sourceHash })
+        #expect(launch.machineID == "FIXTURE-PHYSICAL-UUID")
+        #expect(scene.owner().standing() == .enrolled)
+
+        // Repeating the setup, and a restarted service doing it, rewrites nothing.
+        let before = try scene.stamps()
+        #expect(try scene.owner().setup(renew: false) == .unchanged)
+        let restarted = OwnerEnrolment(places: scene.places, host: .init(hardware: "FIXTURE-PHYSICAL-UUID", user: getuid(),
+                                                                         installation: scene.host.installation, executable: scene.host.executable),
+                                       digest: OwnerScene.pinned)
+        #expect(restarted.standing() == .enrolled)
+        #expect(try restarted.setup(renew: false) == .unchanged)
+        #expect(try restarted.setup(renew: true) == .unchanged)
+        #expect(try scene.stamps() == before)
+        #expect(try Data(contentsOf: unrelated) == Data("owner's own notes\n".utf8))
+
+        // An enrolment the owner wrote by hand under S-28 is kept byte for byte; only what is missing is added.
+        let other = try OwnerScene()
+        defer { other.remove() }
+        try FileManager.default.createDirectory(at: other.places.directory, withIntermediateDirectories: false)
+        let handwritten = Data(#"{"machine_id":"FIXTURE-PHYSICAL-UUID", "execution_uid":\#(getuid()), "context":"worker-one-simulator-v1"}"#.utf8)
+        try other.write(OwnerEnrolment.enrollmentName, handwritten)
+        #expect(try other.owner().setup(renew: false) == .enrolled)
+        #expect(try Data(contentsOf: other.places.enrollment) == handwritten)
+        #expect(other.owner().standing() == .enrolled)
+
+        // On a real Mac the records go where the backend this service starts, and the unit process, read them.
+        let production = OwnerEnrolment.Places.production, home = FileManager.default.homeDirectoryForCurrentUser.path
+        #expect(production.directory.path == home + "/Library/Application Support/Signalbox")
+        #expect(production.enrollment.path == LeaseChild.enrollmentURL.path)
+        #expect(production.toolRoot.path == home + "/.claude" && production.policy.path == home + "/.claude/build-lease.conf")
+        #expect(production.leaseRoot.path == "/private/tmp/claude-simulator-lease")
+    }
+
+    /// A link, another user, another Mac, another installation, a file this product did not write, a policy that is
+    /// not exactly one private simulator, unpinned tooling or a service that is not a Mach-O: each is refused, and the
+    /// refusal leaves every file as it was.
+    @Test func ownerSetupRefusesLinksForeignRecordsAndAnyOtherPolicy() throws {
+        let scene = try OwnerScene()
+        defer { scene.remove() }
+        let manager = FileManager.default
+        func refusal(_ owner: OwnerEnrolment? = nil, renew: Bool = false) -> OwnerEnrolment.Refusal? {
+            do { _ = try (owner ?? scene.owner()).setup(renew: renew); return nil } catch { return error as? OwnerEnrolment.Refusal }
+        }
+        func nothingWritten() -> Bool {
+            [OwnerEnrolment.enrollmentName, OwnerEnrolment.admissionName, OwnerEnrolment.executionName].allSatisfy {
+                (try? manager.destinationOfSymbolicLink(atPath: scene.places.directory.appendingPathComponent($0).path)) != nil
+                    || !manager.fileExists(atPath: scene.places.directory.appendingPathComponent($0).path)
+            }
+        }
+
+        // The policy: only a private file of this user whose one capacity line is exactly simulator_slots=1.
+        let good = try Data(contentsOf: scene.places.policy)
+        for (text, mode) in [("simulator_slots=4\n", 0o600), ("simulator_slots = 1\n", 0o600), ("slots=1\n", 0o600),
+                             ("simulator_slots=1\nsimulator_slots=2\n", 0o600), ("# simulator_slots=1\n", 0o600),
+                             ("simulator_slots=1\n", 0o644), ("simulator_slots=1\n", 0o640)] {
+            try scene.write(policy: Data(text.utf8), mode: mode)
+            #expect(refusal() == .policy, "\(text) \(String(mode, radix: 8))")
+        }
+        try manager.removeItem(at: scene.places.policy)
+        #expect(refusal() == .policy)
+        let elsewhere = scene.root.appendingPathComponent("policy-elsewhere.conf")
+        try good.write(to: elsewhere)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: elsewhere.path)
+        try manager.createSymbolicLink(at: scene.places.policy, withDestinationURL: elsewhere)
+        #expect(refusal() == .linked)
+        try manager.removeItem(at: scene.places.policy)
+        try scene.write(policy: good, mode: 0o600)
+        #expect(nothingWritten())
+
+        // The selected tooling must be the pinned scripts, and the service a canonical Mach-O of this user.
+        #expect(refusal(OwnerEnrolment(places: scene.places, host: scene.host, digest: { _ in String(repeating: "0", count: 64) })) == .tooling)
+        let script = scene.root.appendingPathComponent("service.sh")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: script)
+        #expect(refusal(scene.owner(scene.host(executable: script))) == .owner)
+        let aliased = scene.root.appendingPathComponent("alias")
+        try manager.createSymbolicLink(at: aliased, withDestinationURL: scene.host.executable)
+        #expect(refusal(scene.owner(scene.host(executable: aliased))) == .owner)
+        #expect(refusal(scene.owner(scene.host(user: getuid() + 1))) == .foreignUser)
+        #expect(nothingWritten())
+
+        // A link in the records' path, or in a record's place.
+        let real = scene.root.appendingPathComponent("real-directory")
+        try manager.createDirectory(at: real, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: scene.places.directory, withDestinationURL: real)
+        #expect(refusal() == .linked)
+        #expect(try manager.contentsOfDirectory(atPath: real.path).isEmpty)
+        try manager.removeItem(at: scene.places.directory)
+        try manager.createDirectory(at: scene.places.directory, withIntermediateDirectories: false)
+        let target = scene.root.appendingPathComponent("enrollment-elsewhere.json")
+        try Data("{}".utf8).write(to: target)
+        try manager.createSymbolicLink(at: scene.places.enrollment, withDestinationURL: target)
+        #expect(refusal() == .linked)
+        try manager.removeItem(at: scene.places.enrollment)
+        #expect(nothingWritten())
+
+        // Records naming another Mac, another user or another installation are refused even on renewal, and kept.
+        let foreign: [(String, Data, OwnerEnrolment.Refusal)] = [
+            (OwnerEnrolment.enrollmentName, Data(#"{"machine_id":"ANOTHER-MAC","execution_uid":\#(getuid()),"context":"worker-one-simulator-v1"}"#.utf8), .foreignHost),
+            (OwnerEnrolment.enrollmentName, Data(#"{"machine_id":"FIXTURE-PHYSICAL-UUID","execution_uid":\#(getuid() + 1),"context":"worker-one-simulator-v1"}"#.utf8), .foreignUser),
+            (OwnerEnrolment.executionName, try scene.execution(installation: UUID().uuidString), .foreignHost),
+            (OwnerEnrolment.executionName, try scene.execution(hardware: "ANOTHER-MAC"), .foreignHost),
+            (OwnerEnrolment.enrollmentName, Data(#"{"machine_id":"FIXTURE-PHYSICAL-UUID","execution_uid":\#(getuid()),"context":"studio-pool"}"#.utf8), .unrecognized),
+            (OwnerEnrolment.admissionName, Data(#"{"toolRoot":"/","leaseRoot":"/","policy":"/","enrollment":"/","extra":1}"#.utf8), .unrecognized),
+            (OwnerEnrolment.executionName, Data("not json".utf8), .unrecognized),
+        ]
+        for (name, data, expected) in foreign {
+            try scene.write(name, data)
+            for renew in [false, true] { #expect(refusal(renew: renew) == expected, "\(name) \(expected)") }
+            #expect(try Data(contentsOf: scene.places.directory.appendingPathComponent(name)) == data)
+            #expect(scene.owner().standing() != .enrolled)
+            try manager.removeItem(at: scene.places.directory.appendingPathComponent(name))
+        }
+        // A record readable by others, or one with a second name, is not a record this product wrote.
+        try scene.write(OwnerEnrolment.enrollmentName, Data(#"{"machine_id":"FIXTURE-PHYSICAL-UUID","execution_uid":\#(getuid()),"context":"worker-one-simulator-v1"}"#.utf8), mode: 0o644)
+        #expect(refusal() == .unrecognized)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scene.places.enrollment.path)
+        try manager.linkItem(at: scene.places.enrollment, to: scene.root.appendingPathComponent("second-name.json"))
+        #expect(refusal() == .linked)
+    }
+
+    /// The signed client's request: only status, enrol and renew, and never while the service holds work.
+    @Test func theOwnersRequestIsRefusedWhileWorkIsHeldAndNamesNothing() throws {
+        let scene = try OwnerScene()
+        defer { scene.remove() }
+        let owner = scene.owner()
+        #expect(OwnerEnrolment.perform("status", busy: false, enrolment: { owner }) == .init(standing: .notEnrolled))
+        #expect(OwnerEnrolment.perform("enrol", busy: true, enrolment: { owner }) == .init(standing: .notEnrolled, refusal: .busy))
+        #expect(OwnerEnrolment.perform("adopt", busy: false, enrolment: { owner }) == .init(standing: .notEnrolled, refusal: .unrecognized))
+        #expect(!FileManager.default.fileExists(atPath: scene.places.directory.path))
+        #expect(OwnerEnrolment.perform("enrol", busy: false, enrolment: { throw OwnerEnrolment.Refusal.owner }) == .init(standing: .refused, refusal: .owner))
+        let enrolled = OwnerEnrolment.perform("enrol", busy: false, enrolment: { owner })
+        #expect(enrolled == .init(standing: .enrolled, outcome: .enrolled))
+        // The reply carries no path, digest or identity.
+        let said = String(decoding: try JSONEncoder().encode(enrolled), as: UTF8.self)
+        #expect(said == #"{"outcome":"enrolled","standing":"enrolled"}"# || said == #"{"standing":"enrolled","outcome":"enrolled"}"#)
+        // Through the service supervisor: held work refuses, and the request reaches the owner otherwise.
+        let asked = OwnerSceneLog()
+        let supervisor = ServiceSupervisor(enrolmentAction: { action, busy in asked.add(action, busy); return .init(standing: .enrolled) }, terminateSelf: {})
+        #expect(supervisor.setActiveWork("held"))
+        try supervisor.ask("enrol")
+        #expect(supervisor.setActiveWork(nil))
+        try supervisor.ask("renew")
+        #expect(asked.calls == [["enrol", "busy"], ["renew", "idle"]])
+        #expect(try ServiceCommandOptions.parse(["--service", "enrol"]).action == "enrol")
+        #expect(try ServiceCommandOptions.parse(["--service", "renew"]).action == "renew")
+        #expect(try ServiceCommandOptions.parse(["--service", "enrolment"]).action == "enrolment")
+        #expect(throws: WorkerOptions.Invalid.self) { try ServiceCommandOptions.parse(["--service", "enrol", "--renew"]) }
+    }
+}
+
+/// Disposable owner records (S-44): a resolved scratch root with stand-in tooling, a private one-simulator policy, a copy
+/// of a real Mach-O as the service binary and an identity no Mac has. Nothing here reads or writes this Mac's enrolment.
+struct OwnerScene {
+    let root: URL
+    let places: OwnerEnrolment.Places
+    let host: OwnerEnrolment.Host
+    /// The stand-in scripts answer as the pinned ones; every other file is hashed.
+    static let pinned: @Sendable (URL) throws -> String = { url in
+        switch url.lastPathComponent {
+        case "simulator-lease.py": AuthoritativeLeaseObserver.sourceHash
+        case "worker-unit-executor.py": UnitExecutorPin.sourceHash
+        default: try OwnerEnrolment.sha256(url)
+        }
+    }
+
+    init() throws {
+        // The records' path may not pass through a link, so resolve the scratch root first.
+        root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath()
+            .appendingPathComponent("signalbox-owner-tests-" + UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        try manager.createDirectory(at: root.appendingPathComponent("Application Support"), withIntermediateDirectories: false)
+        for name in ["simulator-lease.py", "worker-unit-executor.py"] {
+            try Data("# stand-in for the pinned \(name)\n".utf8).write(to: root.appendingPathComponent("scripts/" + name))
+        }
+        let service = root.appendingPathComponent("SignalboxWorkerService")
+        try manager.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: service)
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: service.path)
+        places = .init(directory: root.appendingPathComponent("Application Support/Signalbox"), toolRoot: root,
+                       leaseRoot: root.appendingPathComponent("lease"), policy: root.appendingPathComponent("build-lease.conf"))
+        host = .init(hardware: "FIXTURE-PHYSICAL-UUID", user: getuid(), installation: UUID(), executable: service)
+        try write(policy: Data("slots=2\nsimulator_slots=1  # one simulator on this Mac\n".utf8), mode: 0o600)
+    }
+    func owner(_ host: OwnerEnrolment.Host? = nil) -> OwnerEnrolment { .init(places: places, host: host ?? self.host, digest: Self.pinned) }
+    func host(user: UInt32? = nil, executable: URL? = nil) -> OwnerEnrolment.Host {
+        .init(hardware: host.hardware, user: user ?? host.user, installation: host.installation, executable: executable ?? host.executable)
+    }
+    func record(_ name: String) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: places.directory.appendingPathComponent(name))) as? [String: Any])
+    }
+    func write(_ name: String, _ data: Data, mode: Int = 0o600) throws {
+        let url = places.directory.appendingPathComponent(name)
+        try data.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    }
+    func write(policy data: Data, mode: Int) throws {
+        try data.write(to: places.policy)
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: places.policy.path)
+    }
+    func execution(installation: String? = nil, hardware: String? = nil) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "api": "verifier-unit-owner-v1", "machine_id": installation ?? host.installation.uuidString,
+            "backend_machine_id": hardware ?? host.hardware, "owner_executable": host.executable.path,
+            "owner_sha256": try OwnerEnrolment.sha256(host.executable), "owner_kind": "native-worker"])
+    }
+    /// Each record's inode and modification time: a rewrite changes them.
+    func stamps() throws -> [String] {
+        try [OwnerEnrolment.enrollmentName, OwnerEnrolment.admissionName, OwnerEnrolment.executionName].map { name in
+            let attributes = try FileManager.default.attributesOfItem(atPath: places.directory.appendingPathComponent(name).path)
+            return "\(name) \(attributes[.systemFileNumber] ?? "") \((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        }
+    }
+    func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+final class OwnerSceneLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen: [[String]] = []
+    var calls: [[String]] { lock.lock(); defer { lock.unlock() }; return seen }
+    func add(_ action: String, _ busy: Bool) { lock.lock(); seen.append([action, busy ? "busy" : "idle"]); lock.unlock() }
+}
+
+extension ServiceSupervisor {
+    /// One enrolment request, waited for. The reply arrives off the XPC queue.
+    func ask(_ action: String) throws {
+        let done = DispatchSemaphore(value: 0)
+        enrolment(action: action) { _ in done.signal() }
+        #expect(done.wait(timeout: .now() + 60) == .success)
+    }
 }

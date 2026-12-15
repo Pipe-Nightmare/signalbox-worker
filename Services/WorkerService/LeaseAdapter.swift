@@ -242,3 +242,324 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
     }
     deinit { shut() }
 }
+
+// MARK: Owner enrolment (S-44)
+
+/// This Mac's local owner setup: the three private records the pinned scripts read before they admit or
+/// execute anything. The service writes them for itself, from facts it reads on this Mac, when its owner asks
+/// through the signed local client. No value comes from a request, a fixture, the Studio or another Mac, and
+/// the host's capacity policy is only read: choosing `simulator_slots=1` stays the owner's own edit.
+///
+/// The record shapes are claude-config's, at the pins this product holds: `worker-enrollment.json` is what
+/// `simulator-lease.py worker-service --enrollment` reads; `worker-admission.json` and
+/// `worker-unit-execution.json` are what `worker-unit-process.py` reads before it starts a test
+/// (`scripts/PreparedArtifacts/UNIT-EXECUTION.md`, "Authority").
+struct OwnerEnrolment: Sendable {
+    static let enrollmentName = "worker-enrollment.json"
+    static let admissionName = "worker-admission.json"
+    static let executionName = "worker-unit-execution.json"
+    static let executionAPI = "verifier-unit-owner-v1"
+    static let ownerKind = "native-worker"
+    static let recordLimit = 4096
+    static let executableLimit = 64 * 1024 * 1024
+
+    /// Facts of this Mac and of the running service, read locally.
+    struct Host: Equatable, Sendable {
+        /// The hardware platform UUID the lease backend checks (F-03). Never Core's installation.
+        let hardware: String
+        let user: UInt32
+        /// Core's installation identity, which the Studio knows this Worker by. Never the hardware.
+        let installation: UUID
+        /// The running service's own executable: canonical, as `ps` reports the owner.
+        let executable: URL
+    }
+
+    /// Where the records live and the places they name.
+    struct Places: Equatable, Sendable {
+        let directory: URL
+        let toolRoot: URL
+        let leaseRoot: URL
+        let policy: URL
+        var enrollment: URL { directory.appendingPathComponent(OwnerEnrolment.enrollmentName) }
+        /// What the backend this service starts reads: its fixed environment names no other root or policy.
+        static var production: Places {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let tools = home.appendingPathComponent(".claude")
+            return .init(directory: home.appendingPathComponent("Library/Application Support/Signalbox"), toolRoot: tools,
+                         leaseRoot: URL(fileURLWithPath: "/private/tmp/claude-simulator-lease"),
+                         policy: tools.appendingPathComponent("build-lease.conf"))
+        }
+    }
+
+    enum Refusal: String, Error, Codable, Sendable, CaseIterable {
+        /// A link where a record, its directory or the policy should be.
+        case linked
+        /// A record or directory of another user, or a record naming another execution user.
+        case foreignUser
+        /// A record naming another Mac or another Core installation. It is never adopted or replaced.
+        case foreignHost
+        /// A file in a record's place that is not one of these records. It is left exactly as it is.
+        case unrecognized
+        /// No private policy file whose only simulator capacity line is `simulator_slots=1`.
+        case policy
+        /// The selected claude-config scripts are not the pinned ones.
+        case tooling
+        /// The running service is not a canonical Mach-O executable of this user.
+        case owner
+        /// The service binary or a named place changed since enrolment; only an explicit renewal trusts it.
+        case renewalRequired
+        /// Work is held, or the service is stopping. Drain first.
+        case busy
+        /// A record could not be written.
+        case storage
+    }
+    enum Standing: String, Codable, Sendable { case enrolled, notEnrolled, renewalRequired, refused }
+    enum Outcome: String, Codable, Sendable { case enrolled, unchanged, renewed }
+
+    struct Enrollment: Codable, Equatable { let machine_id: String; let execution_uid: UInt32; let context: String }
+    struct Admission: Codable, Equatable { let toolRoot: String; let leaseRoot: String; let policy: String; let enrollment: String }
+    struct Execution: Codable, Equatable {
+        let api: String; let machine_id: String; let backend_machine_id: String
+        let owner_executable: String; let owner_sha256: String; let owner_kind: String
+    }
+
+    let places: Places
+    let host: Host
+    /// Lowercase SHA-256 of a file's bytes. Tests stand in for the pinned scripts; never for a record.
+    let digest: @Sendable (URL) throws -> String
+
+    init(places: Places, host: Host, digest: @escaping @Sendable (URL) throws -> String = OwnerEnrolment.sha256) {
+        self.places = places; self.host = host; self.digest = digest
+    }
+
+    static func sha256(_ url: URL) throws -> String {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw Refusal.owner }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= executableLimit,
+              let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() else { throw Refusal.owner }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The records this setup would write, from this Mac's facts alone.
+    var wanted: (Enrollment, Admission, Execution) {
+        get throws {
+            (Enrollment(machine_id: host.hardware, execution_uid: host.user, context: WorkerEnrollment.context),
+             Admission(toolRoot: places.toolRoot.path, leaseRoot: places.leaseRoot.path, policy: places.policy.path,
+                       enrollment: places.enrollment.path),
+             Execution(api: Self.executionAPI, machine_id: host.installation.uuidString, backend_machine_id: host.hardware,
+                       owner_executable: host.executable.path, owner_sha256: try ownerDigest(), owner_kind: Self.ownerKind))
+        }
+    }
+
+    // MARK: Reading
+
+    /// Whether this service may be started as the execution owner now. Read-only: nothing is written or moved.
+    func standing() -> Standing {
+        do {
+            guard let directory = try Self.openDirectory(places.directory, create: false) else { return .notEnrolled }
+            defer { close(directory) }
+            let found = try existing(directory)
+            guard let enrolled = found.enrollment, let admission = found.admission, let execution = found.execution else { return .notEnrolled }
+            try checkIdentity(enrolled, execution)
+            let (_, admitted, executing) = try wanted
+            return admission == admitted && execution == executing ? .enrolled : .renewalRequired
+        } catch Refusal.owner {
+            // The running service cannot be hashed, so it cannot be the owner the record names.
+            return .renewalRequired
+        } catch { return .refused }
+    }
+
+    private struct Found { var enrollment: Enrollment?; var admission: Admission?; var execution: Execution? }
+
+    private func existing(_ directory: Int32) throws -> Found {
+        func decode<T: Decodable>(_ type: T.Type, _ name: String, keys: Set<String>) throws -> T? {
+            guard let data = try Self.read(directory, name) else { return nil }
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], Set(object.keys) == keys,
+                  let value = try? JSONDecoder().decode(T.self, from: data) else { throw Refusal.unrecognized }
+            return value
+        }
+        let found = Found(
+            enrollment: try decode(Enrollment.self, Self.enrollmentName, keys: ["machine_id", "execution_uid", "context"]),
+            admission: try decode(Admission.self, Self.admissionName, keys: ["toolRoot", "leaseRoot", "policy", "enrollment"]),
+            execution: try decode(Execution.self, Self.executionName,
+                                  keys: ["api", "machine_id", "backend_machine_id", "owner_executable", "owner_sha256", "owner_kind"]))
+        if let enrolled = found.enrollment, enrolled.context != WorkerEnrollment.context { throw Refusal.unrecognized }
+        if let execution = found.execution, execution.api != Self.executionAPI || execution.owner_kind != Self.ownerKind { throw Refusal.unrecognized }
+        return found
+    }
+
+    /// The identity a record names is this Mac's, this user's and this installation's, or it is someone else's.
+    private func checkIdentity(_ enrolled: Enrollment?, _ execution: Execution?) throws {
+        if let enrolled {
+            guard enrolled.machine_id == host.hardware else { throw Refusal.foreignHost }
+            guard enrolled.execution_uid == host.user else { throw Refusal.foreignUser }
+        }
+        if let execution {
+            guard execution.backend_machine_id == host.hardware,
+                  UUID(uuidString: execution.machine_id) == host.installation else { throw Refusal.foreignHost }
+        }
+    }
+
+    private func ownerDigest() throws -> String {
+        let path = host.executable.path
+        guard host.executable.isFileURL, path.hasPrefix("/"), host.executable.resolvingSymlinksInPath().path == path else { throw Refusal.owner }
+        let fd = open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw Refusal.owner }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_mode & 0o022 == 0, info.st_size <= Self.executableLimit,
+              let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd(), data.count >= 4,
+              [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe], [0xbe, 0xba, 0xfe, 0xca], [0xca, 0xfe, 0xba, 0xbf]]
+                .contains(Array(data.prefix(4))) else { throw Refusal.owner }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: Setup
+
+    /// Writes whatever of the three records is missing, and with `renew` re-trusts a changed service binary.
+    /// The execution record is removed before anything else changes and written last, so an update stopped at
+    /// any point leaves a service that may not execute, never one trusted under a mix of old and new records.
+    /// `interrupt` runs before each write and lets a test stop the update there.
+    func setup(renew: Bool, interrupt: (String) throws -> Void = { _ in }) throws -> Outcome {
+        guard host.user == getuid() else { throw Refusal.foreignUser }
+        let (enrolment, admission, execution) = try wanted
+        try checkTooling()
+        try checkPolicy()
+        guard let directory = try Self.openDirectory(places.directory, create: true) else { throw Refusal.storage }
+        defer { close(directory) }
+        let found = try existing(directory)
+        try checkIdentity(found.enrollment, found.execution)
+        let changed = (found.admission.map { $0 != admission } ?? false) || (found.execution.map { $0 != execution } ?? false)
+        if changed, !renew { throw Refusal.renewalRequired }
+        let writes: [(String, Data?)] = [(Self.enrollmentName, found.enrollment == nil ? try Self.encode(enrolment) : nil),
+                      (Self.admissionName, found.admission != admission ? try Self.encode(admission) : nil)]
+        guard writes.contains(where: { $0.1 != nil }) || found.execution != execution else { return .unchanged }
+        // Revoke first: until the last write lands this service is not an execution owner at all.
+        if found.execution != nil, unlinkat(directory, Self.executionName, 0) != 0 { throw Refusal.storage }
+        let last: (String, Data?) = (Self.executionName, try Self.encode(execution))
+        for case let (name, data?) in writes + [last] {
+            try interrupt(name)
+            try Self.put(directory, name, data)
+        }
+        return changed ? .renewed : .enrolled
+    }
+
+    private func checkTooling() throws {
+        let lease = places.toolRoot.appendingPathComponent("scripts/simulator-lease.py")
+        let executor = places.toolRoot.appendingPathComponent(UnitExecutorPin.script)
+        guard places.toolRoot.resolvingSymlinksInPath().path == places.toolRoot.path,
+              (try? digest(lease)) == AuthoritativeLeaseObserver.sourceHash,
+              (try? digest(executor)) == UnitExecutorPin.sourceHash else { throw Refusal.tooling }
+    }
+
+    /// The policy both readers check: private, this user's, and exactly one `simulator_slots=1` line.
+    private func checkPolicy() throws {
+        let fd = open(places.policy.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw errno == ELOOP ? Refusal.linked : Refusal.policy }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+              info.st_size <= Self.recordLimit, let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd(),
+              let text = String(data: data, encoding: .utf8) else { throw Refusal.policy }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
+            String($0.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "").trimmingCharacters(in: .whitespaces)
+        }
+        // The lease script takes any spelling of the key; the unit process only this one. Both must agree.
+        let capacity = lines.filter { $0.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) == "simulator_slots" }
+        guard capacity == ["simulator_slots=1"] else { throw Refusal.policy }
+    }
+
+    // MARK: Files
+
+    /// The records' directory, refusing a link anywhere on its path or a directory others can write.
+    /// Nil when it does not exist and `create` is false.
+    private static func openDirectory(_ url: URL, create: Bool) throws -> Int32? {
+        if create, mkdir(url.path, 0o700) != 0, errno != EEXIST { throw errno == ELOOP ? Refusal.linked : Refusal.storage }
+        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT, !create { return nil }
+            throw errno == ELOOP || errno == ENOTDIR ? Refusal.linked : Refusal.storage
+        }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid() else { close(fd); throw Refusal.foreignUser }
+        guard info.st_mode & 0o022 == 0 else { close(fd); throw Refusal.unrecognized }
+        return fd
+    }
+
+    /// A record's bytes, nil when there is none. Only a private regular file of this user is a record.
+    private static func read(_ directory: Int32, _ name: String) throws -> Data? {
+        let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return nil }
+            throw errno == ELOOP ? Refusal.linked : Refusal.unrecognized
+        }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Refusal.unrecognized }
+        guard info.st_uid == getuid() else { throw Refusal.foreignUser }
+        guard info.st_nlink == 1 else { throw Refusal.linked }
+        guard info.st_mode & 0o077 == 0, info.st_size <= recordLimit,
+              let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() else { throw Refusal.unrecognized }
+        return data
+    }
+
+    private static func encode<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value), data.count < recordLimit else { throw Refusal.storage }
+        return data + Data([10])
+    }
+
+    /// Whole or not at all: a private temporary file beside the record, synced, then renamed over it.
+    /// A stopped write leaves only its own uniquely named temporary file.
+    private static func put(_ directory: Int32, _ name: String, _ data: Data) throws {
+        let temporary = "." + name + "." + UUID().uuidString + ".new"
+        let fd = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw Refusal.storage }
+        let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, data.count) }
+        let synced = fchmod(fd, 0o600) == 0 && fsync(fd) == 0
+        close(fd)
+        guard written == data.count, synced, renameat(directory, temporary, directory, name) == 0 else {
+            unlinkat(directory, temporary, 0)
+            throw Refusal.storage
+        }
+        _ = fsync(directory)
+    }
+}
+
+extension OwnerEnrolment {
+    /// This service, on this Mac, as it is running now.
+    static func current() throws -> OwnerEnrolment {
+        guard let platform = try? PropertyListSerialization.propertyList(from: ReadOnlyProbe.run(.platformIdentity), format: nil) as? [[String: Any]],
+              let hardware = platform.first?["IOPlatformUUID"] as? String, !hardware.isEmpty else { throw Refusal.owner }
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(getpid(), &path, UInt32(path.count)) > 0 else { throw Refusal.owner }
+        return .init(places: .production, host: .init(hardware: hardware, user: getuid(),
+                                                      installation: ReadinessService.installationSource().machine.installationID,
+                                                      executable: URL(fileURLWithPath: String(cString: path))))
+    }
+
+    /// What the owner asked through the signed local client: `status`, `enrol` or `renew`.
+    static func perform(_ action: String, busy: Bool, enrolment: () throws -> OwnerEnrolment = { try current() }) -> EnrolmentReport {
+        guard let owner = try? enrolment() else { return .init(standing: .refused, refusal: .owner) }
+        guard action != "status" else { return .init(standing: owner.standing()) }
+        guard ["enrol", "renew"].contains(action) else { return .init(standing: owner.standing(), refusal: .unrecognized) }
+        guard !busy else { return .init(standing: owner.standing(), refusal: .busy) }
+        do {
+            let outcome = try owner.setup(renew: action == "renew")
+            return .init(standing: owner.standing(), outcome: outcome)
+        } catch {
+            return .init(standing: owner.standing(), refusal: error as? Refusal ?? .storage)
+        }
+    }
+}
+
+/// The reply to the owner's enrolment request. It names no path, digest or identity.
+struct EnrolmentReport: Codable, Equatable, Sendable {
+    let standing: OwnerEnrolment.Standing
+    var outcome: OwnerEnrolment.Outcome? = nil
+    var refusal: OwnerEnrolment.Refusal? = nil
+}

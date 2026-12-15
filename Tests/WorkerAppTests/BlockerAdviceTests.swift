@@ -28,9 +28,9 @@ private func words(_ key: String, _ language: String) -> String? {
                 #expect(said != nil && said != remedy, "\(blocker) has no \(language) remedy")
             }
         }
-        // Only what is true: the lease remedy says no step in this app enrols a Mac, and pause and drain say who
+        // Only what is true: the lease remedy says the owner enrols a Mac from the installed app's command line (S-44), and pause and drain say who
         // stopped work; the busy simulator says it is in use.
-        #expect(BlockerAdvice.remedy(.leaseUnavailable).contains("enrolled") && BlockerAdvice.remedy(.leaseUnavailable).contains("no step in this app"))
+        #expect(BlockerAdvice.remedy(.leaseUnavailable).contains("enrolled") && BlockerAdvice.remedy(.leaseUnavailable).contains("command line"))
         #expect(BlockerAdvice.remedy(.paused).contains("from this Mac") && BlockerAdvice.remedy(.draining).hasPrefix("This Mac asked"))
         #expect(BlockerAdvice.remedy(.capacityOccupied).hasPrefix("The simulator is in use"))
     }

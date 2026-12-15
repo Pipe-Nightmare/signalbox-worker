@@ -62,6 +62,10 @@ the whole-run envelope, enabled repository, machine, simulator unit kind and
 manifest digest independently. Only the test supplies one. No setting,
 network input or path enables the installed helper. Real use still requires
 approved enrollment, matching tooling, a prepared engine and host acceptance.
+Since S-44 the adapter is started only while this service is the owner its
+[owner setup](INSTALLATION.md#owner-setup-s-44) records name: a missing or
+foreign record is `ownerNotEnrolled`, and a replaced service binary is
+`ownerChanged` until the owner runs `--service renew`.
 
 The lane retains the most recently validated product and acknowledgement
 only on its authenticated streams. A new offer replaces them. Core checks

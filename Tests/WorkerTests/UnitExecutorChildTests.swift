@@ -370,8 +370,9 @@ private struct AskThenUnavailable: UnitRunning {
         #expect(refusal() == .unavailable(.scriptNotPinned(found: found)) && found != UnitExecutorPin.sourceHash)
         let said = UnitAdapterUnavailability.scriptNotPinned(found: found).diagnostic
         #expect(said.contains(found) && said.contains(UnitExecutorPin.sourceHash))
-        let diagnostics = [UnitAdapterUnavailability.scriptAbsent, .scriptNotPinned(found: found), .notStarted, .notPrepared].map(\.diagnostic)
-        #expect(Set(diagnostics).count == 4 && !diagnostics.contains { $0.contains("/") || $0.isEmpty })
+        let diagnostics = [UnitAdapterUnavailability.scriptAbsent, .scriptNotPinned(found: found), .notStarted, .notPrepared,
+                           .ownerNotEnrolled, .ownerChanged].map(\.diagnostic)
+        #expect(Set(diagnostics).count == 6 && !diagnostics.contains { $0.contains("/") || $0.isEmpty })
         // One changed byte is another digest. A digest that cannot be taken is an absent script.
         #expect(refusal(digest: { _ in String(UnitExecutorPin.sourceHash.dropLast()) + "3" }) == .unavailable(.scriptNotPinned(found: String(UnitExecutorPin.sourceHash.dropLast()) + "3")))
         #expect(refusal(digest: { _ in throw CocoaError(.fileReadNoPermission) }) == .unavailable(.scriptAbsent))
@@ -380,7 +381,7 @@ private struct AskThenUnavailable: UnitRunning {
         let launch = try UnitExecutorChild.launch(toolRoot: root, digest: { url in
             if url.path == script.path { hashed.add() }
             return UnitExecutorPin.sourceHash
-        })
+        }, owner: { .enrolled })
         #expect(hashed.count == 1 && launch.executable.path == "/usr/bin/python3" && launch.arguments == ["-B", script.path, "worker-service"])
         #expect(launch.environment == ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "HOME": FileManager.default.homeDirectoryForCurrentUser.path])
 
@@ -777,6 +778,93 @@ private struct AskThenUnavailable: UnitRunning {
         #expect(attempt.outcome == .infrastructureInconclusive && attempt.cleanup == .unconfirmed)
         #expect(ready.executor.supervisor.report.quarantined && ready.bench.cache.snapshot().pinned.count == 1)
         #expect(appears(stand.file("input-closed")))
+    }
+
+    // MARK: The enrolled owner (S-44)
+
+    /// The adapter starts only for the service its owner enrolled. A replaced service binary is refused before
+    /// anything starts, a plain repeat of the setup will not trust it, and only the owner's explicit renewal does.
+    @Test func aReplacedServiceIsRefusedUntilItsOwnerExplicitlyRenews() throws {
+        let scene = try OwnerScene()
+        defer { scene.remove() }
+        func refusal(_ owner: OwnerEnrolment) -> UnitAdapterFailure? {
+            do { _ = try UnitExecutorChild.launch(toolRoot: scene.root, digest: { _ in UnitExecutorPin.sourceHash }, owner: { owner.standing() }); return nil }
+            catch { return error as? UnitAdapterFailure }
+        }
+        // Not enrolled: nothing starts.
+        #expect(refusal(scene.owner()) == .unavailable(.ownerNotEnrolled))
+        #expect(try scene.owner().setup(renew: false) == .enrolled)
+        #expect(refusal(scene.owner()) == nil)
+        let enrolled = try scene.record(OwnerEnrolment.executionName)
+
+        // The service binary is replaced in place: its digest drifts from the record.
+        let replaced = try Data(contentsOf: URL(fileURLWithPath: "/usr/bin/false"))
+        try replaced.write(to: scene.host.executable)
+        #expect(try OwnerEnrolment.sha256(scene.host.executable) != enrolled["owner_sha256"] as? String)
+        #expect(scene.owner().standing() == .renewalRequired)
+        #expect(refusal(scene.owner()) == .unavailable(.ownerChanged))
+        // A plain setup refuses and changes nothing; the record still names the old binary.
+        #expect(throws: OwnerEnrolment.Refusal.renewalRequired) { _ = try scene.owner().setup(renew: false) }
+        #expect(try scene.record(OwnerEnrolment.executionName) as NSDictionary == enrolled as NSDictionary)
+        // The same service moved to another path is the same refusal.
+        let moved = scene.root.appendingPathComponent("Moved Service")
+        try FileManager.default.copyItem(at: scene.host.executable, to: moved)
+        #expect(refusal(scene.owner(scene.host(executable: moved))) == .unavailable(.ownerChanged))
+
+        // An interrupted renewal leaves a service that may not execute: the old record is gone, the new one not yet written.
+        let stop = OwnerSceneLog()
+        #expect(throws: OwnerEnrolment.Refusal.storage) {
+            _ = try scene.owner().setup(renew: true) { name in
+                stop.add(name, false)
+                if name == OwnerEnrolment.executionName { throw OwnerEnrolment.Refusal.storage }
+            }
+        }
+        #expect(stop.calls == [[OwnerEnrolment.executionName, "idle"]])
+        #expect(!FileManager.default.fileExists(atPath: scene.places.directory.appendingPathComponent(OwnerEnrolment.executionName).path))
+        #expect(scene.owner().standing() == .notEnrolled)
+        #expect(refusal(scene.owner()) == .unavailable(.ownerNotEnrolled))
+
+        // The owner's explicit renewal trusts the replaced binary, and the adapter starts again.
+        #expect(try scene.owner().setup(renew: true) == .enrolled)
+        #expect(try scene.record(OwnerEnrolment.executionName)["owner_sha256"] as? String == (try OwnerEnrolment.sha256(scene.host.executable)))
+        #expect(refusal(scene.owner()) == nil)
+        try Data(contentsOf: URL(fileURLWithPath: "/usr/bin/true")).write(to: scene.host.executable)
+        #expect(refusal(scene.owner()) == .unavailable(.ownerChanged))
+        #expect(try scene.owner().setup(renew: true) == .renewed)
+        #expect(refusal(scene.owner()) == nil)
+        // A service binary that cannot be read is not the one the record names.
+        let kept = scene.root.appendingPathComponent("kept-service")
+        try FileManager.default.moveItem(at: scene.host.executable, to: kept)
+        #expect(scene.owner().standing() == .renewalRequired)
+        #expect(refusal(scene.owner()) == .unavailable(.ownerChanged))
+        try FileManager.default.moveItem(at: kept, to: scene.host.executable)
+        #expect(refusal(scene.owner()) == nil)
+        // Records that name another Mac are not this owner's, and a renewal does not adopt them.
+        try scene.write(OwnerEnrolment.executionName, try scene.execution(hardware: "ANOTHER-MAC"))
+        #expect(refusal(scene.owner()) == .unavailable(.ownerNotEnrolled))
+        #expect(throws: OwnerEnrolment.Refusal.foreignHost) { _ = try scene.owner().setup(renew: true) }
+    }
+
+    /// A first setup stopped part way leaves no execution record, so no partial set authorizes anything; running the
+    /// setup again completes it.
+    @Test func anInterruptedFirstSetupAuthorizesNothingUntilItIsRun() throws {
+        let scene = try OwnerScene()
+        defer { scene.remove() }
+        for stopAt in [OwnerEnrolment.enrollmentName, OwnerEnrolment.admissionName, OwnerEnrolment.executionName] {
+            #expect(throws: OwnerEnrolment.Refusal.storage) {
+                _ = try scene.owner().setup(renew: false) { name in if name == stopAt { throw OwnerEnrolment.Refusal.storage } }
+            }
+            #expect(!FileManager.default.fileExists(atPath: scene.places.directory.appendingPathComponent(OwnerEnrolment.executionName).path))
+            #expect(scene.owner().standing() == .notEnrolled)
+            #expect(throws: UnitAdapterFailure.unavailable(.ownerNotEnrolled)) {
+                _ = try UnitExecutorChild.launch(toolRoot: scene.root, digest: { _ in UnitExecutorPin.sourceHash }, owner: { scene.owner().standing() })
+            }
+        }
+        // Nothing half-written is left behind under a record's name.
+        let names = try FileManager.default.contentsOfDirectory(atPath: scene.places.directory.path)
+        #expect(Set(names) == [OwnerEnrolment.enrollmentName, OwnerEnrolment.admissionName])
+        #expect(try scene.owner().setup(renew: false) == .enrolled)
+        #expect(scene.owner().standing() == .enrolled)
     }
 }
 

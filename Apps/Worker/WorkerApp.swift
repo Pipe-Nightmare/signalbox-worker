@@ -236,17 +236,30 @@ struct WorkerOptions: Equatable {
         _service = StateObject(wrappedValue: connection)
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? Array(CommandLine.arguments.dropFirst()) : []
         fixtureMode = args.contains("--readiness-observation") || args.contains("--readiness-fixture") || args.contains("--admission-fixture") || args.contains("--artifact-fixture") || args.contains("--execution-fixture") || args.contains("--receipt-fixture") || args.contains("--recovery-fixture") || args.contains("--drain-fixture") || args.contains("--controls-fixture") || args.contains("--service-fixture") || args.contains("--settings-fixture") || args.contains("--pairing-fixture") || args.contains("--fixture") || args.contains("--capture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if args.first == "--enrolment-fixture" {
+            // Disposable records only: every place and identity comes from the given file, never this Mac's
+            // enrolment, and no service is registered or contacted (S-44 demonstration).
+            guard args.count == 3, let spec = try? EnrolmentFixture.read(URL(fileURLWithPath: args[1])),
+                  let data = try? JSONEncoder().encode(spec.perform(args[2])) else { exit(2) }
+            FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
+            exit(0)
+        }
         if args.first == "--service" {
             guard let command = try? ServiceCommandOptions.parse(args) else { exit(2) }
             options = WorkerOptions()
             Task { @MainActor in
                 let connection = ServiceConnection()
+                var enrolment: EnrolmentReport?
                 switch command.action {
                 case "install": await connection.install()
                 case "stop": await connection.stop()
+                case "enrolment": enrolment = await connection.enrol("status")
+                case "enrol", "renew": enrolment = await connection.enrol(command.action)
                 default: await connection.refresh()
                 }
-                let record = ServiceCommandRecord(registration: connection.registration, label: connection.label, session: connection.session)
+                if enrolment != nil { await connection.refresh() }
+                let record = ServiceCommandRecord(registration: connection.registration, label: connection.label, session: connection.session,
+                                                  enrolment: enrolment)
                 if command.action == "capture" {
                     let view = WorkerServiceMenu(connection: connection, language: command.language)
                         .environment(\.locale, Locale(identifier: command.language))
@@ -256,7 +269,9 @@ struct WorkerOptions: Equatable {
                 } else if let data = try? JSONEncoder().encode(record) {
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
                 }
-                let success = connection.issue == nil && (["status", "capture"].contains(command.action) || (command.action == "stop" ? connection.registration == .missing : connection.session != nil))
+                let enrolled = enrolment.map { $0.refusal == nil && $0.standing == .enrolled } ?? false
+                let success = connection.issue == nil && (["status", "capture"].contains(command.action) || (command.action == "stop" ? connection.registration == .missing
+                    : ["enrolment", "enrol", "renew"].contains(command.action) ? enrolled : connection.session != nil))
                 connection.disconnect(); exit(success ? 0 : 2)
             }
             return
@@ -302,10 +317,30 @@ struct WorkerOptions: Equatable {
     }
 }
 
+/// The owner setup against disposable places and identities named in a file (S-44). Fixture only.
+struct EnrolmentFixture: Codable {
+    let directory: String, toolRoot: String, leaseRoot: String, policy: String
+    let hardware: String, installation: UUID, executable: String
+    struct Record: Codable {
+        var label = "Fixture — disposable owner records, not this Mac's enrolment"
+        let action: String
+        let report: EnrolmentReport
+    }
+    static func read(_ url: URL) throws -> Self { try JSONDecoder().decode(Self.self, from: Data(contentsOf: url)) }
+    func perform(_ action: String) -> Record {
+        let owner = OwnerEnrolment(places: .init(directory: URL(fileURLWithPath: directory), toolRoot: URL(fileURLWithPath: toolRoot),
+                                                 leaseRoot: URL(fileURLWithPath: leaseRoot), policy: URL(fileURLWithPath: policy)),
+                                   host: .init(hardware: hardware, user: getuid(), installation: installation,
+                                               executable: URL(fileURLWithPath: executable)))
+        return .init(action: action, report: OwnerEnrolment.perform(action, busy: false, enrolment: { owner }))
+    }
+}
+
 struct ServiceCommandRecord: Codable {
     let registration: ServiceRegistration
     let label: String
     let session: ServiceSessionSnapshot?
+    var enrolment: EnrolmentReport? = nil
 }
 
 struct ServiceCommandOptions: Equatable {
@@ -315,7 +350,7 @@ struct ServiceCommandOptions: Equatable {
     static func parse(_ arguments: [String]) throws -> Self {
         guard arguments.first == "--service", arguments.count >= 2 else { throw WorkerOptions.Invalid.arguments }
         let action = arguments[1]
-        if ["status", "install", "probe", "stop"].contains(action), arguments.count == 2 { return Self(action: action) }
+        if ["status", "install", "probe", "stop", "enrolment", "enrol", "renew"].contains(action), arguments.count == 2 { return Self(action: action) }
         guard action == "capture", arguments.count == 4,
               WorkerStrings.languages.contains(arguments[2]), ["light", "dark"].contains(arguments[3]) else { throw WorkerOptions.Invalid.arguments }
         return Self(action: action, language: arguments[2], dark: arguments[3] == "dark")
