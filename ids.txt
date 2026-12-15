@@ -1,3 +1,4 @@
 # Reserved tracker IDs. Written only by ~/.claude/scripts/next-id.sh; never merge,
 # never edit. One line per reservation: ID, UTC time, token, note (tab-separated).
 B-14	2026-12-15T12:24:37Z	gregsMacStudio-56627-2124114903	Worker sends nothing on the link while a readiness observation runs (from signalbox-control B-10)
+D-13	2026-12-15T18:13:06Z	gregsMacStudio-26248-2749831880	
