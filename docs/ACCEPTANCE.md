@@ -29,6 +29,8 @@ there, not here. This record ticks no checklist item below.
 | Studio Control | the running `Signalbox Control Development.app` (started 2026-12-11 11:01), executable SHA-256 `55b0b006a44e60c715686836574bea33debe1339cddb213eb07b12869aecf40f` |
 | Rollback | the replaced app and both preference domains, kept on the MacBook in `~/BuildDrive/evidence/signalbox-s46-preinstall-20261215/` and, for the B-15 build, `~/BuildDrive/evidence/signalbox-s46-close2-preinstall-20261215/` |
 
+Re-pinned on the MacBook on 2026-12-15 for [B-16](issues/B-16.md), after the S-46 observation above: `~/.claude` fast-forwarded to `claude-config` `14cae2d` (launcher `scripts/worker-unit-executor.py` `da3a0431…`, the pinned digest), engine prepared for closure `f9b5083b8234b09b…` (engine SHA-256 `21da2b9f…`), and the `724dc23` Worker installed (`Signalbox Worker` `42e0a99a686857db9af3a03bd89fce109e06921c1a2fe1f28962cfac55b6b1b5`; `SignalboxWorkerService` `b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210`; designated requirements identical to the replaced build). `--service renew` answered `renewed`; `enrolment` reads `enrolled` and the Studio card `linked`. `claude-config` S-107 then found the installed adapter takes this service as its only owner. Rollback: `~/BuildDrive/evidence/signalbox-repin-preinstall-20261215/` on the MacBook. Evidence on the Studio: `~/BuildDrive/evidence/mvp-20261215/signalbox-worker/REPIN/finish-2/`.
+
 Observed:
 
 - [x] The swap kept the pairing: `--service stop` at 18:11:01 UTC, `--service install` and `probe`
