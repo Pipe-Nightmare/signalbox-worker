@@ -716,13 +716,19 @@ extension PairingTests {
         #expect(Array(committed.prefix(4)) == [0, 0, 0, 225] && enrollment.utf8.count == 225)
         #expect(String(decoding: try WorkerHello.frame(WorkerReveal(workerNonce: nonce)).dropFirst(4), as: UTF8.self)
                 == #"{"workerNonce":"+\/8ABw4VHCMqMTg\/Rk1UW2JpcHd+hYyTmqGor7a9xMs="}"#)
+        // This Mac's own name, read locally. Not `ProcessInfo.hostName`: that resolves the name through DNS, which
+        // took 35 s on GitHub's runner, and every test started beside this one finished only when it did.
+        var name = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        #expect(gethostname(&name, name.count - 1) == 0)
+        let hostName = String(cString: name)
+        #expect(!hostName.isEmpty)
         for lane in PairingFixture.lanes {
             let hello = lane == "enrollment" ? WorkerHello(enrollment: PairingCode.commitment(nonce), worker: Self.goldenWorker)
                                              : WorkerHello(lane: lane, nonce: nonce, worker: Self.goldenWorker)
             let payload = try hello.frame().dropFirst(4)
             #expect(payload.count <= 4096 && WorkerHello.maximumBytes == 4096)
             // No hostname travels: the machine is named only by its installation identifier.
-            #expect(!String(decoding: payload, as: UTF8.self).localizedCaseInsensitiveContains(ProcessInfo.processInfo.hostName))
+            #expect(!String(decoding: payload, as: UTF8.self).localizedCaseInsensitiveContains(hostName))
         }
         #expect(throws: PairingFailure.oversized) {
             _ = try WorkerHello(lane: String(repeating: "x", count: 4096), nonce: nonce, worker: Self.goldenWorker).frame()
