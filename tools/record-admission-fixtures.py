@@ -9,6 +9,14 @@ table, simulator inventory, clock and tokens are injected fixture values, so no
 simulator, live lease root or enrollment is read or changed. The Worker replays these
 transcripts; it refuses the exchange when its own request differs from the recorded one.
 Re-run after a reviewed re-pin of `AuthoritativeLeaseObserver.sourceHash` and read the diff.
+
+    python3 -B tools/record-admission-fixtures.py --scratch <dir> --tool-root <selected> \
+        --compare-tool-root <previous> --compare-revision <previous revision>
+
+With a previous checkout, every admission and recovery exchange is recorded from both
+scripts and the run stops if any answer differs. Both producers are then given the same
+enrolled readiness inputs, and `lease-producers.json` keeps both observations so the
+hosted tests can compare them and refuse the previous digest.
 """
 import argparse
 import hashlib
@@ -18,6 +26,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import os
 import tempfile
 import uuid
 
@@ -73,18 +82,27 @@ SCENARIOS = {
 }
 
 
-def backend(tool_root):
-    source = tool_root / 'scripts/simulator-lease.py'
-    expected = re.search(r'static let sourceHash = "([0-9a-f]{64})"', PIN.read_text()).group(1)
-    revision = re.search(r'static let sourceRevision = "([0-9a-f]{40})"', PIN.read_text()).group(1)
-    actual = hashlib.sha256(source.read_bytes()).hexdigest()
-    if actual != expected:
-        raise SystemExit(f'lease backend {actual} is not the pinned {expected}; re-pin first')
-    sys.path.insert(0, str(source.parent))
-    spec = importlib.util.spec_from_file_location('pinned_simulator_lease', source)
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module, {'revision': revision, 'sha256': actual, 'api_version': 1}
+    return module
+
+
+def backend(tool_root, name='pinned_simulator_lease', revision=None):
+    """The pinned script, or with a revision the previous one being compared against."""
+    source = tool_root / 'scripts/simulator-lease.py'
+    expected = re.search(r'static let sourceHash = "([0-9a-f]{64})"', PIN.read_text()).group(1)
+    actual = hashlib.sha256(source.read_bytes()).hexdigest()
+    if revision is None:
+        revision = re.search(r'static let sourceRevision = "([0-9a-f]{40})"', PIN.read_text()).group(1)
+        if actual != expected:
+            raise SystemExit(f'lease backend {actual} is not the pinned {expected}; re-pin first')
+    elif actual == expected or not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise SystemExit('the compared backend must be another script, named by its full revision')
+    if str(source.parent) not in sys.path:
+        sys.path.insert(0, str(source.parent))
+    return load(source, name), {'revision': revision, 'sha256': actual, 'api_version': 1}
 
 
 def record(module, scratch, steps):
@@ -185,15 +203,65 @@ def recovery(module, scratch, queued):
     return exchanges
 
 
+# Readiness inputs given to both producers. The enrolled machine and boot session are what
+# the Worker supplies; `now` is the observation time. Owner 4242 is live, 4343 is not.
+ENROLLED = {'machine_id': '5A6B0000-0000-4000-8000-0000000000A1', 'boot_id': '5A6B0000-0000-4000-8000-0000000000B1'}
+LIVE = {4242: 'Mon Dec 14 09:00:00 2026'}
+OBSERVATIONS = {
+    'idle': ({}, {A: 'Shutdown'}, 100.0),
+    'occupied': ({A: 4242}, {A: 'Booted'}, 100.0),
+    'expired': ({}, {A: 'Shutdown'}, 60.0),
+    'stale-owner': ({A: 4343}, {A: 'Shutdown'}, 100.0),
+}
+
+
+def observe(tool_root, name, scratch):
+    """One worker observation per scenario, from that checkout's own producer."""
+    collect = load(tool_root / 'scripts/verification_fleet/worker.py', name).collect
+    observations = {}
+    for scenario, (claims, states, observed_at) in OBSERVATIONS.items():
+        root = Path(tempfile.mkdtemp(dir=scratch))
+        (root / 'policy').write_text('simulator_slots=1\n')
+        owners = {udid: {'owners': {f'token-{pid}': {'pid': pid, 'start': LIVE.get(pid, 'Sun Dec 13 08:00:00 2026'),
+                                                     'label': CONTROLLER, 'at': 90.0}}, 'label': CONTROLLER}
+                  for udid, pid in claims.items()}
+        (root / 'state.json').write_text(json.dumps({'next': len(claims), 'claims': owners, 'tickets': []}) + '\n')
+        for file in ('policy', 'state.json'):
+            os.utime(root / file, (90.0, 90.0))
+        result = collect(root=root, config_path=root / 'policy', capacity_override=None, processes=dict(LIVE),
+                         inventory={'devices': {'fixture-runtime': [{'udid': u, 'state': s} for u, s in states.items()]}},
+                         inventory_source={'status': 'available', 'provider': 'fixture', 'observed_at': observed_at},
+                         machine_id=ENROLLED['machine_id'], boot_id=ENROLLED['boot_id'], now=100.0, sequence='1')
+        text = json.dumps(result, sort_keys=True, allow_nan=False).replace(str(root), '<lease root>')
+        observations[scenario] = json.loads(text)
+    return observations
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tool-root', default=str(Path.home() / '.claude'))
     parser.add_argument('--scratch', required=True, help='existing owned directory for the isolated lease roots')
     parser.add_argument('--out', default=str(REPO / 'Resources/Fixtures'))
+    parser.add_argument('--compare-tool-root', help='checkout of the previously pinned script')
+    parser.add_argument('--compare-revision', help='full revision of that checkout')
     args = parser.parse_args()
     module, provenance = backend(Path(args.tool_root))
-    transcript = {'backend': provenance, 'confirmed': recovery(module, args.scratch, False),
-                  'neighbour': recovery(module, args.scratch, True)}
+    previous = None
+    if args.compare_tool_root:
+        root = Path(args.compare_tool_root)
+        for shared in ('verification_fleet/worker.py', 'verification_fleet/snapshot.py'):
+            if (root / 'scripts' / shared).read_bytes() != (Path(args.tool_root) / 'scripts' / shared).read_bytes():
+                raise SystemExit(f'{shared} differs; this comparison covers the lease script alone')
+        previous = backend(root, 'previous_simulator_lease', args.compare_revision or '')
+
+    def same(label, recorded, again):
+        if previous and again(previous[0]) != recorded:
+            raise SystemExit(f'{label}: the previous script answers differently; review before re-pinning')
+        return recorded
+
+    transcript = {'backend': provenance,
+                  'confirmed': same('recovery', recovery(module, args.scratch, False), lambda m: recovery(m, args.scratch, False)),
+                  'neighbour': same('neighbour', recovery(module, args.scratch, True), lambda m: recovery(m, args.scratch, True))}
     path = Path(args.out) / 'recovery.json'
     path.write_text(json.dumps(transcript, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
     for name, steps in SCENARIOS.items():
@@ -203,10 +271,21 @@ def main():
                    'backend': provenance,
                    'identity': {'machine_id': HOST['machine_id'], 'execution_uid': HOST['execution_uid'],
                                 'process_id': HOST['pid']},
-                   'exchanges': record(module, args.scratch, steps)}
+                   'exchanges': same(name, record(module, args.scratch, steps), lambda m: record(m, args.scratch, steps))}
         path = Path(args.out) / f'admission-{name}.json'
         path.write_text(json.dumps(fixture, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
         print(path.name, [exchange['response']['state'] for exchange in fixture['exchanges']])
+    if previous:
+        fixture = {'fixture': 'lease-producers',
+                   'label': 'Fixture — both lease scripts given the same enrolled readiness inputs. '
+                            'No simulator or live lease was used.',
+                   'enrolled': ENROLLED, 'now': 100.0, 'sequence': 1,
+                   'producers': {'selected': dict(provenance, observations=observe(Path(args.tool_root), 'selected_worker', args.scratch)),
+                                 'previous': dict(previous[1], observations=observe(root, 'previous_worker', args.scratch))}}
+        path = Path(args.out) / 'lease-producers.json'
+        path.write_text(json.dumps(fixture, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
+        print(path.name, {name: value['simulator_pool']['state']
+                          for name, value in fixture['producers']['selected']['observations'].items()})
 
 
 if __name__ == '__main__':
