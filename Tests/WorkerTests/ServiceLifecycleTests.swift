@@ -1,4 +1,5 @@
 import AppKit
+import SignalboxCore
 import SwiftUI
 import Testing
 @testable import SignalboxWorker
@@ -37,7 +38,44 @@ private final class FakeTransport: ServiceTransport {
         if fail { throw XPCServiceTransport.Failure.unavailable }
         return await withCheckedContinuation { continuation in supervisor.stopIfIdle { continuation.resume(returning: $0) } }
     }
+    func permission(action: String, payload: Data) async throws -> PermissionReport {
+        if fail { throw XPCServiceTransport.Failure.unavailable }
+        let bytes: Data = await withCheckedContinuation { continuation in
+            supervisor.permission(action: action, payload: payload) { continuation.resume(returning: $0) }
+        }
+        return try JSONDecoder().decode(PermissionReport.self, from: bytes)
+    }
     func close() { disconnected = true }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock(); private var stored: Bool
+    init(_ value: Bool) { stored = value }
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+/// One owner's permission for one pilot attempt, and the request that installs it.
+private struct PermissionBench {
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let directory: URL
+    let installation = UUID()
+    let enrolled = Flag(true)
+    let digest = ArtifactDigest(content: Data("moon-cola product".utf8))
+    let envelope = RunEnvelope(identity: .init(controller: PairingFixture.peer.identity, runID: UUID()),
+                               repository: .init(key: "moon-cola"), candidateTree: "1f2e3d", plan: "MoonCola",
+                               configuration: "Debug", partitionID: "unit-a", attemptGeneration: 1)
+    var store: UnitPermissionStore {
+        let enrolled = enrolled
+        return .init(directory: directory, installation: installation, now: { Self.now }, enrolled: { enrolled.value })
+    }
+    func request(for installation: UUID? = nil, until: Date = now.addingTimeInterval(3600),
+                 _ change: (inout [String: Any], inout [String: Any]) -> Void = { _, _ in }) throws -> Data {
+        try UnitExecutionTests.permissionRequest(envelope: envelope, digest: digest, installation: installation ?? self.installation,
+                                                 notAfter: until, change: change)
+    }
 }
 
 private final class StorageScratch {
@@ -130,9 +168,128 @@ struct ServiceLifecycleTests {
     @Test func lifecycleCommandsRefuseAmbiguousOrUnsupportedInput() throws {
         #expect(try ServiceCommandOptions.parse(["--service", "probe"]).action == "probe")
         #expect(try ServiceCommandOptions.parse(["--service", "capture", "ja", "dark"]).dark)
-        for args in [[], ["--service"], ["other", "status"], ["--service", "probe", "/alternate"], ["--service", "shell"], ["--service", "install", "extra"], ["--service", "capture", "xx", "light"], ["--service", "capture", "en", "other"]] {
+        #expect(try ServiceCommandOptions.parse(["--service", "permit", "/owner/request.json"]) == .init(action: "permit", file: "/owner/request.json"))
+        #expect(try ServiceCommandOptions.parse(["--service", "revoke"]).file == nil)
+        #expect(try ServiceCommandOptions.parse(["--service", "permission"]).action == "permission")
+        for args in [[], ["--service"], ["other", "status"], ["--service", "probe", "/alternate"], ["--service", "shell"], ["--service", "install", "extra"], ["--service", "capture", "xx", "light"], ["--service", "capture", "en", "other"],
+                     ["--service", "permit"], ["--service", "permit", "relative.json"], ["--service", "revoke", "/x"], ["--service", "permission", "/x"], ["--service", "status", "/x"]] {
             #expect(throws: WorkerOptions.Invalid.self) { try ServiceCommandOptions.parse(args) }
         }
+    }
+
+    @Test func anOwnersPermissionIsCheckedAgainstThisInstallationAndKeptPrivate() throws {
+        let scratch = try StorageScratch()
+        let bench = PermissionBench(directory: scratch.root.appendingPathComponent("owner"))
+        let store = bench.store
+        #expect(try store.current() == nil && store.revoke() == nil)
+
+        bench.enrolled.value = false
+        #expect(throws: UnitPermission.Refusal.notEnrolled) { try store.permit(bench.request()) }
+        #expect(!FileManager.default.fileExists(atPath: bench.directory.path))
+        bench.enrolled.value = true
+        let refused: [(Data, UnitPermission.Refusal)] = [
+            (try bench.request(for: UUID()), .wrongWorker),
+            (try bench.request { _, record in record["kind"] = WorkKind.simulatorUI.rawValue }, .wrongKind),
+            (try bench.request { envelope, _ in envelope["repository"] = ["key": ""] }, .wrongRepository),
+            (try bench.request(until: PermissionBench.now), .expired),
+            (try bench.request(until: PermissionBench.now.addingTimeInterval(UnitPermission.longest + 1)), .malformed),
+            (try bench.request { _, record in record["consumedBy"] = UUID().uuidString }, .malformed),
+            (try bench.request { _, record in record["note"] = "trust me" }, .malformed),
+            (try bench.request { _, record in record["api"] = "signalbox-worker-unit-permission-v0" }, .malformed),
+            (try bench.request { _, record in record["manifestDigest"] = "not-a-digest" }, .malformed),
+            (try bench.request { envelope, _ in envelope["attemptGeneration"] = nil }, .malformed),
+            (try bench.request { envelope, _ in envelope["candidateTree"] = "" }, .malformed),
+            (try bench.request { _, record in record["notAfter"] = nil }, .malformed),
+            (Data("not json".utf8), .malformed),
+            (Data(repeating: 32, count: UnitPermission.byteLimit + 1), .malformed)
+        ]
+        for (request, refusal) in refused {
+            #expect(throws: refusal) { try store.permit(request) }
+        }
+        #expect(!FileManager.default.fileExists(atPath: bench.directory.path))
+
+        let first = try store.permit(bench.request())
+        let file = bench.directory.appendingPathComponent(UnitPermission.fileName)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(try store.current() == first && first.consumedBy == nil)
+        let second = try store.permit(bench.request())
+        #expect(second.grant != first.grant)
+        #expect(try store.current() == second)
+
+        // Spent once; a stale copy cannot be spent again or given back over another order.
+        let order = UUID()
+        try store.consume(second, by: order)
+        #expect(try store.current()?.consumedBy == order)
+        #expect(throws: UnitPermission.Refusal.consumed) { try store.consume(second, by: UUID()) }
+        store.restore(second, from: UUID())
+        #expect(try store.current()?.consumedBy == order)
+        store.restore(second, from: order)
+        #expect(try store.current() == second)
+        #expect(try store.revoke() == second && store.current() == nil)
+
+        // Something else in its place is never read as a permission, replaced or removed.
+        for unsafe in [{ try FileManager.default.createSymbolicLink(at: file, withDestinationURL: scratch.drive) },
+                       { try Data("{}".utf8).write(to: file); _ = chmod(file.path, 0o600) }] as [() throws -> Void] {
+            try unsafe()
+            #expect(throws: UnitPermission.Refusal.unsafe) { try store.current() }
+            #expect(throws: UnitPermission.Refusal.unsafe) { try store.permit(bench.request()) }
+            #expect(throws: UnitPermission.Refusal.unsafe) { try store.revoke() }
+            #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) != nil
+                    || (try? Data(contentsOf: file)) == Data("{}".utf8))
+            try FileManager.default.removeItem(at: file)
+        }
+        // A directory others can write, or a path that is not a directory, holds no permission.
+        _ = chmod(bench.directory.path, 0o777)
+        #expect(throws: UnitPermission.Refusal.unsafe) { try store.current() }
+        _ = chmod(bench.directory.path, 0o700)
+        let blocked = UnitPermissionStore(directory: file, installation: bench.installation, now: { PermissionBench.now }, enrolled: { true })
+        try Data().write(to: file)
+        #expect(throws: UnitPermission.Refusal.unsafe) { try blocked.permit(bench.request()) }
+    }
+
+    @Test @MainActor func theOwnerAsksThroughTheSignedClientAndTheReplyNamesNothingPrivate() async throws {
+        let scratch = try StorageScratch()
+        let bench = PermissionBench(directory: scratch.root.appendingPathComponent("owner"))
+        let storage = WorkerStorage(buildDrive: scratch.drive)
+        let authority = try ServiceAuthority(storage: storage, owner: UnitExecutionFixture.localOwner, permissions: bench.store)
+        let supervisor = ServiceSupervisor(storage: storage) {}
+        let registrar = FakeRegistration()
+        let client = ServiceConnection(registrar: registrar, transport: FakeTransport(supervisor))
+        #expect(await client.permit("status") == PermissionReport(state: .none, refusal: .storage))
+        supervisor.authority = authority
+        #expect(await client.permit("status") == PermissionReport(state: .none))
+        let permitted = try #require(await client.permit("permit", payload: bench.request()))
+        #expect(permitted.outcome == .permitted && permitted.state == .ready && permitted.refusal == nil)
+        let reply = String(decoding: try JSONEncoder().encode(permitted), as: UTF8.self)
+        for secret in ["moon-cola", "1f2e3d", bench.digest.sha256, bench.directory.path, bench.installation.uuidString] {
+            #expect(!reply.contains(secret))
+        }
+        #expect(await client.permit("grant")?.refusal == .malformed)
+        #expect(await client.permit("permit", payload: Data("{}".utf8))?.refusal == .malformed)
+        #expect(await client.permit("status")?.state == .ready)
+        let revoked = await client.permit("revoke")
+        #expect(revoked == PermissionReport(state: .none, outcome: .revoked))
+        // A link in the record's place is reported, never followed or removed.
+        let file = bench.directory.appendingPathComponent(UnitPermission.fileName)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: scratch.drive)
+        #expect(await client.permit("status") == PermissionReport(state: .none, refusal: .unsafe))
+        #expect(await client.permit("revoke") == PermissionReport(state: .none, refusal: .unsafe))
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) != nil)
+        try FileManager.default.removeItem(at: file)
+        registrar.status = .missing
+        #expect(await client.permit("status") == nil)
+        // The owner's request file is read only when it is a regular file within the contract's size.
+        let requestFile = scratch.root.appendingPathComponent("request.json")
+        let bytes = try bench.request()
+        try bytes.write(to: requestFile)
+        #expect(ServiceCommandOptions.request(requestFile.path) == bytes)
+        try Data(repeating: 32, count: UnitPermission.byteLimit + 1).write(to: requestFile)
+        #expect(ServiceCommandOptions.request(requestFile.path) == nil && ServiceCommandOptions.request(scratch.root.path) == nil)
+        let other = try StorageScratch()
+        let unconfigured = try ServiceAuthority(storage: WorkerStorage(buildDrive: other.drive), owner: UnitExecutionFixture.localOwner)
+        #expect(unconfigured.permission("status") == PermissionReport(state: .none, refusal: .storage))
+        print("PERMISSION_CLIENT", reply)
     }
 
     @Test @MainActor func closingAndSecondClientPreserveServiceSessionAndActiveWork() async {

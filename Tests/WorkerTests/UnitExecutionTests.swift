@@ -21,6 +21,12 @@ private final class Scratch {
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
     deinit { ArtifactTree.remove(root) }
+    /// The owner records' directory, made once.
+    func owner() throws -> URL {
+        let path = root + "/owner"
+        guard mkdir(path, 0o700) == 0 || errno == EEXIST else { throw CocoaError(.fileWriteUnknown) }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
     func directory() throws -> String {
         benches += 1
         let path = root + "/bench-" + String(benches)
@@ -996,6 +1002,11 @@ extension UnitExecutionTests {
         }
     }
 
+    @Test @MainActor func revokingThePermissionFencesOnlyTheWorkItLaunchedAndAFailureStandsAfterIt() async throws {
+        try await pairedOrder(.invalidated, scratch: Scratch(), revoking: true)
+        try await pairedOrder(.failed, scratch: Scratch())
+    }
+
     @Test func pairedSelectionAcceptsOnlyBoundedTargetAndClass() {
         #expect(PartitionExecutor.validSuite("App-1.Smoke/_Suite2"))
         for invalid in ["", "Target", "/Class", "Target/", "-arg/Class", "Target/Class/test", "Target/1",
@@ -1010,18 +1021,24 @@ extension UnitExecutionTests {
             try await pairedOrder(mode, scratch: scratch)
             if mode == .ordered {
                 let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
-                let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner)
+                let permissions = UnitPermissionStore(directory: try scratch.owner(), installation: Fixture.localOwner.machine.installationID,
+                                                      now: { Date(timeIntervalSince1970: 1_800_000_000) }, enrolled: { true })
+                let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner, permissions: permissions)
                 let authority = try #require(restarted.supervisor)
                 let key = try #require(authority.journaled.first?.orderID)
                 let second = Fixture.binding(3, partition: "unit-a", controller: PairingFixture.peer.identity, run: 3)
                 #expect(authority.begin(second.attempt, binding: second, manifestDigest: String(repeating: "a", count: 64),
                                         orderID: key) == .journal)
                 #expect(authority.journaled.count == 1)
+                // The permission it ran under is still spent after the restart.
+                #expect(restarted.permission("status").state == .consumed)
+                #expect(try permissions.current()?.consumedBy == authority.journaled.first?.orderID)
             }
         }
     }
 
-    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false, stopping: WorkerControl? = nil) async throws {
+    @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false, stopping: WorkerControl? = nil,
+                                        revoking: Bool = false) async throws {
         let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
         let cache = try ArtifactCache(root: #require(storage.cache))
         let peer = PairingFixture.peer
@@ -1033,8 +1050,14 @@ extension UnitExecutionTests {
         let package = try ArtifactPackageFixture.makePackage(partition: carve)
         let envelope = Fixture.order(package, binding).envelope
         let digest = package.offer.manifestDigest
-        let permission = UnitPermission(worker: worker.machine, repository: envelope.repository,
-            kind: .simulatorUnit, envelope: envelope, digest: digest)
+        // The owner's permission is installed through the service's own setup path, never handed to it.
+        let now = Box(Date(timeIntervalSince1970: 1_800_000_000))
+        let permissions = try UnitPermissionStore(directory: scratch.owner(), installation: worker.machine.installationID,
+                                                  now: { now.value }, enrolled: { true })
+        func grant(_ change: (inout [String: Any], inout [String: Any]) -> Void = { _, _ in }) throws -> Data {
+            try Self.permissionRequest(envelope: envelope, digest: digest, installation: worker.machine.installationID,
+                                       notAfter: now.value.addingTimeInterval(3600), change: change)
+        }
         let simulator = RecordedSimulator()
         let backend = FixtureLeaseBackend(isDown: { _ in true }, queues: true)
         let admission = AdmissionService(coordinator: .init(source: AdmissionFixture.source, open: { backend }))
@@ -1065,7 +1088,11 @@ extension UnitExecutionTests {
         default: runner = child.runner
         }
         let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: FixtureClock(),
-            permission: mode == .disabled ? nil : permission, runner: runner, simulator: simulator)
+            permissions: permissions, runner: runner, simulator: simulator)
+        if mode != .disabled {
+            let permitted = try service.permission("permit", payload: grant())
+            #expect(permitted.outcome == .permitted && permitted.state == .ready && permitted.refusal == nil)
+        }
         let store = try PairingStore(persistence: MemoryPairingPersistence())
         let pending = try store.propose(peer: peer, binding: Data(repeating: 7, count: 64))
         try store.approve(token: pending.token)
@@ -1136,18 +1163,22 @@ extension UnitExecutionTests {
                   plan: package.manifest.plan, configuration: package.manifest.configuration, partition: carve)
         }
         let operation = ControlOperation.unitOrder(order())
-        let wrongDigest = ArtifactDigest(content: Data("different".utf8))
-        for rejected in [
-            UnitPermission(worker: peer.identity.machine, repository: envelope.repository, kind: .simulatorUnit,
-                           envelope: envelope, digest: digest),
-            UnitPermission(worker: worker.machine, repository: .init(key: "other"), kind: .simulatorUnit,
-                           envelope: envelope, digest: digest),
-            UnitPermission(worker: worker.machine, repository: envelope.repository, kind: .simulatorUI,
-                           envelope: envelope, digest: digest),
-            UnitPermission(worker: worker.machine, repository: envelope.repository, kind: .simulatorUnit,
-                           envelope: envelope, digest: wrongDigest)
-        ] {
-            #expect(!rejected.allows(order(), on: worker.machine))
+        // Every binding the permission makes is checked against the order itself, on this installation, at this time.
+        let granted = try UnitPermission.decode(grant(), record: false)
+        #expect(granted.refusal(for: order(), on: worker.machine, at: now.value) == nil)
+        #expect(granted.refusal(for: order(), on: peer.identity.machine, at: now.value) == .wrongWorker)
+        #expect(granted.refusal(for: order(), on: worker.machine, at: granted.notAfter) == .expired)
+        #expect(granted.refusal(for: order("changed"), on: worker.machine, at: now.value) == .wrongTree)
+        #expect(granted.refusal(for: order(nil, Fixture.binding(generation: 2, partition: "unit-a", controller: peer.identity)),
+                                on: worker.machine, at: now.value) == .wrongAttempt)
+        for (change, refusal) in [
+            ({ (_: inout [String: Any], record: inout [String: Any]) in record["kind"] = WorkKind.simulatorUI.rawValue }, UnitPermission.Refusal.wrongKind),
+            ({ (envelope: inout [String: Any], _: inout [String: Any]) in envelope["repository"] = ["key": ""] }, .wrongRepository),
+            ({ (_: inout [String: Any], record: inout [String: Any]) in record["manifestDigest"] = String(repeating: "b", count: 64) }, .wrongProduct),
+            ({ (_: inout [String: Any], record: inout [String: Any]) in record["consumedBy"] = UUID().uuidString }, .consumed)
+        ] as [((inout [String: Any], inout [String: Any]) -> Void, UnitPermission.Refusal)] {
+            let other = try UnitPermission.decode(grant(change), record: true)
+            #expect(other.refusal(for: order(), on: worker.machine, at: now.value) == refusal)
         }
         let ui = UnitOrder(binding: binding, acknowledgement: ack, candidateTree: package.manifest.candidateTree,
             plan: package.manifest.plan, configuration: package.manifest.configuration,
@@ -1158,7 +1189,13 @@ extension UnitExecutionTests {
             evidence: .init(manifestDigest: digest, relocationVerified: false, simulatorUIVerified: false),
             byteCount: offer.byteCount, packageDigest: offer.packageDigest)
         await #expect(throws: FrameRejection.malformed) { try await send(4, .productOffer(missing)) }
-        await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+        if mode == .disabled {
+            await #expect(throws: UnitPermission.Refusal.missing) { try await send(5, operation, id: key) }
+        } else {
+            // Permitted, but no reservation is admitted yet: nothing is spent.
+            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            #expect(service.permission("status").state == .ready)
+        }
         try await request(2, .poll(ticket: ticket))
         try await send(3, .renewAttempt(binding.attempt, sequence: 1))
         #expect(admission.snapshot().records.last?.ticket == ticket)
@@ -1175,8 +1212,11 @@ extension UnitExecutionTests {
             service.received(transfer)
         }
         if mode == .disabled {
-            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            // No permission installed: the order, valid in every other way, launches nothing.
+            await #expect(throws: UnitPermission.Refusal.missing) { try await send(5, operation, id: key) }
             #expect(service.execution == nil && service.supervisor?.journaled.isEmpty == true)
+            #expect(service.permission("status") == PermissionReport(state: .none))
+            print("PAIRED_ORDER no permission: refused missing, no execution")
             return
         }
         let prior = try ProductTransfer(request: ControlFrameCodec.encode(.init(version: .init(minor: 4),
@@ -1187,10 +1227,41 @@ extension UnitExecutionTests {
         await #expect(throws: UnitOrderRejection.wrongAcknowledgement) { try await send(5, .unitOrder(wrong), id: key) }
         let stale = Fixture.binding(3, partition: "unit-a", controller: peer.identity)
         await #expect(throws: UnitOrderRejection.staleBinding) { try await send(5, .unitOrder(order(nil, stale)), id: key) }
+        // A permission naming the changed candidate still cannot carry an order the product does not match.
+        #expect(service.permission("permit", payload: try grant { envelope, _ in envelope["candidateTree"] = "changed" }).outcome == .permitted)
         await #expect(throws: ArtifactRejection.candidateMismatch) { try await send(5, .unitOrder(order("changed")), id: key) }
+        #expect(service.permission("permit", payload: try grant()).state == .ready)
         #expect(service.execution == nil && simulator.stopped.isEmpty)
         print("PAIRED_ORDER changed candidate refused, no execution")
+        if mode == .ordered {
+            // Negative controls: each installed through the owner's path, each a valid order otherwise.
+            let controls: [(String, Data, UnitPermission.Refusal)] = [
+                ("wrong-tree", try grant { envelope, _ in envelope["candidateTree"] = "another-tree" }, .wrongTree),
+                ("wrong-product", try grant { _, record in record["manifestDigest"] = String(repeating: "c", count: 64) }, .wrongProduct),
+                ("superseded", try grant { envelope, _ in envelope["attemptGeneration"] = binding.attempt.generation + 1 }, .wrongAttempt)
+            ]
+            for (name, bytes, refusal) in controls {
+                #expect(service.permission("permit", payload: bytes).outcome == .permitted)
+                await #expect(throws: refusal) { try await send(5, operation, id: key) }
+                print("PAIRED_ORDER", name, "permission refused", refusal.rawValue, "no execution")
+            }
+            #expect(service.permission("permit", payload: try grant()).outcome == .permitted)
+            now.value = now.value.addingTimeInterval(3601)
+            #expect(service.permission("status").state == .expired)
+            await #expect(throws: UnitPermission.Refusal.expired) { try await send(5, operation, id: key) }
+            print("PAIRED_ORDER expired permission refused, no execution")
+            #expect(service.permission("revoke").outcome == .revoked)
+            await #expect(throws: UnitPermission.Refusal.missing) { try await send(5, operation, id: key) }
+            print("PAIRED_ORDER revoked permission refused missing, no execution")
+            now.value = now.value.addingTimeInterval(-3601)
+            #expect(service.execution == nil && service.supervisor?.journaled.isEmpty == true && simulator.stopped.isEmpty)
+            let accepted = service.permission("permit", payload: try grant())
+            #expect(accepted.outcome == .permitted && accepted.state == .ready)
+        }
         try await send(5, operation, id: key)
+        #expect(service.permission("status").state == .consumed)
+        // Spent on this launch: the same permission cannot start another.
+        await #expect(throws: UnitPermission.Refusal.consumed) { try await send(5, operation, id: UUID()) }
         let task = try #require(service.execution)
         if mode == .unavailable {
             await #expect(throws: ExecutionRefusal.adapterUnavailable) { try await task.value }
@@ -1225,13 +1296,23 @@ extension UnitExecutionTests {
             } else {
                 #expect(menu.session?.mode == .accepting && menu.session?.activeAttempt == nil)
             }
+        } else if revoking {
+            defer { resume.signal() }
+            for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(entered.value)
+            // A new permission waits for the running attempt; revoking the one it runs under does not.
+            #expect(service.permission("permit", payload: try grant()).refusal == .busy)
+            let revoked = service.permission("revoke")
+            #expect(revoked.outcome == .revoked && revoked.stopped == true && revoked.state == .none)
+            #expect(service.permission("revoke") == PermissionReport(state: .none, outcome: .revoked))
+            print("PAIRED_ORDER revoked while running: stopped", revoked.stopped as Any)
         } else if mode == .invalidated {
             defer { resume.signal() }
             for _ in 0..<500 where !entered.value { try await Task.sleep(for: .milliseconds(10)) }
             try #require(entered.value)
             try await request(4, .release(ticket: ticket))
             #expect(admission.snapshot().records.last?.state == .admitted)
-            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            await #expect(throws: UnitPermission.Refusal.consumed) { try await send(5, operation, id: key) }
             try await send(3, .invalidateAttempt(binding.attempt))
         }
         let result = try await task.value
@@ -1243,7 +1324,7 @@ extension UnitExecutionTests {
         #expect(simulator.stopped == [UUID(uuidString: binding.resource.localResourceID)!])
         let invocation = try Data(contentsOf: result.directory.appendingPathComponent("invocation.json"))
         if mode == .invalidated {
-            #expect(result.report.fence == (stopping == nil ? .superseded : .operatorStopped) && result.report.verdict == .unableToVerify)
+            #expect(result.report.fence == (stopping == nil && !revoking ? .superseded : .operatorStopped) && result.report.verdict == .unableToVerify)
             #expect(recorded.calls == 1 && stopped.count == 1)
             try await ReceiptTests.awaitStage(.withheld, try #require(service.supervisor))
             #expect(exits.count == 0)
@@ -1252,6 +1333,12 @@ extension UnitExecutionTests {
             try await ReceiptTests.awaitStage(.refused, try #require(service.supervisor))
         } else if mode != .ordered {
             #expect(result.report.verdict == .testsFailed)
+            if stopping == nil, !pausing {
+                // Revoking after the test failed fences nothing and stops nothing again; the failure stands.
+                let late = service.permission("revoke")
+                #expect(late.outcome == .revoked && late.stopped == nil && late.state == .none)
+                #expect(service.localControl("status")?.activeAttempt == nil && simulator.stopped.count == 1)
+            }
             try await ReceiptTests.inspectFailure(service, lane: lane, connection: connection,
                 dialer: dialer, store: store, worker: worker, order: order(), key: key, result: result,
                 change: mode == .changed, reject: mode == .rejected, disconnect: mode == .disconnected)
@@ -1278,11 +1365,24 @@ extension UnitExecutionTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             try #require(dialer.first().frames().last?.operation.kind == .evidenceOffer)
-            await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+            await #expect(throws: UnitPermission.Refusal.consumed) { try await send(5, operation, id: key) }
             lane.cancel()
             try await ReceiptTests.awaitStage(.interrupted, authority)
             return
         }
-        await #expect(throws: PairingFailure.wrongOperation) { try await send(5, operation, id: key) }
+        await #expect(throws: revoking ? UnitPermission.Refusal.missing : .consumed) { try await send(5, operation, id: key) }
+    }
+
+    /// The owner's request for exactly one order, as Control S-109 prepares it, with `change` applied to its
+    /// envelope and to the record.
+    static func permissionRequest(envelope: RunEnvelope, digest: ArtifactDigest, installation: UUID, notAfter: Date,
+                                  change: (inout [String: Any], inout [String: Any]) -> Void = { _, _ in }) throws -> Data {
+        let permission = UnitPermission(api: UnitPermission.api, grant: UUID(), installation: installation, kind: .simulatorUnit,
+                                        manifestDigest: digest.sha256, envelope: envelope, notAfter: notAfter)
+        var record = try #require(JSONSerialization.jsonObject(with: permission.encoded()) as? [String: Any])
+        var envelope = try #require(record["envelope"] as? [String: Any])
+        change(&envelope, &record)
+        record["envelope"] = envelope
+        return try JSONSerialization.data(withJSONObject: record)
     }
 }
