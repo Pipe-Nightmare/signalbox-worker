@@ -140,6 +140,10 @@ struct NativeReadinessReceiver: Sendable {
         let observation = await observe()
         // Everything below is read after the wait, so a preference, policy or presence set while
         // the observation was out is in this report.
+        await emit(observation, significant: significant, publish: publish)
+    }
+    /// A report on `observation`, judged against this owner's state now. It never waits for one.
+    private func emit(_ observation: ReadinessObservation, significant: Bool, publish: Bool) async {
         if let activeWork {
             if let identity = activeWork() {
                 values = .init(resources: ["active": .init(identity: .init(machine: publisher.source.machine, poolKind: "worker-observation", localResourceID: "active-work"), jobKey: identity)])
@@ -150,6 +154,13 @@ struct NativeReadinessReceiver: Sendable {
             // Sending failure cannot erase local state or turn another observation into idle.
             if publish { try? await onPublication(publication) }
         }
+    }
+    /// What the Studio asks for is answered from the last observation, at once, while the next one
+    /// is still out (B-14): an observation can take a minute, and the frame handlers run one at a
+    /// time. Only a service that has never observed waits for its first.
+    private func answer(publish: Bool) async {
+        if let observed { await emit(observed, significant: true, publish: publish) }
+        else { await sample(significant: true, publish: publish) }
     }
     func perform(_ action: String, payload: Data) async -> Data {
         if action == "battery", payload.count <= 8, let value = try? JSONDecoder().decode(Bool.self, from: payload) {
@@ -169,12 +180,13 @@ struct NativeReadinessReceiver: Sendable {
         case .readinessContext(let context):
             guard context.source == publisher.source else { throw PairingFailure.invalidCandidate }
             policy = context.requirements
-            await sample(significant: true)
+            await answer(publish: true)
         case .requestSnapshot(let source):
             guard source == publisher.source else { throw PairingFailure.invalidCandidate }
-            await sample(significant: true, publish: false)
+            await answer(publish: false)
             guard let latest else { throw ReadinessFailure.unavailable }
             try await onSnapshotResponse(.init(event: latest.event, report: latest.report, inReplyTo: frame.requestID))
+        // The Studio's contact. This Worker's own heartbeat leaves from the link (`ControllerConnection.heartbeat`).
         case .heartbeat: break
         default: throw PairingFailure.wrongOperation
         }

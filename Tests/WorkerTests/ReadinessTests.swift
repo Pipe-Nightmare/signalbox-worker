@@ -111,6 +111,38 @@ private final class Answers: @unchecked Sendable {
     }
     func probeWasRunning(_ name: String) -> Bool? { lock.lock(); defer { lock.unlock() }; return values.last { $0.name == name }?.probeRunning }
 }
+/// Stands in for the link's ten-second wait between heartbeats: each `tick` is ten seconds passing.
+private final class LinkBeat: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: CheckedContinuation<Void, Error>?
+    private var due = 0
+    private var cancelled = false
+    func wait() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()) }
+                else if due > 0 { due -= 1; lock.unlock(); continuation.resume() }
+                else { waiting = continuation; lock.unlock() }
+            }
+        } onCancel: {
+            lock.lock(); cancelled = true; let pending = waiting; waiting = nil; lock.unlock()
+            pending?.resume(throwing: CancellationError())
+        }
+    }
+    func tick() {
+        lock.lock(); let pending = waiting; waiting = nil; if pending == nil { due += 1 }; lock.unlock()
+        pending?.resume()
+    }
+}
+/// Waits up to five seconds for `ready`, then fails the test rather than hanging it.
+@MainActor private func eventually(_ ready: () -> Bool) async -> Bool {
+    for _ in 0..<500 {
+        if ready() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return ready()
+}
 @MainActor private struct ReadinessRegistration: ServiceRegistering {
     var status: ServiceRegistration { .enabled }
     func register() throws {}
@@ -327,6 +359,64 @@ struct ReadinessTests {
         #expect(probe.onMain == 0)
         let after = try JSONDecoder().decode(ReadinessPublication.self, from: await readiness.perform("snapshot", payload: Data()))
         #expect(after.report.blockers.contains(.requirementsUnknown) && after.report.requirements == nil)
+    }
+    /// B-14. The Studio lets a link go after 30 seconds without a frame, and core promises a Worker
+    /// heartbeat every 10. One readiness observation can take a minute (probes of up to 25 seconds
+    /// each, then the lease exchange), and frame handlers run one at a time. Here one observation is
+    /// out for 40 seconds of the link's clock: a heartbeat still leaves every 10, and the Studio's
+    /// context and snapshot request are answered from the last observation while it is out.
+    @Test @MainActor func theLinkHeartbeatsEveryTenSecondsWhileOneObservationTakesForty() async throws {
+        let probe = HeldProbe(holding: false, limit: 60)
+        let readiness = service(probe)
+        readiness.values = ReadinessFixture.values()
+        await readiness.sample()
+        let store = try PairingStore(persistence: MemoryPairingPersistence())
+        let proposal = try store.propose(peer: PairingFixture.peer, binding: Data(repeating: 7, count: 64))
+        let dialer = ControllerFixtureDialer(); dialer.keepsOpen = true
+        let requestID = UUID()
+        dialer.controlBytes = try ControlFrameCodec.encode(ControlFrame(version: .init(major: 1, minor: 1), requestID: UUID(),
+            operation: .readinessContext(.init(source: ReadinessFixture.source, requirements: ReadinessFixture.policy))))
+            + ControlFrameCodec.encode(ControlFrame(requestID: requestID, operation: .requestSnapshot(ReadinessFixture.source)))
+        let owner = PairingService(store: store, dialer: dialer, worker: PairingFixture.worker, identity: PairingFixture.identity(),
+                                   address: ControllerAddress(host: "fixture.invalid", port: 4433))
+        let beat = LinkBeat()
+        owner.heartbeatWait = { try await beat.wait() }
+        owner.onControl = { frame, _ in try await readiness.handleControl(frame) }
+        readiness.onPublication = { try await owner.publish($0) }
+        readiness.onSnapshotResponse = { try await owner.publishSnapshot($0) }
+        defer { owner.shutdown(); readiness.shutdown(); probe.release() }
+        // The observation that takes 40 seconds is out before the link comes up.
+        probe.hold()
+        let observing = Task { await readiness.sample() }
+        await probe.reached(2)
+        _ = await owner.perform("approve", payload: try JSONEncoder().encode(proposal.token))
+        func sent() -> [ControlFrame] { dialer.opened >= 2 ? dialer.first().frames() : [] }
+        func reply() -> ReadinessSnapshot? {
+            sent().lazy.compactMap { frame -> ReadinessSnapshot? in
+                guard case .readinessSnapshot(let snapshot) = frame.operation, snapshot.inReplyTo == requestID else { return nil }
+                return snapshot
+            }.first
+        }
+        func heartbeats() -> [UInt64] {
+            sent().compactMap { frame -> UInt64? in
+                guard case .heartbeat(let sequence) = frame.operation else { return nil }
+                return sequence
+            }
+        }
+        // Answered from the last observation, carrying the context that arrived just before it.
+        #expect(await eventually { reply() != nil })
+        #expect(probe.inside && probe.entered == 2)
+        let answered = reply()
+        #expect(answered?.event.kind == .full && answered?.report.requirements == ReadinessFixture.policy)
+        #expect(answered?.event.values == ReadinessFixture.values())
+        for second in stride(from: 10, through: 40, by: 10) {
+            beat.tick()
+            #expect(await eventually { heartbeats().count == second / 10 }, "no heartbeat by \(second) s")
+            #expect(probe.inside, "the observation ended before \(second) s")
+        }
+        #expect(heartbeats() == [1, 2, 3, 4])
+        probe.release(); await observing.value
+        #expect(probe.entered == 2 && probe.onMain == 0)
     }
     /// One observation is out at a time. A request that arrives while it runs waits for that one
     /// instead of starting its own, and is answered from the service's state as it is when the
