@@ -44,5 +44,5 @@ No open product decision is required to begin the contract-backed walking skelet
 <a name="d-12--what-is-the-smallest-signalbox-worth-using-and-what-waits--resolved"></a>
 - [D-12 · What is the smallest Signalbox worth using, and what waits? — RESOLVED](docs/decisions/D-12.md)
 
-<a name="d-13--should-s-46-close-on-the-workers-own-evidence-and-leave-the-requirements-answer-to-control-s-111"></a>
-- [D-13 · Should S-46 close on the Worker's own evidence and leave the requirements answer to Control S-111?](docs/decisions/D-13.md)
+<a name="d-13--should-s-46-close-on-the-workers-own-evidence-and-leave-the-requirements-answer-to-control-s-111--resolved"></a>
+- [D-13 · Should S-46 close on the Worker's own evidence and leave the requirements answer to Control S-111? — RESOLVED](docs/decisions/D-13.md)
