@@ -21,7 +21,7 @@ there, not here. This record ticks no checklist item below.
 
 | What | Identity |
 |---|---|
-| Worker | first `signalbox-worker` `d18a3f5` (S-44, S-45, B-14); from 18:32 UTC the B-15 fix, `fix/b15-report-clock` `6e84a9c` (tree `127034ba`, pull request #53). Built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build each time |
+| Worker | first `signalbox-worker` `d18a3f5` (S-44, S-45, B-14); from 18:32 UTC the B-15 fix, `fix/b15-report-clock` `6e84a9c` (tree `127034ba`), landed as `a36b5de` (pull request #53). Built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build each time |
 | Installed app | `d18a3f5`: `Signalbox Worker` SHA-256 `96d1f1cfa85522f654dd80ea6ba221bfc3b6eb1e763f8fdd23c9c36666deae59`; `SignalboxWorkerService` SHA-256 `b1d5dda40e0ed3f75ac065f34c983f8f85b332ab43487214507a4a415e7e2b2b`. B-15 build: `Signalbox Worker` `abe74fc57ce90f2498887b702701c3fd3cf7315c8e9ab5a6c9d503f13325dbea`; `SignalboxWorkerService` `68d4ae54916afa5e0b3ae716ed9f4c6cb7ee2a306353799452362594d5f4a27e` |
 | Core | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (the worktree's resolved pin) |
 | Tooling on the MacBook | `claude-config` `6067886`; `scripts/simulator-lease.py` `a19e7211…`, `scripts/worker-unit-executor.py` `9013b620…`, both the pinned digests |

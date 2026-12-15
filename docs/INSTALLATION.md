@@ -254,7 +254,7 @@ What was observed is in [acceptance](ACCEPTANCE.md#paired-macbook-readiness-s-46
    read `enrolled`.
 
 The same evening (18:32 UTC) the MacBook was moved the same way to a build of the B-15 fix
-(`fix/b15-report-clock` `6e84a9c`, readiness published while an observation is out), with a new rollback
+(`fix/b15-report-clock` `6e84a9c`, landed as `a36b5de`, readiness published while an observation is out), with a new rollback
 folder `~/BuildDrive/evidence/signalbox-s46-close2-preinstall-20261215/`. The replaced service binary made
 `--service enrolment` read `renewalRequired`, as S-44 intends; `--service renew` answered `renewed`, and
 the execution record names the new service. No re-pair and no new enrolment were needed.
