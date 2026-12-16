@@ -567,6 +567,55 @@ private final class Box<T>: @unchecked Sendable {
         #expect(cache.snapshot().staging == 0 && scratch.untouched)
     }
 
+    /// B-25: each export seals the product with its own intake registration, so a later run of the same tree streams a
+    /// manifest the Worker already holds under another seal. Sent in full and validated, it replaces the older object;
+    /// offered without bytes, used by an attempt, or not matching its offer, it is refused and the held object kept.
+    @Test func aReExportOfAHeldManifestSentInFullReplacesItUnlessInUse() throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let package = try ArtifactPackageFixture.makePackage()
+        let digest = package.offer.manifestDigest
+        func streamed(_ sent: Package, offer: ArtifactOffer? = nil) throws -> ArtifactAdmission {
+            let active = receiver(cache)
+            do {
+                #expect(try active.begin(sent.header, offer: offer ?? sent.offer, alwaysStream: true) == nil)
+                try stream(sent, to: active, members: 0..<sent.header.members.count)
+                return try active.finish()
+            } catch { active.abort(); throw error }
+        }
+        _ = try #require(try ArtifactPackageFixture.send(package, to: receiver(cache)))
+        let reexported = try ArtifactPackageFixture.makePackage(seal: { $0["registration"] = "next-intake-registration" })
+        #expect(reexported.offer.manifestDigest == digest && reexported.offer.provenanceDigest != package.offer.provenanceDigest)
+        // Without bytes, another seal is still refused and the held object is untouched.
+        #expect(refusal { try receiver(cache).begin(reexported.header, offer: reexported.offer) } == ArtifactRefusal(.provenance))
+        #expect(cache.lookup(digest)?.record.provenanceDigest == package.offer.provenanceDigest)
+        // A re-export whose seal is not the one its offer names is refused before anything is held.
+        #expect(refusal { try streamed(reexported, offer: package.offer) } == ArtifactRefusal(.provenance))
+        // In use by an attempt, the held object is never replaced under it.
+        #expect(cache.pin(digest, owner: "attempt"))
+        #expect(refusal { try streamed(reexported) } == ArtifactRefusal(.provenance))
+        #expect(cache.lookup(digest)?.record.provenanceDigest == package.offer.provenanceDigest)
+        cache.unpin(digest, owner: "attempt")
+        // Sent in full and validated against its offer, the re-export replaces it: one object, under the new seal.
+        let replaced = try streamed(reexported)
+        #expect(!replaced.alreadyCached && replaced.record.provenanceDigest == reexported.offer.provenanceDigest)
+        let object = try #require(cache.lookup(digest))
+        #expect(object.record.provenanceDigest == reexported.offer.provenanceDigest)
+        #expect(try Data(contentsOf: object.package.appendingPathComponent("seal.json")) == reexported.sealBytes)
+        // The same export sent again is the held object.
+        #expect(try streamed(reexported).alreadyCached)
+        // A re-export with a changed byte is refused and leaves the held object as it was.
+        let tampered = try ArtifactPackageFixture.makePackage(seal: { $0["registration"] = "tampered-registration" })
+        let changed = receiver(cache)
+        #expect(try changed.begin(tampered.header, offer: tampered.offer, alwaysStream: true) == nil)
+        let first = tampered.header.members[0], data = try #require(tampered.bytes(first.path))
+        var altered = data
+        altered[altered.startIndex] ^= 1
+        #expect(refusal { try changed.chunk(member: first.path, offset: 0, bytes: altered) } == ArtifactRefusal(.contentMismatch, path: first.path))
+        #expect(cache.lookup(digest)?.record.provenanceDigest == reexported.offer.provenanceDigest)
+        #expect(cache.snapshot().objects.count == 1 && cache.snapshot().staging == 0 && scratch.untouched)
+    }
+
     @Test func credentialsAndPrivateKeysNeverEnterTheCache() throws {
         let scratch = try Scratch()
         let cache = try ArtifactCache(root: scratch.cacheRoot)
