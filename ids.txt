@@ -11,3 +11,4 @@ B-20	2026-12-16T15:32:25Z	gregsMacStudio-58204-37234486	S12-HEADER: unit-remote 
 B-21	2026-12-16T15:36:36Z	gregsMacStudio-78614-211432446	S12-HEADER: started attempt with no recorded process never reconciled; simulator claim held
 B-22	2026-12-16T15:38:28Z	gregsMacStudio-87943-3092610939	ARENA: Worker execution folder outside the runner's required adhoc root; MacBook refuses every unit
 B-23	2026-12-16T18:16:56Z	gregsMacStudio-26016-2259421972	CLOCK: adapter authority clock MONOTONIC_RAW (adopt)
+B-24	2026-12-16T18:17:02Z	gregsMacStudio-27084-1899925600	CLOCK: refused attempt never handed back to Control
