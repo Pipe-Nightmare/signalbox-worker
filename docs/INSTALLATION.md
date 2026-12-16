@@ -273,9 +273,18 @@ of each directory. The shared `evidence` parent receives no attribute.
 | Relative directory | Purpose |
 |---|---|
 | `SignalboxWorker/cache` | Artifact cache. The cache owner retains its own lock and pins. |
-| `SignalboxWorker/arena` | Disposable attempt work |
 | `evidence/SignalboxWorker` | Retained results and logs |
 | `SignalboxWorker/journal` | Private recovery state across launches |
+
+The working folder for attempts is not under BuildDrive. The verifier's execution
+adapter accepts only a canonical, private folder strictly beneath
+`~/Build.noindex/DerivedData/adhoc/` on the home folder's own volume, and refuses any
+other as `roots` before a test starts (B-22). The helper therefore uses
+`~/Build.noindex/DerivedData/adhoc/signalbox-worker`, created `0700` with the `arena`
+role attribute. Each level is reached without following a link and must be this
+user's and on the home volume; a missing level is made, an existing one is never
+changed. Until B-22 it was `SignalboxWorker/arena` under BuildDrive, which the adapter
+refused on every order; that folder is no longer used and is left as it is.
 
 The signed local client’s `--service probe` session reports only the first three
 locations under `storage`. An omitted path means unavailable. The client cannot

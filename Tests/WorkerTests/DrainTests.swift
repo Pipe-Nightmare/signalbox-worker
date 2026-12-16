@@ -150,7 +150,7 @@ private struct Alone {
 
     @Test @MainActor func localModeSurvivesRestartAndRemoteTrafficCannotResumeIt() async throws {
         let scratch = try Scratch()
-        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+        let storage = WorkerStorage.scratch(URL(fileURLWithPath: try scratch.directory()))
         do {
             let first = try LocalControlFixture(storage)
             let paused = try #require(first.owner.localControl("pause"))
@@ -190,7 +190,7 @@ private struct Alone {
 
     @Test @MainActor func replayHoldsTheServiceUntilAllReceiptCheckpointsSettle() throws {
         let scratch = try Scratch()
-        let fixture = try LocalControlFixture(WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.directory())))
+        let fixture = try LocalControlFixture(WorkerStorage.scratch(URL(fileURLWithPath: scratch.directory())))
         let drain = try #require(fixture.owner.drain)
         try #require(drain.beginReplay())
         try #require(drain.beginReplay())

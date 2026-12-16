@@ -204,7 +204,7 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         let steps = try AdmissionFixture.transcript("cancelled").exchanges
         let old = AdmissionFixture.binding(steps[0].step), next = AdmissionFixture.binding(steps[1].step)
         for (queued, exchanges) in [(false, replay.confirmed), (true, replay.neighbour)] {
-            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+            let storage = WorkerStorage.scratch(URL(fileURLWithPath: try scratch.directory()))
             let directory = try #require(storage.journal).path
             let first = LifetimeBackend(4242, exchanges.prefix(1))
             let admission = AdmissionCoordinator(source: AdmissionFixture.source, open: { first })
@@ -255,6 +255,79 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
             #expect(following.position == (queued ? 2 : nil))
             #expect(second.remaining == 0)
             print("Recovered earlier reservation after blocked shutdown and retry. Next:", following.state, following.position as Any)
+        }
+    }
+
+    /// B-21: S-12's seventh attempt ended when the adapter refused before any test process started. The
+    /// attempt was started, recorded no process and kept its simulator claim; reconciling never treated it as
+    /// over, so neither a restart nor the owner's departure gave the simulator back.
+    @Test @MainActor func aStartedAttemptThatRecordedNoProcessIsRecoveredOnceItsOwnerIsGone() async throws {
+        let scratch = try Scratch()
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let replay = try JSONDecoder().decode(RecoveryTranscript.self, from: Data(contentsOf: repo.appendingPathComponent("Resources/Fixtures/recovery.json")))
+        let exchanges = replay.confirmed
+        // The backend's own acquire and its own `reconciled` answer to the prior owner's claim.
+        try #require(exchanges.count == 6)
+        let steps = try AdmissionFixture.transcript("cancelled").exchanges
+        let old = AdmissionFixture.binding(steps[0].step), label = steps[1].step.label
+        let storage = WorkerStorage.scratch(URL(fileURLWithPath: try scratch.directory()))
+        let directory = try #require(storage.journal).path
+        let first = LifetimeBackend(4242, exchanges.prefix(1))
+        let admission = AdmissionCoordinator(source: AdmissionFixture.source, open: { first })
+        let answer = admission.handle(.init(binding: old, sequence: 1, action: .acquire(label: label)),
+                                      requestID: UUID(), origin: .controller)
+        try #require(answer.state == .admitted)
+        let grant = try #require(admission.priorGrant(for: old))
+        do {
+            let previous = try supervisor(directory)
+            try #require(previous.begin(old.attempt, binding: old, manifestDigest: "fixture", grant: grant) == nil)
+            // What PartitionExecutor.run does after a refusal: no result, cleanup unconfirmed, the claim still held.
+            #expect(previous.complete(old.attempt, .infrastructureInconclusive) == nil)
+            previous.cleanup(old.attempt, confirmed: false, released: false)
+            // While its owner is this very service nothing is decided: the adapter it asked may still be there.
+            let live = previous.reconcile(.init(release: { _ in Issue.record("Released under a live owner"); return true }))
+            #expect(live.quarantined && live.attempts.map(\.claim) == [.held] && live.attempts.map(\.recordedProcesses) == [0])
+        }
+        let processes = RecordedProcesses()
+        let owner = OwnedProcessRecord(processID: Fixture.localOwner.processID, startMicroseconds: Fixture.localOwner.startNanoseconds / 1000)
+        processes.set(owner, .running)
+        let service = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner, processes: processes)
+        let restarted = try #require(service.supervisor)
+        let restored = try #require(restarted.journaled.first)
+        #expect(restored.started && restored.processes.isEmpty && restored.claim == .stranded && restored.cleanup == .unconfirmed)
+        let second = LifetimeBackend(4243, exchanges[3...3])
+        let current = AdmissionCoordinator(source: AdmissionFixture.source, open: { second })
+        // The earlier service's process is still running on this boot: still nothing is given back.
+        await service.recover(cache: nil, admission: current)
+        #expect(!service.canAdmit && second.remaining == 1 && restarted.report.attempts.map(\.claim) == [.stranded])
+        // Once it is gone, the normal recovery path asks the backend to reconcile and confirms cleanup.
+        processes.set(owner, .gone)
+        await service.recover(cache: nil, admission: current)
+        let settled = restarted.report, journaled = try #require(restarted.journaled.first)
+        #expect(second.remaining == 0)
+        #expect(journaled.claim == .released && journaled.cleanup == .confirmed && settled.attempts.isEmpty)
+        #expect(!settled.quarantined && service.canAdmit && processes.stopRequests.isEmpty)
+        // A process number reused by another process is the earlier owner gone, too; one the kernel cannot read is not.
+        for (state, gone) in [(OwnedProcessState.replaced, true), (.unknown, false)] {
+            let other = try Scratch()
+            let place = WorkerStorage.scratch(URL(fileURLWithPath: try other.directory()))
+            let journal = try #require(place.journal).path
+            let earlier = LifetimeBackend(4242, exchanges.prefix(1))
+            let coordinator = AdmissionCoordinator(source: AdmissionFixture.source, open: { earlier })
+            try #require(coordinator.handle(.init(binding: old, sequence: 1, action: .acquire(label: label)),
+                                            requestID: UUID(), origin: .controller).state == .admitted)
+            do {
+                let previous = try supervisor(journal)
+                try #require(previous.begin(old.attempt, binding: old, manifestDigest: "fixture", grant: try #require(coordinator.priorGrant(for: old))) == nil)
+                _ = previous.complete(old.attempt, .infrastructureInconclusive)
+                previous.cleanup(old.attempt, confirmed: false, released: false)
+            }
+            let seen = RecordedProcesses()
+            seen.set(owner, state)
+            let later = try ServiceAuthority(storage: place, owner: Fixture.restartedOwner, processes: seen)
+            let backend = LifetimeBackend(4243, exchanges[3...3])
+            await later.recover(cache: nil, admission: AdmissionCoordinator(source: AdmissionFixture.source, open: { backend }))
+            #expect(later.canAdmit == gone && backend.remaining == (gone ? 0 : 1), "\(state)")
         }
     }
 
@@ -1112,7 +1185,7 @@ extension RecoveryTests {
 
     @Test @MainActor func aFailedWriteNeverExtendsAnAttempt() throws {
         let scratch = try Scratch()
-        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+        let storage = WorkerStorage.scratch(URL(fileURLWithPath: try scratch.directory()))
         let directory = try #require(storage.journal).path
         let clock = FixtureClock()
         let service = try ServiceAuthority(storage: storage, owner: Fixture.localOwner, clock: clock)
@@ -1152,10 +1225,10 @@ extension RecoveryTests {
         #expect(local.processID == getpid())
         #expect(local.startNanoseconds / 1000 == OwnedProcessInspector.record(of: getpid())?.startMicroseconds)
         #expect(throws: JournalFailure.storage) {
-            try ServiceAuthority(storage: WorkerStorage(buildDrive: URL(fileURLWithPath: "/")), owner: local)
+            try ServiceAuthority(storage: WorkerStorage.scratch(URL(fileURLWithPath: "/")), owner: local)
         }
         for expire in [false, true] {
-            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: try scratch.directory()))
+            let storage = WorkerStorage.scratch(URL(fileURLWithPath: try scratch.directory()))
             try await pairedReplay(storage, clock: FixtureClock(), expire: expire)
             let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner)
             let restored = try #require(restarted.supervisor?.journaled.first)

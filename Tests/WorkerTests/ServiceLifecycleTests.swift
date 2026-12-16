@@ -78,6 +78,32 @@ private struct PermissionBench {
     }
 }
 
+extension WorkerStorage {
+    /// Storage for a test: the drive itself stands in for the home folder, so the working folder is made
+    /// beneath it and no test writes into this Mac's own arena root.
+    static func scratch(_ drive: URL) -> WorkerStorage {
+        WorkerStorage(buildDrive: drive, home: ArtifactTree.canonical(drive.path).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? drive)
+    }
+}
+
+/// Whether the pinned adapter script is installed on this Mac with the pinned bytes.
+enum PinnedAdapter {
+    static var installed: Bool {
+        let script = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude").appendingPathComponent(UnitExecutorPin.script)
+        return (try? UnitExecutorChild.sha256(script)) == UnitExecutorPin.sourceHash
+    }
+}
+
+/// An owner that declines every question, remembering which it was asked.
+private final class DecliningOwner: UnitRunOwner, @unchecked Sendable {
+    struct Declined: Error {}
+    private(set) var questions: [String] = []
+    func currentExecution(for binding: AdmissionBinding) throws -> UnitRunAuthorization { questions.append("currentExecution"); throw Declined() }
+    func currentAdmission(for binding: AdmissionBinding) throws -> Data { questions.append("currentAdmission"); throw Declined() }
+    func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool { questions.append("recordProcess"); return false }
+    func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool { questions.append("finishExecution"); throw Declined() }
+}
+
 private final class StorageScratch {
     let root: URL
     let drive: URL
@@ -98,7 +124,7 @@ struct ServiceLifecycleTests {
         let scratch = try StorageScratch()
         let link = scratch.root.appendingPathComponent("configured")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: scratch.drive)
-        let storage = WorkerStorage(buildDrive: link)
+        let storage = WorkerStorage.scratch(link)
         let roots = [storage.cache, storage.arena, storage.evidence, storage.journal].compactMap { $0?.path }
         #expect(Set(roots).count == 4)
         #expect(roots.allSatisfy { $0.hasPrefix(scratch.drive.path + "/") })
@@ -112,7 +138,7 @@ struct ServiceLifecycleTests {
         let digest = package.offer.manifestDigest
         _ = try #require(try ArtifactPackageFixture.send(package, to: receiver))
         #expect(cache.pin(digest, owner: "active"))
-        let restarted = WorkerStorage(buildDrive: link)
+        let restarted = WorkerStorage.scratch(link)
         #expect(restarted.locations == storage.locations && restarted.journal == journal)
         #expect(cache.isPinned(digest) && cache.lookup(digest) != nil)
 
@@ -136,7 +162,7 @@ struct ServiceLifecycleTests {
         let sentinel = sibling.appendingPathComponent("keep")
         try Data("unchanged".utf8).write(to: sentinel)
         let missing = scratch.root.appendingPathComponent("missing")
-        let unavailable = WorkerStorage(buildDrive: missing)
+        let unavailable = WorkerStorage.scratch(missing)
         let snapshot = ServiceSupervisor(storage: unavailable) {}.state()
         #expect(snapshot.storage == WorkerStorageLocations(cache: nil, arena: nil, evidence: nil))
         #expect(unavailable.journal == nil && !fm.fileExists(atPath: missing.path))
@@ -146,22 +172,61 @@ struct ServiceLifecycleTests {
         try fm.createDirectory(at: foreign, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let linked = scratch.drive.appendingPathComponent("evidence")
         try fm.createSymbolicLink(at: linked, withDestinationURL: sibling)
-        let refused = WorkerStorage(buildDrive: scratch.drive)
-        #expect(refused.locations == unavailable.locations && refused.journal == nil)
+        let refused = WorkerStorage.scratch(scratch.drive)
+        // The working folder is not beneath the drive's SignalboxWorker folder, so only the drive's own roots are refused.
+        #expect(refused.cache == nil && refused.evidence == nil && refused.journal == nil && refused.arena != nil)
         #expect(try fm.contentsOfDirectory(atPath: foreign.path).isEmpty)
 
         let other = scratch.root.appendingPathComponent("another")
         try fm.createDirectory(at: other, withIntermediateDirectories: false)
-        let owned = WorkerStorage(buildDrive: other)
+        let owned = WorkerStorage.scratch(other)
         let arena = try #require(owned.arena)
         try fm.moveItem(at: arena, to: scratch.root.appendingPathComponent("saved"))
         try fm.createSymbolicLink(at: arena, withDestinationURL: sibling)
-        let partial = WorkerStorage(buildDrive: other)
+        let partial = WorkerStorage.scratch(other)
         #expect(partial.arena == nil && partial.cache != nil && partial.evidence != nil && partial.journal != nil)
         #expect(try fm.contentsOfDirectory(atPath: sibling.path) == ["keep"])
         let saved = try String(contentsOf: sentinel, encoding: .utf8)
         #expect(saved == "unchanged")
         print("Sibling sentinel", saved)
+    }
+
+    /// B-22: the working folder this service hands the verifier's execution adapter is one the adapter
+    /// accepts. This asks the pinned adapter itself (claude-config `worker-unit-executor.py` at
+    /// `UnitExecutorPin.sourceHash`, run from the prepared engine), not a copy of its rule, so it runs only
+    /// where that adapter is installed; elsewhere it is skipped. The folder the service used before,
+    /// `SignalboxWorker/arena` under the canonical BuildDrive, is refused as `roots` before anything is
+    /// asked. The folder `WorkerStorage.arena` now selects passes that check, and the adapter goes on to ask
+    /// the owner for the run, which this owner declines.
+    @Test(.enabled(if: PinnedAdapter.installed)) @MainActor func theWorkingFolderIsOneThePinnedAdapterAccepts() throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let name = "signalbox-worker-test-" + UUID().uuidString.lowercased()
+        let arena = try #require(WorkerStorage.arena(home: home, name: name), "no internal arena root on this Mac")
+        defer { ArtifactTree.remove(arena.path) }
+        #expect(arena.path == home.path + "/Build.noindex/DerivedData/adhoc/" + name)
+        var info = stat()
+        #expect(lstat(arena.path, &info) == 0 && info.st_mode & 0o777 == 0o700 && info.st_uid == getuid())
+        let scratch = try StorageScratch()
+        let earlier = scratch.drive.appendingPathComponent("SignalboxWorker/arena", isDirectory: true)
+        try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let evidence = try #require(WorkerStorage.scratch(scratch.drive).evidence)
+        let owner = try ServiceAuthority.localOwner(UnitExecutionFixture.localOwner.machine)
+        let child = UnitExecutorChild(open: { try UnitExecutorChild.launch(owner: { .enrolled }) }, timeout: 60, exitGrace: 5)
+        defer { child.close() }
+        let binding = UnitExecutionFixture.binding(), asked = DecliningOwner()
+        func outcome(_ folder: URL) -> UnitAdapterFailure? {
+            do { _ = try child.run(binding, owner: asked, localOwner: owner, roots: .init(arena: folder, evidence: evidence)); return nil }
+            catch { return error as? UnitAdapterFailure }
+        }
+        let before = outcome(earlier)
+        try #require(before != .unavailable(.notPrepared), "no engine prepared: run worker-unit-executor.py prepare")
+        #expect(before == .refused(.init(reason: .roots, detail: nil)) && asked.questions.isEmpty)
+        let now = outcome(arena)
+        guard case .refused(let refusal) = now else { Issue.record("expected a refusal after the roots check, got \(String(describing: now))"); return }
+        #expect(refusal.reason == .adapter && asked.questions == ["currentExecution"])
+        // Declined before anything was made: the folder is still empty.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: arena.path).isEmpty)
+        print("Pinned adapter:", "earlier folder", String(describing: before), "selected folder", refusal.reason.rawValue, refusal.detail ?? "")
     }
 
 
@@ -251,7 +316,7 @@ struct ServiceLifecycleTests {
     @Test @MainActor func theOwnerAsksThroughTheSignedClientAndTheReplyNamesNothingPrivate() async throws {
         let scratch = try StorageScratch()
         let bench = PermissionBench(directory: scratch.root.appendingPathComponent("owner"))
-        let storage = WorkerStorage(buildDrive: scratch.drive)
+        let storage = WorkerStorage.scratch(scratch.drive)
         let authority = try ServiceAuthority(storage: storage, owner: UnitExecutionFixture.localOwner, permissions: bench.store)
         let supervisor = ServiceSupervisor(storage: storage) {}
         let registrar = FakeRegistration()
@@ -287,7 +352,7 @@ struct ServiceLifecycleTests {
         try Data(repeating: 32, count: UnitPermission.byteLimit + 1).write(to: requestFile)
         #expect(ServiceCommandOptions.request(requestFile.path) == nil && ServiceCommandOptions.request(scratch.root.path) == nil)
         let other = try StorageScratch()
-        let unconfigured = try ServiceAuthority(storage: WorkerStorage(buildDrive: other.drive), owner: UnitExecutionFixture.localOwner)
+        let unconfigured = try ServiceAuthority(storage: WorkerStorage.scratch(other.drive), owner: UnitExecutionFixture.localOwner)
         #expect(unconfigured.permission("status") == PermissionReport(state: .none, refusal: .storage))
         print("PERMISSION_CLIENT", reply)
     }
@@ -377,7 +442,7 @@ struct ServiceLifecycleTests {
 
     @Test @MainActor func genuineAuthenticatedXPCSharesSupervisorAcrossReconnections() async throws {
         let scratch = try StorageScratch()
-        let storage = WorkerStorage(buildDrive: scratch.drive)
+        let storage = WorkerStorage.scratch(scratch.drive)
         let fixture = try LocalControlFixture(storage)
         let supervisor = fixture.local
         let binding = UnitExecutionFixture.binding()
@@ -450,7 +515,7 @@ struct ServiceLifecycleTests {
     }
     @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {
         let scratch = try StorageScratch()
-        let fixture = try LocalControlFixture(WorkerStorage(buildDrive: scratch.drive))
+        let fixture = try LocalControlFixture(WorkerStorage.scratch(scratch.drive))
         let delegate = WorkerServiceListener(supervisor: fixture.local)
         #expect(fixture.owner.localControl("pause")?.phase == .paused)
         for wrongClient in [true, false] {

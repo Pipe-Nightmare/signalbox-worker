@@ -18,6 +18,11 @@ struct ServiceWork: Codable, Equatable, Sendable {
     let title: String?
     let stage: Stage
     var verdict: ExecutionVerdict? = nil
+    /// Why an attempt ended without a result: the executor's refusal code and, for an adapter refusal, the
+    /// check the adapter named and its path-free reason text (B-20). Nil while work runs or after a result.
+    var refusal: String? = nil
+    var adapterRefusal: String? = nil
+    var adapterDetail: String? = nil
 }
 
 struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
@@ -608,7 +613,9 @@ struct PermissionReport: Codable, Equatable, Sendable {
             defer { if running?.attempt == attempt { running = nil } }
             do { result = try await started.value }
             catch {
-                latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify)
+                let report = executor.status
+                latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify,
+                                     refusal: report.refusal, adapterRefusal: report.adapterRefusal, adapterDetail: report.adapterDetail)
                 // An adapter refusal may leave a reservation but no result.
                 outbox.async { drain.collectionSettled(for: attempt, uploading: false) }
                 throw error

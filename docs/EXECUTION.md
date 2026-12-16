@@ -199,7 +199,7 @@ breaks the dialogue.
 | | When | What follows |
 |---|---|---|
 | Unavailable | The script is absent or its bytes are not the pinned ones (the refusal names the digest found and the one expected), it cannot be started, or it leaves with exit 3 before writing anything: no engine prepared on this host, or a file its table names differs. | Nothing was started and no question was asked. Not a failed run: see below. The next order looks again, so a host prepared later needs no restart. |
-| Refused | The adapter's own `refused` line. | The seam's thrown error. The dialogue is intact and the same process takes the next order. |
+| Refused | The adapter's own `refused` line. | The seam's thrown error. The dialogue is intact and the same process takes the next order. The check it named (`owner`, `roots`, `configuration`, `adapter` or `oversized`) and its path-free reason text are kept in the execution report (`adapterRefusal`, `adapterDetail`) and in the service status's `work` beside the refusal code, so `--service status` says which check refused (B-20). |
 | Broken | Any break above, or the child leaving at any other time or with any other code. | Both pipes are closed and that child is never asked again; no second one is started for the life of the service, so two adapters never answer to one owner. |
 
 A broken dialogue is ended by closing the pipes and never by a signal. The adapter stops

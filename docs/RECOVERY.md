@@ -188,8 +188,12 @@ What is never done:
 - a process that does not lead its own group, another user's process, the kernel,
   launchd and this service are never signalled;
 - a process recorded before this Mac itself restarted is not looked up at all;
-- an attempt that recorded no process gives nothing to confirm, so its cleanup is never
-  confirmed here;
+- an attempt that recorded no process gives nothing to confirm while its owner may still
+  be running it, so its cleanup is not confirmed by the service that owns it. Once that
+  owner is gone (an earlier boot, or its recorded process number now names no process
+  or another one), the adapter it started went with it, and the attempt is settled like
+  any other: the earlier claim goes through the backend's `reconcile` above (B-21). An
+  owner the kernel cannot read is not called gone;
 - nothing is found by name.
 
 ## Limits
