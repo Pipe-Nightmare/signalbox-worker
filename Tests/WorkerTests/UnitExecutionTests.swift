@@ -104,6 +104,37 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         #expect(!matches(["UnitTests/UnitTests"], attempt: "local2"))
     }
 
+    /// claude-config B-121: the one rewrite the adapter may make to the installed configuration is recorded beside the
+    /// invocation, and only its exact shape is accepted.
+    @Test func anInvocationRecordMayCarryOnlyTheAdaptersRuntimeRewrite() throws {
+        let mount = "/private/var/run/com.apple.security.cryptexd/mnt/"
+        let tail = "/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/lib/libMainThreadChecker.dylib"
+        let from = mount + "com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.88tmec" + tail
+        let to = mount + "com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.Voc2Gd" + tail
+        func record(_ rewrite: Any?) throws -> Data {
+            var object: [String: Any] = ["xctestrun": "/arena/local1/Install/Plan.xctestrun", "arena": "/arena/local1",
+                "simulator": "fixture-simulator", "result": "/evidence/local1/test.xcresult", "configuration": "Unit",
+                "suites": ["UnitTests/UnitTests"]]
+            if let rewrite { object["runtimeRewrite"] = rewrite }
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        func matches(_ rewrite: Any?) throws -> Bool {
+            PartitionExecutor.matchesInvocation(try record(rewrite), arena: URL(fileURLWithPath: "/arena/local1"),
+                result: URL(fileURLWithPath: "/evidence/local1/test.xcresult"), simulator: "fixture-simulator",
+                configuration: "Unit", planPath: "Plan.xctestrun", suites: ["UnitTests/UnitTests"])
+        }
+        #expect(try matches(nil))
+        #expect(try matches(["from": from, "to": to, "entries": 2]))
+        let refused: [Any] = [
+            ["from": from, "to": from, "entries": 2], ["from": from, "to": to, "entries": 0], ["from": from, "to": to, "entries": true],
+            ["from": from, "to": to, "entries": 1.5], ["from": from, "to": to], ["from": from, "to": to, "entries": 2, "extra": "x"],
+            ["from": "/usr/lib/libMainThreadChecker.dylib", "to": to, "entries": 1], ["from": from, "to": "/tmp/x.simruntime/Contents/Resources/RuntimeRoot/usr/lib/libMainThreadChecker.dylib", "entries": 1],
+            ["from": from, "to": mount + "a/../b.simruntime/Contents/Resources/RuntimeRoot/usr/lib/libMainThreadChecker.dylib", "entries": 1],
+            "rewritten", [from, to],
+        ]
+        for value in refused { #expect(try !matches(value), "\(value)") }
+    }
+
     private func prepare(_ scratch: Scratch, script: Script = .init(tests: Fixture.passing), package: Package? = nil,
                        binding: AdmissionBinding = Fixture.binding(),
                        capabilities: @escaping @Sendable () -> WorkerCapabilities? = { ArtifactPackageFixture.capabilities }) throws -> Ready {

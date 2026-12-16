@@ -504,11 +504,24 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
     static func matchesInvocation(_ bytes: Data, arena: URL, result: URL, simulator: String,
                                   configuration: String, planPath: String, suites: [String]) -> Bool {
         guard var fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-              let selected = fields.removeValue(forKey: "suites") as? [String], selected == suites,
-              let strings = fields as? [String: String] else { return false }
+              let selected = fields.removeValue(forKey: "suites") as? [String], selected == suites else { return false }
+        // claude-config B-121: the adapter records the one rewrite it may make to the installed configuration, the
+        // inserted main thread checker moved from the producer's runtime mount to this Mac's. Only that shape passes.
+        if let rewrite = fields.removeValue(forKey: "runtimeRewrite"), !isRuntimeRewrite(rewrite) { return false }
+        guard let strings = fields as? [String: String] else { return false }
         return strings == ["xctestrun": arena.appendingPathComponent("Install/" + planPath).path,
                            "simulator": simulator, "arena": arena.path, "result": result.path,
                            "configuration": configuration]
+    }
+
+    static func isRuntimeRewrite(_ value: Any) -> Bool {
+        guard let record = value as? [String: Any], Set(record.keys) == ["from", "to", "entries"],
+              let from = record["from"] as? String, let to = record["to"] as? String, from != to,
+              let count = record["entries"] as? NSNumber, CFGetTypeID(count) != CFBooleanGetTypeID(),
+              count.doubleValue == Double(count.intValue), (1...64).contains(count.intValue) else { return false }
+        let mount = "/private/var/run/com.apple.security.cryptexd/mnt/"
+        let checker = ".simruntime/Contents/Resources/RuntimeRoot/usr/lib/libMainThreadChecker.dylib"
+        return [from, to].allSatisfy { $0.hasPrefix(mount) && $0.hasSuffix(checker) && $0.count <= 1024 && !$0.contains("/../") && !$0.contains("//") }
     }
 
     /// The adapter's own finish for an attempt that started no test: stop the one simulator it reserved, then ask
