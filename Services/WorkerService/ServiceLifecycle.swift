@@ -616,6 +616,13 @@ struct PermissionReport: Codable, Equatable, Sendable {
                 let report = executor.status
                 latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify,
                                      refusal: report.refusal, adapterRefusal: report.adapterRefusal, adapterDetail: report.adapterDetail)
+                // No test ran, so no evidence will follow: the controller is told why, instead of renewing the attempt
+                // until its deadline (B-24). After a test may have started it is not told this; its place stays held.
+                if report.beforeAnyTest == true {
+                    try? (self.transport ?? transport).refuse(.init(orderID: context.orderID, attempt: attempt,
+                        refusal: report.refusal ?? ExecutionRefusal.adapter.code, adapterRefusal: report.adapterRefusal,
+                        detail: report.adapterDetail, cleanupConfirmed: report.cleanupConfirmed == true))
+                }
                 // An adapter refusal may leave a reservation but no result.
                 outbox.async { drain.collectionSettled(for: attempt, uploading: false) }
                 throw error

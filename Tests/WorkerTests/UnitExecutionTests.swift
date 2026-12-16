@@ -1266,12 +1266,21 @@ extension UnitExecutionTests {
         if mode == .unavailable {
             await #expect(throws: ExecutionRefusal.adapterUnavailable) { try await task.value }
             try await settled(uploads: 0)
-            #expect(simulator.stopped.isEmpty)
             #expect(service.work?.verdict == .unableToVerify)
             // The service's status keeps why, not only that the attempt gave no result (B-20).
             #expect(service.work?.refusal == "adapterUnavailable" && service.work?.adapterRefusal == nil)
-            try await request(4, .release(ticket: ticket))
+            // No test ran: the Worker gave the reservation back itself and told the controller so, with the
+            // refusal's category, instead of leaving it to renew an attempt that will never send evidence (B-24).
+            #expect(simulator.stopped == [UUID(uuidString: binding.resource.localResourceID)!])
             #expect(admission.snapshot().records.last?.state == .released)
+            var told: AttemptRefusalReport?
+            for _ in 0..<500 {
+                for frame in dialer.first().frames() { if case .attemptRefused(let report) = frame.operation { told = report } }
+                if told != nil { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(told == AttemptRefusalReport(orderID: key, attempt: binding.attempt, refusal: "adapterUnavailable",
+                                                 cleanupConfirmed: true))
             return
         }
         if pausing {

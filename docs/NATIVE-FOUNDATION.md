@@ -6,7 +6,7 @@ The Worker can show supplied work in a native menu without admitting or executin
 
 `./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s01"` invokes the canonical native verifier. It builds the actual app and runs app-hosted Swift Testing, including native renders and compiled translations. The scheme lists its test target directly; there is no separate test plan, package-only suite or pointer-driving UI target.
 
-Core is a remote Swift package pinned to `e3fd520270a60af1282e7fd131a830fd89679cf7` in the Xcode project and resolved package record (B-19: Core B-03, the 4 MiB + 64 KiB frame that carries a whole manifest). `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
+Core is a remote Swift package pinned to `dd4ced11a856fa1006ea369d25df73e346be1bed` in the Xcode project and resolved package record (B-24: Core B-04, the `attemptRefused` report a Worker sends for an ordered attempt that ended before any test; on Core B-03's 4 MiB + 64 KiB frame that carries a whole manifest). `Dependencies.json` records the same identity. No sibling checkout or copied wire models are used. The initial deployment target is macOS 14, matching Core. The local development bundle identifier is `com.signalbox.worker`; the app and tests inherit the established local Control development team. This is neither a service install nor signed two-host rollout acceptance.
 
 ## Launch and export
 

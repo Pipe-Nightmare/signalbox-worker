@@ -215,6 +215,15 @@ private struct AskThenUnavailable: UnitRunning {
     }
 }
 
+/// A runner whose adapter launched a test process, had it recorded, then refused: a test may have run.
+private struct RecordThenRefuse: UnitRunning {
+    func run(_ binding: AdmissionBinding, owner: any UnitRunOwner, localOwner: QualifiedProcessIdentity, roots: ExecutionRoots) throws -> UnitRunRecord {
+        _ = try owner.currentExecution(for: binding)
+        _ = owner.recordProcess(.init(processID: 4242, startMicroseconds: 7), for: binding)
+        throw UnitAdapterFailure.refused(.init(reason: .adapter, detail: "trusted execution changed"))
+    }
+}
+
 /// A runner whose adapter refused with its own reason before it asked anything.
 private struct Refusing: UnitRunning {
     let refusal: UnitAdapterRefusal
@@ -362,8 +371,8 @@ private struct Refusing: UnitRunning {
             catch { return error as? UnitAdapterFailure }
         }
         #expect(UnitExecutorPin.script == "scripts/worker-unit-executor.py" && UnitExecutorPin.contract == "verifier-unit-executor-v3")
-        #expect(UnitExecutorPin.sourceHash == "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5")
-        #expect(UnitExecutorPin.revision == "78e66c1df763e8c4659e0eb859c42b6923b7268d")
+        #expect(UnitExecutorPin.sourceHash == "cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae")
+        #expect(UnitExecutorPin.revision == "a1bea3aaa4ab20b370709443cf3762b83b78afc6")
         // No script, a directory in its place, and a file too large to be the script: nothing to hash, nothing started.
         #expect(refusal() == .unavailable(.scriptAbsent))
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)
@@ -576,6 +585,7 @@ private struct Refusing: UnitRunning {
     private func refused(_ ready: Ready) -> ExecutionRefusal? {
         do { _ = try ready.executor.execute(ready.order); return nil } catch { return error as? ExecutionRefusal }
     }
+    private func udid(_ binding: AdmissionBinding) -> UUID { UUID(uuidString: binding.resource.localResourceID)! }
     private func names(_ path: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted() }
 
     @Test func aLiveLeaderMustBelongToTheExpectedParentAndBoot() throws {
@@ -706,13 +716,15 @@ private struct Refusing: UnitRunning {
         let status = ready.executor.status
         #expect(status.stage == .refused && status.refusal == "adapterUnavailable" && status.refusalLabel == "Execution adapter unavailable")
         // Nothing ran, so there is no verdict and no cleanup to speak of, confirmed or otherwise.
-        #expect(status.verdict == nil && status.cleanupConfirmed == nil && status.tests.isEmpty && status.rawResult == nil && status.fence == nil)
-        // Nothing was stopped, released or written, and the package is no longer referenced.
+        #expect(status.verdict == nil && status.cleanupConfirmed == true && status.beforeAnyTest == true)
+        #expect(status.tests.isEmpty && status.rawResult == nil && status.fence == nil)
+        // No test ran, so the owner gives the reservation back the way the adapter's finish would (B-24): its one
+        // simulator is stopped and the backend releases it. Nothing else is written and the package is let go.
         let operations = ready.bench.backend.requests.map { $0["operation"] }
-        #expect(operations == ["acquire"] && ready.bench.simulator.stopped.isEmpty && ready.bench.cache.snapshot().pinned.isEmpty)
-        #expect(names(ready.bench.roots.evidence.path).isEmpty && names(ready.bench.roots.arena.path).isEmpty)
-        // The reservation is still the controller's, to release as after any order refused before it began.
-        #expect(ready.bench.coordinator.snapshot().records.map(\.state) == [.admitted])
+        #expect(operations == ["acquire", "release"] && ready.bench.simulator.stopped == [udid(ready.binding)])
+        #expect(ready.bench.cache.snapshot().pinned.isEmpty && names(ready.bench.roots.arena.path).isEmpty)
+        #expect(names(ready.bench.roots.evidence.path) == [ready.binding.backendAttemptID.uuidString.lowercased()])
+        #expect(ready.bench.coordinator.snapshot().records.map(\.state) == [.released])
         // Core hears an attempt that gave no result and left nothing to clean, so this Worker is not quarantined.
         let attempt = try #require(ready.executor.attempts.attempts.first)
         #expect(attempt.outcome == .infrastructureInconclusive && attempt.cleanup == .confirmed && attempt.phase == .finished)
@@ -750,6 +762,35 @@ private struct Refusing: UnitRunning {
         let late = try prepared(AskThenUnavailable())
         defer { ArtifactTree.remove(late.scratch) }
         #expect(refused(late) == .adapter && late.executor.status.adapterRefusal == nil && late.executor.status.adapterDetail == nil)
+    }
+
+    /// B-24: an adapter refusal before any test ends the attempt here. On 2026-12-16 the MacBook's adapter refused a
+    /// unit "authority clock unavailable" before it launched anything, and the simulator claim stayed held, with
+    /// cleanup unconfirmed, until the controller's deadline. Now the owner stops the reserved simulator and the
+    /// backend takes the reservation back, through the same finish the adapter would have asked for.
+    @Test func aRefusalBeforeAnyTestGivesTheReservationBack() throws {
+        let ready = try prepared(Refusing(refusal: .init(reason: .adapter, detail: "authority clock unavailable")), journaled: true)
+        defer { ArtifactTree.remove(ready.scratch) }
+        #expect(refused(ready) == .adapter)
+        let status = ready.executor.status
+        #expect(status.adapterRefusal == "adapter" && status.adapterDetail == "authority clock unavailable")
+        #expect(status.beforeAnyTest == true && status.cleanupConfirmed == true && status.verdict == nil)
+        #expect(ready.bench.simulator.stopped == [udid(ready.binding)])
+        #expect(ready.bench.coordinator.snapshot().records.map(\.state) == [.released])
+        let attempt = try #require(ready.executor.attempts.attempts.first)
+        #expect(attempt.outcome == .infrastructureInconclusive && attempt.cleanup == .confirmed && attempt.phase == .finished)
+        #expect(!ready.executor.supervisor.report.quarantined)
+        let journaled = try #require(ready.executor.supervisor.journaled.first)
+        #expect(journaled.claim == .released && journaled.cleanup == .confirmed && journaled.processes.isEmpty)
+        #expect(ready.bench.cache.snapshot().pinned.isEmpty)
+
+        // Once a test process was recorded a test may have run: nothing is given back and the place stays held.
+        let launched = try prepared(RecordThenRefuse(), journaled: true)
+        defer { ArtifactTree.remove(launched.scratch) }
+        #expect(refused(launched) == .adapter)
+        #expect(launched.executor.status.beforeAnyTest == false && launched.executor.status.cleanupConfirmed == false)
+        #expect(launched.bench.simulator.stopped.isEmpty && launched.bench.coordinator.snapshot().records.map(\.state) == [.admitted])
+        #expect(launched.executor.supervisor.report.quarantined)
     }
 
     @Test func theRealOwnersAnswersCrossThePipeAndABrokenDialogueLeavesNothingAssumedFree() throws {
