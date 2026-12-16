@@ -594,12 +594,42 @@ private final class Box<T>: @unchecked Sendable {
         #expect(cache.snapshot().objects.count == 1 && cache.snapshot().staging == 0 && scratch.untouched)
     }
 
+    /// B-18: the default bound holds a real app-hosted unit product. Sizes are only announced, so nothing that large is
+    /// written: a header adding up to exactly the bound opens a transfer, as does Moon Cola's 102 MiB product (over the
+    /// old 64 MiB bound), and one byte more is refused before any byte is accepted.
+    @Test func theDefaultBoundAdmitsExactlyTwoHundredFiftySixMiB() throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let package = try ArtifactPackageFixture.makePackage()
+        let bound = 256 * 1024 * 1024
+        #expect(ArtifactLimits().maximumBytes == bound)
+        let index = try #require(package.header.members.firstIndex { $0.path.hasPrefix("payload/") })
+        func announcing(_ total: Int) -> ArtifactHeader {
+            var members = package.header.members
+            let member = members[index]
+            members[index] = ArtifactMember(path: member.path, size: total - (package.header.totalBytes - member.size), digest: member.digest)
+            return ArtifactHeader(manifestDigest: package.header.manifestDigest, provenanceDigest: package.header.provenanceDigest,
+                                  members: members, totalBytes: total)
+        }
+        for total in [bound, 107_139_188] {
+            let open = receiver(cache)
+            #expect(try open.begin(announcing(total), offer: package.offer) == nil)
+            #expect(open.status.stage == .receiving && open.status.totalBytes == total)
+            open.abort()
+            #expect(empty(cache))
+        }
+        let over = receiver(cache)
+        #expect(refusal { try over.begin(announcing(bound + 1), offer: package.offer) }?.reason == .tooLarge)
+        #expect(over.status.stage == .refused && over.status.refusal == ArtifactRefusalReason.tooLarge.code)
+        #expect(empty(cache) && scratch.untouched)
+    }
+
     @Test func transferBoundsAndOrderAreEnforced() throws {
         let scratch = try Scratch()
         let cache = try ArtifactCache(root: scratch.cacheRoot)
         let package = try ArtifactPackageFixture.makePackage()
         // The default chunk bound is the bulk stream's own.
-        #expect(ArtifactLimits().chunkBytes == ControlFrameCodec.maximumPayloadBytes && ArtifactLimits().maximumBytes == 64 * 1024 * 1024)
+        #expect(ArtifactLimits().chunkBytes == ControlFrameCodec.maximumPayloadBytes && ArtifactLimits().maximumBytes == 256 * 1024 * 1024)
         var limits = ArtifactLimits()
         limits.chunkBytes = 8
         var active = receiver(cache, limits: limits)

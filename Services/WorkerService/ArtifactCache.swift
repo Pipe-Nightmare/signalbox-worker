@@ -16,7 +16,9 @@ import SignalboxCore
 
 /// Bounds for one transfer and one cached object. The defaults match Control's sender.
 struct ArtifactLimits: Equatable, Sendable {
-    var maximumBytes = 64 * 1024 * 1024
+    /// One product bound for both ends (B-18, with signalbox-control B-23): 256 MiB holds a real app-hosted unit
+    /// product (Moon Cola's `Testing` product is 107,139,188 bytes) with 2.5x headroom.
+    var maximumBytes = 256 * 1024 * 1024
     var maximumEntries = 4096
     var maximumMetadataBytes = 4 * 1024 * 1024
     var chunkBytes = 65_536
