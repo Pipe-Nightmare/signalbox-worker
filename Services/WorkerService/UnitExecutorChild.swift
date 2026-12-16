@@ -19,8 +19,8 @@ import SignalboxCore
 /// digest: it needs a reviewed re-pin here, as the lease script does (D-04).
 enum UnitExecutorPin {
     static let script = "scripts/worker-unit-executor.py"
-    static let sourceHash = "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6"
-    static let revision = "f37ab4fa0381ceb02640ca78c4fd460bf3bbdbef"
+    static let sourceHash = "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5"
+    static let revision = "78e66c1df763e8c4659e0eb859c42b6923b7268d"
     static let contract = "verifier-unit-executor-v3"
 }
 

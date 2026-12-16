@@ -148,13 +148,19 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6` |
-| Revision | `f37ab4fa0381ceb02640ca78c4fd460bf3bbdbef` |
+| SHA-256 | `042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5` |
+| Revision | `78e66c1df763e8c4659e0eb859c42b6923b7268d` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`f9b5083b8234b09bddc308582e45b1909974489d26672a2d7723565b77387148`.
-The pin moved on 2026-12-15 (B-16) from `9013b620…` (revision `9975a357`, closure
+`4c90a9c40fbe503567b4bc56cca2bda397df0b8f8bfefcc7bbdce6182ccfe674`.
+The pin moved on 2026-12-16 (B-17) from `da3a0431…` (revision `f37ab4f`, closure
+`f9b5083b…`), when `claude-config` B-117 let the prepared-product check accept the
+library search folder of any build configuration (Moon Cola builds `Testing`) and its
+`PackageFrameworks` folder only when that is empty or absent. Only `Export.swift` and
+`NativeProfile.swift` changed; the recorded dialogues are byte-identical at both
+revisions, so their digests did not change.
+Before that it moved on 2026-12-15 (B-16) from `9013b620…` (revision `9975a357`, closure
 `2d17e6a1…`), when `claude-config` B-112 made the adapter's helper name the owner by the
 kernel's absolute path for its process instead of `ps`, so that the installed service,
 which launchd starts by a bundle-relative path, is accepted as the owner. The recorded

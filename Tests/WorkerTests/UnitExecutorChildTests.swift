@@ -354,8 +354,8 @@ private struct AskThenUnavailable: UnitRunning {
             catch { return error as? UnitAdapterFailure }
         }
         #expect(UnitExecutorPin.script == "scripts/worker-unit-executor.py" && UnitExecutorPin.contract == "verifier-unit-executor-v3")
-        #expect(UnitExecutorPin.sourceHash == "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6")
-        #expect(UnitExecutorPin.revision == "f37ab4fa0381ceb02640ca78c4fd460bf3bbdbef")
+        #expect(UnitExecutorPin.sourceHash == "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5")
+        #expect(UnitExecutorPin.revision == "78e66c1df763e8c4659e0eb859c42b6923b7268d")
         // No script, a directory in its place, and a file too large to be the script: nothing to hash, nothing started.
         #expect(refusal() == .unavailable(.scriptAbsent))
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)
