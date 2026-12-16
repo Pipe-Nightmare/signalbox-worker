@@ -459,7 +459,13 @@ final class ArtifactReceiver: @unchecked Sendable {
         // Control has already sent the full package, even on a hit. Check both
         // the staged bytes and the existing object before returning that object.
         try Task.checkCancellation()
-        if let hit = try cached(offer) {
+        if let existing = cache.lookup(offer.manifestDigest), existing.record.provenanceDigest != offer.provenanceDigest {
+            // B-25: every export seals the product with its own intake registration, so a later run of the same
+            // tree arrives with a new seal for a manifest already held. The bytes and the new seal have just been
+            // validated in full against the authenticated offer, so they replace the older object. One an attempt
+            // is using is never replaced under it. Without bytes (`begin`) another seal is still refused.
+            guard cache.evict(offer.manifestDigest) else { throw ArtifactRefusal(.provenance) }
+        } else if let hit = try cached(offer) {
             cache.discard(active.staging)
             return hit
         }
@@ -467,10 +473,11 @@ final class ArtifactReceiver: @unchecked Sendable {
                                          candidateTree: validated.manifest.candidateTree, plan: validated.manifest.plan,
                                          configuration: validated.manifest.configuration, partitionID: validated.manifest.partition.identifier,
                                          bytes: validated.bytes, members: members.count, entries: validated.manifest.entries.count)
-        do {
-            let published = try cache.publish(active.staging, record: record)
-            return ArtifactAdmission(record: published.record, alreadyCached: published.existed)
-        } catch { throw ArtifactRefusal(.storage) }
+        let published: (record: ArtifactCacheRecord, existed: Bool)
+        do { published = try cache.publish(active.staging, record: record) } catch { throw ArtifactRefusal(.storage) }
+        // Another transfer may have published the same manifest first; only the offered seal is ever returned.
+        guard published.record.provenanceDigest == offer.provenanceDigest else { throw ArtifactRefusal(.provenance) }
+        return ArtifactAdmission(record: published.record, alreadyCached: published.existed)
     }
 
     /// Creates the declared tree inside the staging directory: directories, then the received files,
