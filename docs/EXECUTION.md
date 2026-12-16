@@ -148,13 +148,19 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5` |
-| Revision | `78e66c1df763e8c4659e0eb859c42b6923b7268d` |
+| SHA-256 | `cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae` |
+| Revision | `a1bea3aaa4ab20b370709443cf3762b83b78afc6` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`4c90a9c40fbe503567b4bc56cca2bda397df0b8f8bfefcc7bbdce6182ccfe674`.
-The pin moved on 2026-12-16 (B-17) from `da3a0431…` (revision `f37ab4f`, closure
+`c9381306a7b17820955355372708802b086c74d725d740ba175ee06422df5241`.
+The pin moved on 2026-12-16 (B-23) from `042d8ace…` (revision `78e66c1`, closure
+`4c90a9c4…`), when `claude-config` B-119 made the adapter read this Worker's authority on
+`CLOCK_MONOTONIC_RAW`, the clock `AuthoritySupervisor` stamps it with, instead of the uptime
+clock that stops while a Mac sleeps: on the MacBook the two were 399,880 s apart and every
+unit was refused "authority clock unavailable". Only `UnitExecution.swift` changed; the
+recorded dialogues are byte-identical at both revisions.
+Before that it moved on 2026-12-16 (B-17) from `da3a0431…` (revision `f37ab4f`, closure
 `f9b5083b…`), when `claude-config` B-117 let the prepared-product check accept the
 library search folder of any build configuration (Moon Cola builds `Testing`) and its
 `PackageFrameworks` folder only when that is empty or absent. Only `Export.swift` and
@@ -210,10 +216,25 @@ away. One process serves any number of runs, one at a time.
 and this owner's own record agrees that none of its questions was asked, the order is
 refused as "Execution adapter unavailable". Core hears an attempt that gave no result and
 left nothing to clean, so this Worker is not quarantined; the package is no longer
-referenced; nothing is stopped or released, and the reservation stays the controller's to
-give back, as after any order refused before it began. The attempt's generation is spent.
+referenced. The attempt's generation is spent.
 A runner that says "unavailable" after a question was asked is not believed, and the
 attempt is treated as any other adapter failure.
+
+**An attempt that ended before any test is given back and reported (B-24).** That is an
+unavailable adapter as above, or the adapter's own `refused` line given before it asked to
+record or to finish a test process. No test ran, so this owner does what the adapter's
+finish would have done: it stops the one simulator the attempt reserved (logged as
+`simulator-shutdown.log` in the attempt's evidence folder) and asks the lease backend to
+release the reservation. Only the backend's own `released` counts as cleanup confirmed, and
+the journal then reads `claim released, cleanup confirmed`. The service then sends its
+controller one `attemptRefused` frame (Core B-04, minor 7) in place of evidence: the order,
+the attempt, the refusal code, the adapter's check and its path-free reason, and whether
+cleanup was confirmed, so the controller ends the attempt instead of renewing it until its
+deadline. Before B-24 the reservation was left for a controller that was never told: on
+2026-12-16 the MacBook's claim stayed held, cleanup unconfirmed, while Control renewed a
+refused attempt 239 times. Once the adapter asked to record or finish a test process a test
+may have run, so nothing is given back, nothing is reported, and the place stays held as
+before.
 
 ## Before a run
 

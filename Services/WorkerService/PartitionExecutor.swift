@@ -184,6 +184,8 @@ struct ExecutionReport: Codable, Equatable, Sendable {
     /// `oversized`), and its fixed reason text when it gave one that names no path. Without these an adapter
     /// refusal reads only as `adapter`, and nothing on this Mac says which check refused (B-20).
     var adapterRefusal: String?
+    /// The attempt ended before the adapter started any test process: no test ran (B-24).
+    var beforeAnyTest: Bool?
     var adapterDetail: String?
     /// Why the attempt lost its authority, when it did. Whatever it then returned cannot count toward a gate.
     var fence: FenceReason?
@@ -208,6 +210,8 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         var finished = false
         /// True once the adapter has asked any of the owner's four questions. It starts nothing before one.
         var asked = false
+        /// True once the adapter has asked to record a test process or to finish one: a test may have started.
+        var launched = false
     }
     private let cache: ArtifactCache
     private let admission: AdmissionCoordinator
@@ -321,6 +325,8 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         // The runner says there was no adapter, and this owner's own record agrees that nothing was asked.
         // Only then is it the host's state and not the failure of a run: nothing started, nothing to clean.
         let absent = unavailable && active?.asked == false
+        // The adapter's own refusal, given before it asked to record or finish a test process, started no test (B-24).
+        let beforeAnyTest = absent || (refusedBy != nil && active?.launched == false)
         lock.unlock()
         var doubts: [ExecutionDoubt] = []
         var verdict = ExecutionVerdict.unableToVerify
@@ -342,21 +348,24 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
             doubts.append(.authority)
             if verdict == .testsPassed { verdict = .unableToVerify }
         }
-        let cleaned = absent || (returned?.cleanupConfirmed == true && finished)
-        supervisor.cleanup(identity, confirmed: cleaned, released: finished)
+        // Nothing ran, so this owner gives the reservation back itself, the way the adapter's finish would, and the
+        // controller is told so instead of renewing an attempt that will never send evidence (B-24).
+        let givenBack = returned == nil && beforeAnyTest && giveBack(started.binding)
+        let cleaned = givenBack || (returned?.cleanupConfirmed == true && finished)
+        supervisor.cleanup(identity, confirmed: cleaned || absent, released: finished || givenBack)
         report.fence = supervisor.fence(of: identity)
         lock.lock()
         active = nil
         lock.unlock()
         // A run that may still be alive may still be reading the package, so its reference stays with it.
-        if absent { admission.returnToController(started.binding) }
-        if cleaned { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
+        if absent && !givenBack { admission.returnToController(started.binding) }
+        if cleaned || absent { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
         guard let record = returned, let raw else {
-            // The reservation is still the controller's to give back, as after any order refused before it began.
             let refusal = absent ? ExecutionRefusal.adapterUnavailable : .adapter
             report.stage = .refused; report.refusal = refusal.code; report.refusalLabel = refusal.label
             report.adapterRefusal = refusedBy?.reason.rawValue; report.adapterDetail = refusedBy?.detail
-            report.cleanupConfirmed = absent ? nil : false
+            report.cleanupConfirmed = givenBack ? true : absent ? nil : false
+            report.beforeAnyTest = beforeAnyTest
             publish(report)
             throw refusal
         }
@@ -502,6 +511,16 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
                            "configuration": configuration]
     }
 
+    /// The adapter's own finish for an attempt that started no test: stop the one simulator it reserved, then ask
+    /// the lease backend to take the reservation back. True only on the backend's own `released`.
+    private func giveBack(_ binding: AdmissionBinding) -> Bool {
+        guard let udid = UUID(uuidString: binding.resource.localResourceID) else { return false }
+        let directory = roots.evidence.appendingPathComponent(binding.backendAttemptID.uuidString.lowercased())
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        _ = simulator.shutdown(udid, log: directory.appendingPathComponent("simulator-shutdown.log"))
+        return admission.finish(binding) == .released
+    }
+
     // MARK: The adapter's owner questions
 
     /// The attempt a question is about. Called with the lock held; a question for it marks it as asked.
@@ -536,12 +555,14 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
 
     func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        if active?.binding == binding { active?.launched = true }
         guard let known = try? running(binding), !known.finished, supervisor.localOwner == localOwner else { return false }
         return supervisor.note(process, for: binding)
     }
 
     func finishExecution(for binding: AdmissionBinding, processExited: Bool) throws -> Bool {
         lock.lock()
+        if active?.binding == binding { active?.launched = true }
         let known = try? running(binding)
         lock.unlock()
         guard known != nil, let udid = UUID(uuidString: binding.resource.localResourceID) else { throw ExecutionRefusal.notReserved }

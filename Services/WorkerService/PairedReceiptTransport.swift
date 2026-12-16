@@ -121,6 +121,21 @@ final class PairedReceiptTransport: ReceiptTransport, @unchecked Sendable {
         return reply
     }
 
+    /// Tells the controller that an ordered attempt ended before any test ran, and why (B-24, Core B-04). It goes on
+    /// the control lane once, in place of evidence, and nothing answers it. A detail Core would not carry is left out.
+    func refuse(_ report: AttemptRefusalReport) throws {
+        try store.authorize(peer)
+        guard !condition.withLock({ closed }), report.attempt.run.controller == paired.controller,
+              supervisor.standing(of: report.attempt) == .completed else { throw EvidenceRejection.fenced }
+        func frame(_ value: AttemptRefusalReport) throws -> Data {
+            try ControlFrameCodec.encode(.init(version: .init(minor: 7), requestID: UUID(), operation: .attemptRefused(value)))
+        }
+        let data = try (try? frame(report)) ?? frame(.init(orderID: report.orderID, attempt: report.attempt,
+            refusal: report.refusal, adapterRefusal: report.adapterRefusal, cleanupConfirmed: report.cleanupConfirmed))
+        let stream = control
+        Task { try? await stream.write(data) }
+    }
+
     func deliver(_ receipt: EvidenceReceipt, reference: String, header: Data, evidenceRoot: URL,
                  limits: EvidenceLimits, report: inout UploadReport) throws -> ReceiptAnswer {
         guard let context = receipt.paired, context.pin == peer.fingerprint,
