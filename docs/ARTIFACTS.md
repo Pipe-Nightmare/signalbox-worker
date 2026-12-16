@@ -65,9 +65,11 @@ Transfer, admission and (later) collection are separate stages with separate sta
 - **No credentials.** Signing keys, provisioning profiles, environment files, source
   control and build-cache directories are refused by name, and private-key armour is
   refused by content.
-- **Bounded.** 64 MiB and 4096 entries per package, 4 MiB per metadata file, chunks no
-  larger than the bulk frame. One transfer per receiver; a second is refused without
-  disturbing the first.
+- **Bounded.** 256 MiB (268,435,456 bytes) and 4096 entries per package, 4 MiB per
+  metadata file, chunks no larger than the bulk frame. The 256 MiB product bound is one
+  bound shared by Control's sender and the Worker's cache, sized to hold a real app-hosted
+  unit product (Moon Cola's `Testing` product is 107,139,188 bytes) with 2.5x headroom.
+  One transfer per receiver; a second is refused without disturbing the first.
 - **Interruption leaves nothing.** A dropped link, a refused transfer or a receiver that
   goes away removes its staging. Staging left by a dead process is never an object and
   is removed by the next cleanup.
