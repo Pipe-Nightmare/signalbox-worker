@@ -69,6 +69,9 @@ Transfer, admission and (later) collection are separate stages with separate sta
   metadata file, chunks no larger than the bulk frame. The 256 MiB product bound is one
   bound shared by Control's sender and the Worker's cache, sized to hold a real app-hosted
   unit product (Moon Cola's `Testing` product is 107,139,188 bytes) with 2.5x headroom.
+  The package header (one path, size and SHA-256 per member) has the 4 MiB metadata
+  bound too, not the control frame's (B-19, with signalbox-control B-24): Moon Cola's,
+  695 members, is about 167 KB. A longer one is refused as `tooLarge` at `header`.
   One transfer per receiver; a second is refused without disturbing the first.
 - **Interruption leaves nothing.** A dropped link, a refused transfer or a receiver that
   goes away removes its staging. Staging left by a dead process is never an object and
@@ -92,8 +95,8 @@ paired peer and the approved key. A new connection needs a new presentation.
 Unknown host capabilities or a missing cache cannot produce an acknowledgement.
 
 One offer owns the paired bulk stream at a time. Each length is four-byte
-big-endian, checked before reading 1–65,536 bytes. Concatenated records contain
-a length-prefixed JSON member header followed by the member bytes in order.
+big-endian, checked before reading 1–65,536 bytes (one chunk). Concatenated records contain
+a length-prefixed JSON member header (1 byte to the 4 MiB metadata bound) followed by the member bytes in order.
 The offer's package hash covers that inner length, the header including seal
 digest, and the files. The offer supplies the manifest and relocation proof.
 The receiver stages every stream, even on replay, and checks the full hash,

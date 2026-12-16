@@ -597,6 +597,20 @@ private final class Box<T>: @unchecked Sendable {
     /// B-18: the default bound holds a real app-hosted unit product. Sizes are only announced, so nothing that large is
     /// written: a header adding up to exactly the bound opens a transfer, as does Moon Cola's 102 MiB product (over the
     /// old 64 MiB bound), and one byte more is refused before any byte is accepted.
+    /// B-19: the package header has the 4 MiB metadata bound, not the 64 KiB control frame's. A header one byte
+    /// over the old bound, and one exactly at the new bound, are read; one byte more is refused as `tooLarge` at
+    /// `header` before anything is allocated. Lengths only: no large header is built.
+    @Test func thePackageHeaderHasTheMetadataBoundNotTheControlFrames() throws {
+        let scratch = try Scratch()
+        let open = receiver(try ArtifactCache(root: scratch.cacheRoot))
+        func length(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
+        let bound = ArtifactLimits().maximumMetadataBytes
+        #expect(bound == 4 * 1024 * 1024)
+        for accepted in [65_537, 167_299, bound] { #expect(try open.headerLength(length(accepted)) == accepted) }
+        #expect(throws: ArtifactRefusal(.tooLarge, path: "header")) { try open.headerLength(length(bound + 1)) }
+        #expect(throws: ArtifactRefusal(.header, path: "header")) { try open.headerLength(length(0)) }
+    }
+
     @Test func theDefaultBoundAdmitsExactlyTwoHundredFiftySixMiB() throws {
         let scratch = try Scratch()
         let cache = try ArtifactCache(root: scratch.cacheRoot)
@@ -629,7 +643,7 @@ private final class Box<T>: @unchecked Sendable {
         let cache = try ArtifactCache(root: scratch.cacheRoot)
         let package = try ArtifactPackageFixture.makePackage()
         // The default chunk bound is the bulk stream's own.
-        #expect(ArtifactLimits().chunkBytes == ControlFrameCodec.maximumPayloadBytes && ArtifactLimits().maximumBytes == 256 * 1024 * 1024)
+        #expect(ArtifactLimits().chunkBytes == ProductTransfer.maximumChunkBytes && ArtifactLimits().maximumBytes == 256 * 1024 * 1024)
         var limits = ArtifactLimits()
         limits.chunkBytes = 8
         var active = receiver(cache, limits: limits)
@@ -909,6 +923,42 @@ extension ArtifactAdmissionTests {
         #expect(dialer.first().frames().count == 2)
         #expect(cache.lookup(digest) != nil && cache.snapshot().staging == 0)
         print("PAIRED_ARTIFACT changedByte=digestMismatch acknowledgements=\(dialer.first().frames().count)")
+    }
+
+    /// B-19 with Core B-03: a product whose header and manifest are each over 64 KiB (Moon Cola's are about 167 KB
+    /// and 204 KB) crosses the paired route in 64 KiB records and is admitted and acknowledged.
+    @Test @MainActor func aProductWithAHeaderOverSixtyFourKiBIsReceivedOnThePairedRoute() async throws {
+        let scratch = try Scratch()
+        let cache = try ArtifactCache(root: scratch.cacheRoot)
+        let many = (0..<400).map { index in
+            ArtifactPackageFixture.File(path: "Fixture.app/Resources/" + String(format: "member-%04d-", index)
+                + String(repeating: "r", count: 96) + ".txt", data: Data("member \(index)".utf8), mode: 0o444)
+        }
+        let package = try ArtifactPackageFixture.makePackage(files: ArtifactPackageFixture.baseFiles + many)
+        let headerBytes = try JSONEncoder().encode(package.header)
+        #expect(headerBytes.count > 65_536)
+        let bytes = try wire(package)
+        let (connection, dialer, lane, session) = try await link(cache)
+        defer { connection.close() }
+        let offer = try request(package, bytes, session)
+        #expect(offer.count > 65_536 + 4)
+        dialer.first().feed(offer)
+        var sender = try ProductTransfer(request: offer, session: session)
+        var records = Data(), offset = 0
+        while offset < bytes.count {
+            let chunk = Data(bytes[offset..<min(bytes.count, offset + ProductTransfer.maximumChunkBytes)])
+            try sender.append(at: UInt64(offset), bytes: chunk)
+            records.append(framed(chunk))
+            offset += chunk.count
+        }
+        let frame = try await connection.receiveControl()
+        dialer.last().feed(records)
+        #expect(try lane.route(frame, capabilities: ArtifactPackageFixture.capabilities))
+        let admission = try await #require(lane.delivery).value
+        #expect(admission.alreadyCached == false && cache.snapshot().objects.count == 1)
+        let ack = try sender.confirm(ControlFrameCodec.encode(#require(dialer.first().frames().last)), from: session)
+        #expect(ack.source == .received && ack.manifestDigest == package.offer.manifestDigest)
+        print("PAIRED_ARTIFACT header=\(headerBytes.count) offer=\(offer.count) members=\(package.header.members.count) reply=\(ack.source)")
     }
 
     @Test @MainActor func pairedRefusalsLeaveNoPartialObject() async throws {

@@ -533,8 +533,8 @@ extension PairingTests {
         #expect(try connection.localFingerprint == pin && NativeTLSStream.fingerprint(of: identity) == pin)
         try await connection.write(Data([1, 2, 3, 4]))
         #expect(try await connection.read(4) == Data([1, 2, 3, 4]))
-        await #expect(throws: PairingFailure.oversized) { try await connection.read(65_537) }
-        await #expect(throws: PairingFailure.oversized) { try await connection.write(Data(repeating: 0, count: 65_541)) }
+        await #expect(throws: PairingFailure.oversized) { try await connection.read(ControlFrameCodec.maximumPayloadBytes + 1) }
+        await #expect(throws: PairingFailure.oversized) { try await connection.write(Data(repeating: 0, count: ControlFrameCodec.maximumPayloadBytes + 5)) }
         await #expect(throws: PairingFailure.unavailable) {
             _ = try await NativeTLSStream.connect(address: address, identity: identity, pin: PairingFixture.peer.fingerprint)
         }
