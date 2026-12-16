@@ -148,13 +148,18 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `1c717b50127ca5dad1637b43291e386b87b01e24b2fe52de5590c600e4312269` |
-| Revision | `ba00a556bb04f18b09705b53a34703e694b3186d` |
+| SHA-256 | `6f032aeb7e96d6744d4912b592b26d034314a45c18e08778a789ffe7223a8e11` |
+| Revision | `9ac17a2085f17847b2732e2741e64153e2935161` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`18afb2925a2d98cd2b0c93c6b6506db614f76b8c9d64162134c8849d4d1ddbf1`.
-The pin moved again on 2026-12-16 (B-26) from `cfe88b1e…` (revision `a1bea3a`, closure
+`c70fa34abfb329329317c1de420ba3fe7d617bc4f43ccdf132728bbe49638841`.
+The pin moved again on 2026-12-16 (B-27) from `1c717b50…` (revision `ba00a55`, closure
+`18afb292…`), when `claude-config` B-122 left a universal image's own path out of its load-command
+fingerprint (the same Xcode under another folder name had fingerprinted differently) and let the
+runtime rewrite leave the host's own `/usr/lib/libRPAC.dylib` entry as it is. Only `NativeProfile.swift`
+changed.
+Before that it moved on 2026-12-16 (B-26) from `cfe88b1e…` (revision `a1bea3a`, closure
 `c9381306…`), when `claude-config` B-121 let the native profile match another Mac by identity
 (Xcode version and build, runtime and build, macOS build, every file under each root unchanged)
 instead of by folder path, and pointed the installed configuration's inserted main thread checker
