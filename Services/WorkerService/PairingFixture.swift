@@ -167,7 +167,7 @@ enum PairingFixture {
         let changed = PresentedController(identity: peer.identity, fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "b", count: 64)))
         check("changed pin") { try restored.authorize(changed) }
         check("malformed") { _ = try store.frame(Data([0, 0, 0, 1, 123]), peer: peer) }
-        check("oversized") { _ = try store.frame(Data([0, 1, 0, 1]), peer: peer) }
+        check("oversized") { _ = try store.frame(withUnsafeBytes(of: UInt32(ControlFrameCodec.maximumPayloadBytes + 1).bigEndian) { Data($0) }, peer: peer) }
         let wrong = try ControlFrameCodec.encode(ControlFrame(requestID: UUID(), operation: .pause))
         check("wrong operation") { _ = try store.frame(wrong, peer: peer) }
         var payload = try JSONSerialization.jsonObject(with: Data(frame.dropFirst(4))) as! [String: Any]

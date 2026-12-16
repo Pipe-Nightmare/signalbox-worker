@@ -515,8 +515,10 @@ private struct ProductReader {
         while result.count < count {
             if pending.isEmpty {
                 try Task.checkCancellation()
-                let length = try ControlFrameCodec.payloadLength(header: await stream.read(4))
-                guard UInt64(length) <= transfer.offer.byteCount - transfer.offset else {
+                // One bulk record is one chunk, checked before allocating (not the control frame's bound).
+                let length = try ArtifactReceiver.length(await stream.read(4))
+                guard length <= ProductTransfer.maximumChunkBytes,
+                      UInt64(length) <= transfer.offer.byteCount - transfer.offset else {
                     throw ProductTransferRejection.invalidChunk
                 }
                 pending = try await stream.read(length)
@@ -531,11 +533,26 @@ private struct ProductReader {
 }
 
 extension ArtifactReceiver {
+    /// A four-byte big-endian length.
+    static func length(_ bytes: Data) throws -> Int {
+        guard bytes.count == 4 else { throw ProductTransferRejection.invalidChunk }
+        return Int(bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
+    }
+
+    /// The package header has its own bound (B-19, with signalbox-control B-24): the metadata bound, never the
+    /// control frame's. A real unit product's header (695 members, one path, size and SHA-256 each) is about 167 KB.
+    func headerLength(_ bytes: Data) throws -> Int {
+        let length = try Self.length(bytes)
+        guard length > 0 else { throw ArtifactRefusal(.header, path: "header") }
+        guard length <= limits.maximumMetadataBytes else { throw ArtifactRefusal(.tooLarge, path: "header") }
+        return length
+    }
+
     func receive(_ request: ProductTransfer, from stream: any ControllerByteStream,
                  authorize: @Sendable () throws -> Void) async throws -> (ArtifactAdmission, ProductAcknowledgement) {
         var reader = ProductReader(stream, request)
         let product = request.offer, manifest = product.manifest
-        let length = try ControlFrameCodec.payloadLength(header: await reader.read(4))
+        let length = try headerLength(await reader.read(4))
         let header = try JSONDecoder().decode(ArtifactHeader.self, from: await reader.read(length))
         guard (0...limits.maximumBytes).contains(header.totalBytes),
               UInt64(4 + length + header.totalBytes) == product.byteCount else { throw ArtifactRefusal(.header) }
