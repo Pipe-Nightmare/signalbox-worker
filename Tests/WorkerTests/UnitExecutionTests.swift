@@ -952,7 +952,7 @@ extension UnitExecutionTests {
         for action in [WorkerControl.stopAfterCurrentWork, .stopCurrentWork] {
             let scratch = try Scratch()
             try await pairedOrder(action == .stopCurrentWork ? .invalidated : .rejected, scratch: scratch, stopping: action)
-            let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+            let storage = WorkerStorage.scratch(URL(fileURLWithPath: scratch.root))
             let restarted = try LocalControlFixture(storage, restarting: true)
             let file = try #require(storage.journal).appendingPathComponent(RecoveryJournal.fileName)
             func readRecord() throws -> RecoveryRecord {
@@ -1020,7 +1020,7 @@ extension UnitExecutionTests {
             let scratch = try Scratch()
             try await pairedOrder(mode, scratch: scratch)
             if mode == .ordered {
-                let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+                let storage = WorkerStorage.scratch(URL(fileURLWithPath: scratch.root))
                 let permissions = UnitPermissionStore(directory: try scratch.owner(), installation: Fixture.localOwner.machine.installationID,
                                                       now: { Date(timeIntervalSince1970: 1_800_000_000) }, enrolled: { true })
                 let restarted = try ServiceAuthority(storage: storage, owner: Fixture.restartedOwner, permissions: permissions)
@@ -1039,7 +1039,7 @@ extension UnitExecutionTests {
 
     @MainActor private func pairedOrder(_ mode: Replay, scratch: Scratch, pausing: Bool = false, stopping: WorkerControl? = nil,
                                         revoking: Bool = false) async throws {
-        let storage = WorkerStorage(buildDrive: URL(fileURLWithPath: scratch.root))
+        let storage = WorkerStorage.scratch(URL(fileURLWithPath: scratch.root))
         let cache = try ArtifactCache(root: #require(storage.cache))
         let peer = PairingFixture.peer
         let worker = WorkerIdentity(machine: Fixture.localOwner.machine, instanceID: UUID())
@@ -1268,6 +1268,8 @@ extension UnitExecutionTests {
             try await settled(uploads: 0)
             #expect(simulator.stopped.isEmpty)
             #expect(service.work?.verdict == .unableToVerify)
+            // The service's status keeps why, not only that the attempt gave no result (B-20).
+            #expect(service.work?.refusal == "adapterUnavailable" && service.work?.adapterRefusal == nil)
             try await request(4, .release(ticket: ticket))
             #expect(admission.snapshot().records.last?.state == .released)
             return

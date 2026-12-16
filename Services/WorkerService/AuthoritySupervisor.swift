@@ -498,6 +498,15 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
         return stored.attempts.contains(attempt)
     }
 
+    /// The service process an attempt was assigned to is provably not running: never this one, and either
+    /// from an earlier boot or its number now names no process or another one. Unknown is not gone.
+    private func ownerGone(_ owner: QualifiedProcessIdentity) -> Bool {
+        guard owner != localOwner else { return false }
+        guard owner.bootGeneration == localOwner.bootGeneration else { return true }
+        let state = inspector.state(.init(processID: owner.processID, startMicroseconds: owner.startNanoseconds / 1000))
+        return state == .gone || state == .replaced
+    }
+
     /// Decides what became of everything whose cleanup is still unconfirmed, before any new work. A recorded
     /// process is stopped only while it is still the recorded one; a reservation is given back only after
     /// every recorded process is confirmed gone; cleanup is confirmed to Core only after that. Whatever cannot
@@ -517,8 +526,12 @@ final class AuthoritySupervisor: ReceiptLedger, @unchecked Sendable {
                 if found == .gone, !inspector.groupEmpty(process) { found = .unknown }
                 states.append(found)
             }
-            // An attempt that started and recorded nothing gives nothing to confirm.
-            let dead = !attempt.started || (!attempt.processes.isEmpty && states.allSatisfy { $0 == .gone })
+            // An attempt that started and recorded nothing gives nothing to confirm while its owner may still be
+            // running it. Once that owner is gone (an earlier boot, or its recorded process no longer there), the
+            // adapter it started went with it: the adapter stops its own test group when its owner leaves, and a
+            // test process is never let run before its owner has recorded it. So nothing of it can still run (B-21).
+            let dead = !attempt.started || (attempt.processes.isEmpty ? ownerGone(attempt.owner)
+                                                                      : states.allSatisfy { $0 == .gone })
             var claim = attempt.claim
             if dead, claim == .held, attempt.owner == localOwner, effects.release(attempt) { claim = .released }
             if dead, claim == .stranded, attempt.started, attempt.owner.bootGeneration == localOwner.bootGeneration,

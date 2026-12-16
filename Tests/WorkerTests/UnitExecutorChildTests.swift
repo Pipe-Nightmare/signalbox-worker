@@ -215,6 +215,14 @@ private struct AskThenUnavailable: UnitRunning {
     }
 }
 
+/// A runner whose adapter refused with its own reason before it asked anything.
+private struct Refusing: UnitRunning {
+    let refusal: UnitAdapterRefusal
+    func run(_ binding: AdmissionBinding, owner: any UnitRunOwner, localOwner: QualifiedProcessIdentity, roots: ExecutionRoots) throws -> UnitRunRecord {
+        throw UnitAdapterFailure.refused(refusal)
+    }
+}
+
 /// Serialized: every test here starts real, harmless child processes.
 @Suite(.serialized) struct UnitExecutorChildTests {
     // MARK: The stand-in's own folder
@@ -723,6 +731,25 @@ private struct AskThenUnavailable: UnitRunning {
         #expect(refused(late) == .adapter && late.executor.status.cleanupConfirmed == false)
         let held = try #require(late.executor.attempts.attempts.first)
         #expect(held.cleanup == .unconfirmed && late.executor.supervisor.report.quarantined)
+    }
+
+    /// B-20: the adapter's `refused` line names the check that refused. The executor's report keeps that
+    /// name and the adapter's path-free reason, so a refused remote attempt says which check it was instead of
+    /// only "Execution adapter refused".
+    @Test func anAdapterRefusalKeepsTheCheckItNamed() throws {
+        let cases: [(UnitAdapterRefusal.Reason, String?)] = [(.roots, nil), (.adapter, "current private F-03 claim unavailable or foreign")]
+        for (reason, detail) in cases {
+            let ready = try prepared(Refusing(refusal: .init(reason: reason, detail: detail)))
+            defer { ArtifactTree.remove(ready.scratch) }
+            #expect(refused(ready) == .adapter)
+            let status = ready.executor.status
+            #expect(status.stage == .refused && status.refusal == "adapter" && status.refusalLabel == "Execution adapter refused")
+            #expect(status.adapterRefusal == reason.rawValue && status.adapterDetail == detail, "\(reason)")
+        }
+        // A failure that is not the adapter's own refusal names no check.
+        let late = try prepared(AskThenUnavailable())
+        defer { ArtifactTree.remove(late.scratch) }
+        #expect(refused(late) == .adapter && late.executor.status.adapterRefusal == nil && late.executor.status.adapterDetail == nil)
     }
 
     @Test func theRealOwnersAnswersCrossThePipeAndABrokenDialogueLeavesNothingAssumedFree() throws {

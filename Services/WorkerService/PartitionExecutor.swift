@@ -180,6 +180,11 @@ struct ExecutionReport: Codable, Equatable, Sendable {
     var doubts: [ExecutionDoubt] = []
     var refusal: String?
     var refusalLabel: String?
+    /// The check the adapter's own `refused` line named (`owner`, `roots`, `configuration`, `adapter` or
+    /// `oversized`), and its fixed reason text when it gave one that names no path. Without these an adapter
+    /// refusal reads only as `adapter`, and nothing on this Mac says which check refused (B-20).
+    var adapterRefusal: String?
+    var adapterDetail: String?
     /// Why the attempt lost its authority, when it did. Whatever it then returned cannot count toward a gate.
     var fence: FenceReason?
     func count(_ outcome: ResultTestOutcome) -> Int { tests.filter { $0.outcome == outcome }.count }
@@ -305,9 +310,11 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         let identity = order.attempt, digest = order.offer.manifestDigest
         let returned: UnitRunRecord?
         var unavailable = false
+        var refusedBy: UnitAdapterRefusal?
         do { returned = try runner.run(started.binding, owner: self, localOwner: localOwner, roots: roots) } catch {
             returned = nil
             if case UnitAdapterFailure.unavailable = error { unavailable = true }
+            if case UnitAdapterFailure.refused(let refusal) = error { refusedBy = refusal }
         }
         lock.lock()
         let finished = active?.finished ?? false
@@ -348,6 +355,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
             // The reservation is still the controller's to give back, as after any order refused before it began.
             let refusal = absent ? ExecutionRefusal.adapterUnavailable : .adapter
             report.stage = .refused; report.refusal = refusal.code; report.refusalLabel = refusal.label
+            report.adapterRefusal = refusedBy?.reason.rawValue; report.adapterDetail = refusedBy?.detail
             report.cleanupConfirmed = absent ? nil : false
             publish(report)
             throw refusal
