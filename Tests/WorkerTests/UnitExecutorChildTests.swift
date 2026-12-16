@@ -371,8 +371,8 @@ private struct Refusing: UnitRunning {
             catch { return error as? UnitAdapterFailure }
         }
         #expect(UnitExecutorPin.script == "scripts/worker-unit-executor.py" && UnitExecutorPin.contract == "verifier-unit-executor-v3")
-        #expect(UnitExecutorPin.sourceHash == "cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae")
-        #expect(UnitExecutorPin.revision == "a1bea3aaa4ab20b370709443cf3762b83b78afc6")
+        #expect(UnitExecutorPin.sourceHash == "1c717b50127ca5dad1637b43291e386b87b01e24b2fe52de5590c600e4312269")
+        #expect(UnitExecutorPin.revision == "ba00a556bb04f18b09705b53a34703e694b3186d")
         // No script, a directory in its place, and a file too large to be the script: nothing to hash, nothing started.
         #expect(refusal() == .unavailable(.scriptAbsent))
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)

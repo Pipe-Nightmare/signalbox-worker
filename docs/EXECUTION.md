@@ -148,13 +148,19 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae` |
-| Revision | `a1bea3aaa4ab20b370709443cf3762b83b78afc6` |
+| SHA-256 | `1c717b50127ca5dad1637b43291e386b87b01e24b2fe52de5590c600e4312269` |
+| Revision | `ba00a556bb04f18b09705b53a34703e694b3186d` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`c9381306a7b17820955355372708802b086c74d725d740ba175ee06422df5241`.
-The pin moved on 2026-12-16 (B-23) from `042d8ace…` (revision `78e66c1`, closure
+`18afb2925a2d98cd2b0c93c6b6506db614f76b8c9d64162134c8849d4d1ddbf1`.
+The pin moved again on 2026-12-16 (B-26) from `cfe88b1e…` (revision `a1bea3a`, closure
+`c9381306…`), when `claude-config` B-121 let the native profile match another Mac by identity
+(Xcode version and build, runtime and build, macOS build, every file under each root unchanged)
+instead of by folder path, and pointed the installed configuration's inserted main thread checker
+at this Mac's matched runtime mount, recorded as `runtimeRewrite` in `invocation.json`.
+`NativeProfile.swift`, `Export.swift` and `UnitExecution.swift` changed.
+Before that it moved on 2026-12-16 (B-23) from `042d8ace…` (revision `78e66c1`, closure
 `4c90a9c4…`), when `claude-config` B-119 made the adapter read this Worker's authority on
 `CLOCK_MONOTONIC_RAW`, the clock `AuthoritySupervisor` stamps it with, instead of the uptime
 clock that stops while a Mac sleeps: on the MacBook the two were 399,880 s apart and every
