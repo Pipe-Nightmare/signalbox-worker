@@ -9,3 +9,4 @@ B-18	2026-12-16T13:22:23Z	gregsMacStudio-97492-2116511377
 B-19	2026-12-16T14:25:17Z	gregsMacStudio-22925-440929264	
 B-20	2026-12-16T15:32:25Z	gregsMacStudio-58204-37234486	S12-HEADER: unit-remote unableToVerify; adapter refusal reason discarded, no evidence
 B-21	2026-12-16T15:36:36Z	gregsMacStudio-78614-211432446	S12-HEADER: started attempt with no recorded process never reconciled; simulator claim held
+B-22	2026-12-16T15:38:28Z	gregsMacStudio-87943-3092610939	ARENA: Worker execution folder outside the runner's required adhoc root; MacBook refuses every unit
