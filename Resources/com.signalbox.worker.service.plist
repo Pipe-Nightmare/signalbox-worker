@@ -6,5 +6,5 @@
 <key>MachServices</key><dict><key>com.signalbox.worker.service</key><true/></dict>
 <key>RunAtLoad</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
-<key>ProcessType</key><string>Background</string>
+<key>ProcessType</key><string>Standard</string>
 </dict></plist>
