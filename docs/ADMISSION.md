@@ -49,7 +49,12 @@ observations of the same enrolled inputs for the hosted tests.
 ## Rules the Worker enforces
 
 - **One owner.** One coordinator per service process serialises every request; one
-  backend child is started on first use and is never restarted after a failure. The
+  backend child is started on first use and is not restarted after a failure, with one
+  exception (B-28): to release the grant of the attempt that was running when it failed,
+  a new child is started, the old one having been stopped and waited for, and it must
+  answer `reconciled` for exactly that grant before it replaces the old one; any other
+  answer leaves the coordinator fenced. The child's error output is appended to
+  `~/Library/Logs/SignalboxWorker/lease-backend.log` (restarted past 1 MB). The
   backend's own supervisor lock makes a second service on the same Mac fail closed.
   Each request is answered by exactly one line; a line the backend writes at any other
   time is refused before the next request and counts as a failure.

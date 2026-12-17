@@ -49,6 +49,8 @@ struct NativeResultStream {
 /// The serial uploader runs on its own Dispatch queue. A single authenticated
 /// control reader routes replies here while heartbeats and fencing stay live.
 final class PairedReceiptTransport: ReceiptTransport, @unchecked Sendable {
+    /// Its own refusal of a receipt it will not offer as evidence (B-28 tells the controller the attempt ended).
+    static let unverified = "unverifiedEvidence"
     private let control: any ControllerByteStream
     private let bulk: any ControllerByteStream
     private let peer: PresentedController
@@ -149,7 +151,7 @@ final class PairedReceiptTransport: ReceiptTransport, @unchecked Sendable {
               let name = receipt.location, name == entry.binding.backendAttemptID.uuidString.lowercased(),
               let evidence = AttemptEvidence(root: evidenceRoot, name: name),
               let log = receipt.items.first(where: { $0.path == "test.log" && $0.kind == .log })
-        else { return .refused("unverifiedEvidence") }
+        else { return .refused(Self.unverified) }
         try check(receipt.attempt)
         let source = NativeResultStream(evidence: evidence, items: receipt.items, limits: limits)
         var hash = SHA256(), size: UInt64 = 0

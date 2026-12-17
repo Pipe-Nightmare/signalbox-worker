@@ -331,6 +331,48 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         }
     }
 
+    /// B-28: 4g's run was stopped mid-install when the admission backend failed an exchange. The coordinator closed
+    /// that backend for the rest of the service's life, so the claim, the place and Control's attempt stayed held
+    /// until a restart. A new backend now settles it in the same life, only on its own `reconciled` answer.
+    @Test func aGrantStrandedByAFailedBackendIsReleasedByANewOneThatProvesItGone() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let replay = try JSONDecoder().decode(RecoveryTranscript.self, from: Data(contentsOf: repo.appendingPathComponent("Resources/Fixtures/recovery.json")))
+        let exchanges = replay.confirmed
+        try #require(exchanges.count == 6)
+        let steps = try AdmissionFixture.transcript("cancelled").exchanges
+        let old = AdmissionFixture.binding(steps[0].step), label = steps[1].step.label
+        for answers in [true, false] {
+            let first = LifetimeBackend(4242, exchanges.prefix(1))
+            // The new backend either gives the recorded `reconciled` answer or one that does not match.
+            let second = LifetimeBackend(4243, answers ? exchanges[3...3] : exchanges[1...1])
+            let opened = FixtureCounter()
+            let admission = AdmissionCoordinator(source: AdmissionFixture.source, open: {
+                opened.add()
+                return opened.count == 1 ? first : second
+            })
+            try #require(admission.handle(.init(binding: old, sequence: 1, action: .acquire(label: label)),
+                                          requestID: UUID(), origin: .controller).state == .admitted)
+            let grant = try #require(admission.priorGrant(for: old))
+            // Not fenced: nothing to recover and no new backend is started.
+            #expect(!admission.recoverAfterFence(grant) && opened.count == 1)
+            // The poll's exchange fails: the backend is closed and the run's reason is kept beside the reservation.
+            #expect(throws: AdmissionFailure.invalid) { _ = try admission.claim(for: old) }
+            #expect(admission.snapshot().records.last?.diagnostics == ["Admission backend exchange failed: invalid"])
+            #expect(throws: AdmissionFailure.unavailable) { _ = try admission.claim(for: old) }
+            #expect(admission.finish(old) != .released)
+            #expect(admission.recoverAfterFence(grant) == answers && opened.count == 2 && second.remaining == 0)
+            if answers {
+                #expect(admission.snapshot().records.last?.state == .released)
+                // No longer fenced, so it never starts another backend for the same grant.
+                #expect(!admission.recoverAfterFence(grant) && opened.count == 2)
+            } else {
+                // Still fenced: the claim waits for a restart, as before.
+                #expect(admission.snapshot().records.last?.state != .released)
+                #expect(throws: AdmissionFailure.unavailable) { _ = try admission.claim(for: old) }
+            }
+        }
+    }
+
     @Test func aMissingOrMismatchedJournalCannotAttestCleanup() throws {
         let scratch = try Scratch()
         let binding = Fixture.binding()

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SignalboxCore
 
 // Runs one admitted unit partition through the verifier's execution adapter and reports what came back.
@@ -265,7 +266,11 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
                 // The stop is logged beside the attempt's evidence and never over an earlier log.
                 if let log = ["simulator-shutdown.log", "simulator-shutdown-recovery.log"].map({ directory.appendingPathComponent($0) })
                     .first(where: { !FileManager.default.fileExists(atPath: $0.path) }) { _ = simulator.shutdown(udid, log: log) }
-                return admission.finish(attempt.binding) == .released
+                if admission.finish(attempt.binding) == .released { return true }
+                // B-28: a backend that failed mid-attempt was closed for good and can release nothing. A new one
+                // may, once it has proved the old one gone, the grant its own and the simulator down.
+                guard let grant = attempt.grant, grant.binding == attempt.binding else { return false }
+                return admission.recoverAfterFence(grant)
             },
             recover: { admission.reconcile($0) },
             confirmed: { attempt in if let digest = digest(attempt) { cache.unpin(digest, owner: attempt.binding.backendAttemptID.uuidString) } }))
@@ -351,12 +356,22 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         // Nothing ran, so this owner gives the reservation back itself, the way the adapter's finish would, and the
         // controller is told so instead of renewing an attempt that will never send evidence (B-24).
         let givenBack = returned == nil && beforeAnyTest && giveBack(started.binding)
-        let cleaned = givenBack || (returned?.cleanupConfirmed == true && finished)
+        var cleaned = givenBack || (returned?.cleanupConfirmed == true && finished)
         supervisor.cleanup(identity, confirmed: cleaned || absent, released: finished || givenBack)
         report.fence = supervisor.fence(of: identity)
         lock.lock()
         active = nil
         lock.unlock()
+        // B-28: an attempt whose release could not be asked because the admission backend failed and was closed is
+        // settled now, in this service life, the way a restart settles it: the recorded processes must be gone (or
+        // still the recorded ones, and stopped), the simulator is stopped and only a backend's own answer frees the
+        // place. Before, nothing asked again until the service was restarted, so the claim and the place stayed held
+        // while the controller renewed an attempt that had already ended. Any other unconfirmed cleanup (a process
+        // that will not leave, a simulator not confirmed down) is left for reconciliation exactly as before.
+        if !(cleaned || absent), !admission.snapshot().current {
+            reconcile()
+            cleaned = supervisor.journaled.last(where: { $0.identity == identity })?.cleanup == .confirmed
+        }
         // A run that may still be alive may still be reading the package, so its reference stays with it.
         if absent && !givenBack { admission.returnToController(started.binding) }
         if cleaned || absent { cache.unpin(digest, owner: started.binding.backendAttemptID.uuidString) }
@@ -364,7 +379,7 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
             let refusal = absent ? ExecutionRefusal.adapterUnavailable : .adapter
             report.stage = .refused; report.refusal = refusal.code; report.refusalLabel = refusal.label
             report.adapterRefusal = refusedBy?.reason.rawValue; report.adapterDetail = refusedBy?.detail
-            report.cleanupConfirmed = givenBack ? true : absent ? nil : false
+            report.cleanupConfirmed = cleaned ? true : absent ? nil : false
             report.beforeAnyTest = beforeAnyTest
             publish(report)
             throw refusal
@@ -549,9 +564,18 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         // Core expires an attempt nobody renewed; an expired one is never current again.
         let authority = supervisor.current()
         guard let record = authority.snapshot.attempts.first(where: { $0.assignment.identity == identity }), record.isActive,
-              record.phase == .running, record.assignment.owner == localOwner else { throw ExecutionRefusal.authority(.notActive) }
-        guard let observed = capabilities() else { throw ExecutionRefusal.capabilitiesUnknown }
-        guard cache.lookup(active.order.offer.manifestDigest) == active.object else { throw ExecutionRefusal.artifactChanged }
+              record.phase == .running, record.assignment.owner == localOwner else {
+            noteRefusal(binding, "execution", ExecutionRefusal.authority(.notActive).code)
+            throw ExecutionRefusal.authority(.notActive)
+        }
+        guard let observed = capabilities() else {
+            noteRefusal(binding, "execution", ExecutionRefusal.capabilitiesUnknown.code)
+            throw ExecutionRefusal.capabilitiesUnknown
+        }
+        guard cache.lookup(active.order.offer.manifestDigest) == active.object else {
+            noteRefusal(binding, "execution", ExecutionRefusal.artifactChanged.code)
+            throw ExecutionRefusal.artifactChanged
+        }
         return UnitRunAuthorization(authority: authority, envelope: active.order.envelope, manifestDigest: active.order.offer.manifestDigest,
                                     provenanceDigest: active.order.offer.provenanceDigest, manifest: active.manifest,
                                     package: active.object.package, location: .remote, remoteEvidence: active.order.offer.remoteEvidence,
@@ -562,9 +586,23 @@ final class PartitionExecutor: UnitRunOwner, @unchecked Sendable {
         lock.lock()
         let known = try? running(binding)
         lock.unlock()
-        guard known != nil, let claim = try? admission.claim(for: binding) else { throw ExecutionRefusal.notReserved }
-        return claim
+        guard known != nil else { throw ExecutionRefusal.notReserved }
+        do { return try admission.claim(for: binding) } catch {
+            // The backend's own word, or how the exchange failed, is what ends the run: keep it beside the attempt.
+            let record = admission.snapshot().records.last { $0.binding == binding }
+            noteRefusal(binding, "admission", ([ExecutionRefusal.notReserved.code, "\(error)"] + (record?.diagnostics ?? [])).joined(separator: "; "))
+            throw ExecutionRefusal.notReserved
+        }
     }
+
+    /// B-28: the adapter stops a running test the moment an owner question is refused, and keeps no reason. The
+    /// owner says which answer stopped it in the unified log (subsystem `com.signalbox.worker`, category `owner`),
+    /// never in the attempt's evidence, which stays exactly as the run left it. Changes no answer.
+    private func noteRefusal(_ binding: AdmissionBinding, _ question: String, _ reason: String) {
+        let attempt = binding.backendAttemptID.uuidString.lowercased()
+        Self.ownerLog.notice("attempt \(attempt, privacy: .public) \(question, privacy: .public) refused: \(reason, privacy: .public)")
+    }
+    private static let ownerLog = Logger(subsystem: "com.signalbox.worker", category: "owner")
 
     func recordProcess(_ process: OwnedProcessRecord, for binding: AdmissionBinding) -> Bool {
         lock.lock(); defer { lock.unlock() }
