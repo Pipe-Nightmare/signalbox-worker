@@ -362,6 +362,22 @@ struct PermissionReport: Codable, Equatable, Sendable {
 /// Open the owned journal before taking work. On a new installation only an
 /// authenticated presentation can supply the initial controller identity.
 @MainActor final class ServiceAuthority {
+    /// Refusal code for an ordered attempt that ended after its test process was launched and sends no evidence:
+    /// the adapter's run came back inconclusive, or a result this Worker cannot vouch for (B-28). The controller
+    /// ends the attempt on it instead of renewing it; it is never read as a pass or a failure.
+    nonisolated static let endedInconclusive = "inconclusive"
+    nonisolated static func endedAfterLaunch(_ orderID: UUID, _ attempt: AttemptIdentity, _ report: ExecutionReport) -> AttemptRefusalReport {
+        var parts: [String] = []
+        if let detail = report.adapterDetail { parts.append(detail) }
+        if let code = report.exitCode { parts.append("exit \(code)") }
+        if let verdict = report.verdict { parts.append("verdict \(verdict.rawValue)") }
+        if !report.doubts.isEmpty { parts.append("doubts " + report.doubts.map(\.rawValue).joined(separator: ",")) }
+        parts.append(report.cleanupConfirmed == true ? "cleanup confirmed" : "cleanup unconfirmed")
+        // Core carries printable ASCII without a path; anything else is left out rather than sent.
+        let text = String(parts.joined(separator: "; ").unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7F && $0 != "/" }.prefix(512))
+        return .init(orderID: orderID, attempt: attempt, refusal: endedInconclusive, adapterRefusal: report.adapterRefusal,
+                     detail: text.isEmpty ? nil : text, cleanupConfirmed: report.cleanupConfirmed == true)
+    }
     private let journal: RecoveryJournal
     private let owner: QualifiedProcessIdentity
     private let clock: any MonotonicClock
@@ -616,12 +632,15 @@ struct PermissionReport: Codable, Equatable, Sendable {
                 let report = executor.status
                 latest = ServiceWork(partition: attempt.partitionID, title: name, stage: .result, verdict: .unableToVerify,
                                      refusal: report.refusal, adapterRefusal: report.adapterRefusal, adapterDetail: report.adapterDetail)
-                // No test ran, so no evidence will follow: the controller is told why, instead of renewing the attempt
-                // until its deadline (B-24). After a test may have started it is not told this; its place stays held.
+                // No evidence will follow, so the controller is told why instead of renewing the attempt until its
+                // deadline: before any test, with the refusal (B-24); after the test process was launched, as an
+                // inconclusive end with the owner's word on cleanup, which it has now settled where it could (B-28).
                 if report.beforeAnyTest == true {
                     try? (self.transport ?? transport).refuse(.init(orderID: context.orderID, attempt: attempt,
                         refusal: report.refusal ?? ExecutionRefusal.adapter.code, adapterRefusal: report.adapterRefusal,
                         detail: report.adapterDetail, cleanupConfirmed: report.cleanupConfirmed == true))
+                } else {
+                    try? (self.transport ?? transport).refuse(Self.endedAfterLaunch(context.orderID, attempt, report))
                 }
                 // An adapter refusal may leave a reservation but no result.
                 outbox.async { drain.collectionSettled(for: attempt, uploading: false) }
@@ -636,10 +655,17 @@ struct PermissionReport: Codable, Equatable, Sendable {
                     receipt.paired = context
                     drain.collectionSettled(for: attempt, uploading: true)
                     let uploader = ReceiptUploader(transport: channel, evidenceRoot: evidence, ledger: supervisor)
-                    drain.uploadSettled(uploader.upload(receipt))
+                    let upload = uploader.upload(receipt)
+                    drain.uploadSettled(upload)
+                    // This Worker's own transport would not offer it: a result it cannot vouch for never reaches the
+                    // controller as evidence. It is told the attempt ended, so it stops renewing it (B-28).
+                    if upload.stage == .refused, upload.refusal == PairedReceiptTransport.unverified {
+                        try? channel.refuse(Self.endedAfterLaunch(context.orderID, attempt, result.report))
+                    }
                 } catch {
                     // Foreign results cannot be attributed to this order. Preserve them locally.
                     drain.collectionSettled(for: attempt, uploading: false)
+                    try? channel.refuse(Self.endedAfterLaunch(context.orderID, attempt, result.report))
                 }
             }
             return result

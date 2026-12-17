@@ -140,7 +140,12 @@ final class FixtureCounter: @unchecked Sendable {
 /// A one-place stand-in for the lease backend in its reply schema. It frees its place only for a simulator
 /// the owner asked to stop. Synthetic: the recorded admission transcripts are the evidence for the pinned backend.
 final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
-    let identity = LeaseBackendIdentity(machine_id: "fixture-host", execution_uid: 501, process_id: 4242)
+    var identity: LeaseBackendIdentity {
+        lock.lock(); defer { lock.unlock() }
+        return LeaseBackendIdentity(machine_id: "fixture-host", execution_uid: 501, process_id: pid)
+    }
+    private var pid: Int32 = 4242
+    private var restarts = false, replaceable = false
     private let isDown: @Sendable (String) -> Bool
     private let lock = NSLock()
     private var tokens: [String: String] = [:], udids: [String: String] = [:], holder: String?, sent: [[String: String]] = [], closes = 0
@@ -160,18 +165,25 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
     var closed: Int { lock.lock(); defer { lock.unlock() }; return closes }
     /// Makes every later exchange fail, or answers some requests with a caller's reply instead.
     func fail() { lock.lock(); failing = true; lock.unlock() }
+    /// Stands for a backend process that fails its next exchanges and, once the owner closes it, is replaced by
+    /// a new process (another number) that answers again and can reconcile the grant the failed one gave.
+    func failUntilReplaced() { lock.lock(); failing = true; restarts = true; replaceable = true; lock.unlock() }
     func answer(_ replacement: (@Sendable ([String: String]) -> [String: Any]?)?) { lock.lock(); self.replacement = replacement; lock.unlock() }
     func exchange(_ line: Data) throws -> Data {
         lock.lock(); defer { lock.unlock() }
-        guard let request = try JSONSerialization.jsonObject(with: line) as? [String: String], let attempt = request["attempt_id"],
-              let operation = request["operation"] else { throw AdmissionFailure.invalid }
+        // A reconcile request also carries the prior owner and a flag; only a replaceable backend reads one, and
+        // only its string fields. Any other stand-in refuses it unread, as it always has.
+        guard let object = try JSONSerialization.jsonObject(with: line) as? [String: Any] else { throw AdmissionFailure.invalid }
+        let request = object.compactMapValues { $0 as? String }
+        guard let attempt = request["attempt_id"], let operation = request["operation"],
+              (replaceable && operation == "reconcile") || request.count == object.count else { throw AdmissionFailure.invalid }
         sent.append(request)
         if failing { throw AdmissionFailure.unavailable }
         var reply = replacement?(request) ?? model(operation, attempt, request["udid"])
         reply["schema_version"] = 1; reply["kind"] = "worker_admission"; reply["api_version"] = 1
         if reply["state"] as? String != "rejected", reply["owner"] == nil {
-            reply["owner"] = ["machine_id": identity.machine_id, "execution_uid": identity.execution_uid, "boot_session_id": "fixture-boot",
-                              "pid": identity.process_id, "process_start": "fixture-start"]
+            reply["owner"] = ["machine_id": "fixture-host", "execution_uid": 501, "boot_session_id": "fixture-boot",
+                              "pid": pid, "process_start": "fixture-start-\(pid)"]
         }
         return try JSONSerialization.data(withJSONObject: reply)
     }
@@ -200,10 +212,19 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
             guard isDown(known) else { return ["state": "quarantined", "token": token, "udid": known, "blockers": ["owned simulator shutdown not confirmed"]] }
             if holder == attempt { holder = nil }
             return ["state": "released", "token": token, "udid": known]
+        case "reconcile":
+            // Only a replacement may answer for the grant its failed predecessor gave, once the simulator is down.
+            guard pid != 4242, holder == attempt, isDown(known) else { return ["state": "blocked", "blockers": ["shutdown or remaining lease state unconfirmed"]] }
+            holder = nil
+            return ["state": "reconciled", "udid": known]
         default: return ["state": "rejected", "reason": "unsupported in this fixture"]
         }
     }
-    func close() { lock.lock(); closes += 1; lock.unlock() }
+    func close() {
+        lock.lock(); closes += 1
+        if restarts { restarts = false; failing = false; pid += 1 }
+        lock.unlock()
+    }
 }
 
 /// A clock a caller moves by hand.

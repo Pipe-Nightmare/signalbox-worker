@@ -169,6 +169,34 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         .init(identifier: ArtifactPackageFixture.partition.identifier, kind: kind, bundlePaths: ArtifactPackageFixture.partition.bundlePaths,
               testIdentifiers: tests, excludedTestIdentifiers: excluded, isResidual: residual)
     }
+    /// B-28: in 4g the admission backend failed an exchange while the test was installing. The adapter stopped its
+    /// own run and shut the simulator down, but the owner could no longer release the place, so the claim and the
+    /// place stayed held and the attempt was never ended. The owner now settles it before it reports the run.
+    @Test func anInconclusiveRunWhoseBackendFailedReleasesItsPlaceThroughANewBackendBeforeItReports() throws {
+        let scratch = try Scratch()
+        let hook = Box<(@Sendable () -> Void)?>(nil)
+        var script = Script(tests: Fixture.passing)
+        script.process = Fixture.recordedProcess
+        script.during = { hook.value?() }
+        let bench = try Bench(root: try scratch.directory(), script: script, lifetime: .init(journaled: true))
+        let package = try ArtifactPackageFixture.makePackage(), binding = Fixture.binding()
+        #expect(try bench.admit(package) != nil)
+        #expect(bench.ask(binding).state == .admitted)
+        hook.value = { bench.backend.failUntilReplaced() }
+        let result = try bench.executor.execute(Fixture.order(package, binding))
+        #expect(result.report.verdict == .unableToVerify && result.report.cleanupConfirmed == true)
+        let entry = try #require(bench.executor.supervisor.journaled.first)
+        #expect(entry.claim == .released && entry.cleanup == .confirmed)
+        #expect(bench.coordinator.snapshot().reserved == 0 && bench.coordinator.snapshot().records.last?.state == .released)
+        #expect(bench.coordinator.snapshot().current)
+        // The failed exchange was the release; the new backend reconciled the grant after the simulator was stopped.
+        let operations = bench.backend.requests.map { $0["operation"] ?? "" }
+        #expect(operations == ["acquire", "poll", "release", "reconcile"])
+        let udid = try #require(UUID(uuidString: binding.resource.localResourceID))
+        #expect(bench.simulator.stopped.allSatisfy { $0 == udid } && !bench.simulator.stopped.isEmpty)
+        #expect(!bench.cache.isPinned(package.offer.manifestDigest))
+    }
+
     // MARK: One admitted order
 
     @Test func anAdmittedOrderRunsOnceAndReturnsItsExecutedTestsAndRawResultLocation() throws {
@@ -801,7 +829,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
             if operation == "claim" { #expect(throws: AdmissionFailure.invalid) { try coordinator.claim(for: binding) } }
             else { #expect(coordinator.finish(binding) == .unknown) }
             #expect(!coordinator.snapshot().current && coordinator.snapshot().reserved == 1 && backend.closed == 1)
-            #expect(coordinator.snapshot().records.first?.diagnostics == ["Admission backend exchange failed"])
+            #expect(coordinator.snapshot().records.first?.diagnostics == ["Admission backend exchange failed: unavailable"])
             let sent = backend.requests.count
             #expect(throws: AdmissionFailure.unavailable) { try coordinator.claim(for: binding) }
             #expect(coordinator.finish(binding) == .unknown && backend.requests.count == sent)
@@ -1373,6 +1401,19 @@ extension UnitExecutionTests {
         } else if mode == .empty {
             #expect(result.report.verdict == .unableToVerify)
             try await ReceiptTests.awaitStage(.refused, try #require(service.supervisor))
+            // A test ran and left nothing this Worker can offer as evidence: the controller is told the attempt
+            // ended inconclusive, with cleanup confirmed, instead of renewing it until its deadline (B-28).
+            var told: AttemptRefusalReport?
+            for _ in 0..<500 {
+                for frame in dialer.first().frames() { if case .attemptRefused(let report) = frame.operation { told = report } }
+                if told != nil { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let ended = try #require(told)
+            #expect(ended.orderID == key && ended.attempt == binding.attempt && ended.refusal == "inconclusive")
+            #expect(ended.cleanupConfirmed && ended.adapterRefusal == nil)
+            #expect(ended.detail?.contains("verdict unableToVerify") == true && ended.detail?.contains("/") == false)
+            #expect(!dialer.first().frames().contains { $0.operation.kind == .evidenceOffer })
         } else if mode != .ordered {
             #expect(result.report.verdict == .testsFailed)
             if stopping == nil, !pausing {

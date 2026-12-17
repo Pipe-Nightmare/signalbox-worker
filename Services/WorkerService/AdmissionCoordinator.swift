@@ -205,6 +205,46 @@ final class AdmissionCoordinator: @unchecked Sendable {
         }
     }
 
+    /// B-28: the grant of an attempt that was running when this owner's backend failed mid-exchange. That child was
+    /// closed for good, so nothing it held could be released, and only a restart of the whole service settled it. A
+    /// new child now does in this service life what the restart did: it is asked to reconcile the grant, and it
+    /// answers `reconciled` only after proving on its own that the old child is gone, the grant is the one it gave
+    /// and the simulator is shut down. Only for this owner's own grant, from the child that was closed, when no
+    /// other reservation was live under it; anything else still waits for a restart. A refusal or a failed
+    /// exchange leaves the owner fenced as before.
+    func recoverAfterFence(_ grant: PriorGrant) -> Bool {
+        serial.lock(); defer { serial.unlock() }
+        let key = grant.binding.backendAttemptID
+        guard fenced, let held = owner, grant.owner == held, grant.binding.resource.machine == source.machine,
+              let entry = entries[key], entry.record.binding == grant.binding, let token = entry.token,
+              PriorGrant(binding: grant.binding, owner: held, token: token) == grant,
+              !arrival.contains(where: { $0 != key && entries[$0]?.record.isLive == true }) else { return false }
+        // The new child proves the old one gone; it can only once the old one has actually left.
+        backend?.closeAndWait()
+        var fresh: (any LeaseBackend)?
+        do {
+            let next = try open()
+            fresh = next
+            // The new child's identity is learned from its own first reply, never carried over.
+            owner = nil
+            let answer = try checkedReply(.reconcile(grant), next)
+            guard answer.state == .reconciled, answer.udid == grant.binding.resource.localResourceID,
+                  let current = answer.owner, current.machine_id == held.machine_id, current.execution_uid == held.execution_uid,
+                  current.boot_session_id == held.boot_session_id, current.pid != held.pid else { throw AdmissionFailure.ownership }
+            backend = next; fenced = false
+            if executing == grant.binding { executing = nil }
+            entries[key]?.record.state = .released
+            entries[key]?.record.diagnostics = ["Released by a new admission backend after the earlier one failed"]
+            _ = holdService(heldTitle())
+            publish()
+            return true
+        } catch {
+            fresh?.close()
+            owner = held
+            return false
+        }
+    }
+
     private func checkedReply(_ wire: LeaseRequest, _ backend: any LeaseBackend) throws -> LeaseReply {
         let answer = try LeaseReply.decode(try backend.exchange(try wire.line()))
         if let reported = answer.owner {
@@ -323,7 +363,12 @@ final class AdmissionCoordinator: @unchecked Sendable {
               entry.record.state == .admitted, let token = entry.token else { throw AdmissionFailure.unavailable }
         let line: Data, answer: LeaseReply
         do { line = try backend.exchange(try LeaseRequest.poll(attempt: key).line()); answer = try LeaseReply.decode(line) }
-        catch { fence(key); throw AdmissionFailure.invalid }
+        catch { fence(key, because: error); throw AdmissionFailure.invalid }
+        // A reply that is not this grant ends the run as surely as a failed exchange; say which it was (B-28).
+        if answer.state != .granted {
+            entries[key]?.record.diagnostics = Self.diagnostics(["Admission poll answered " + answer.state.rawValue] + answer.blockers + [answer.reason].compactMap { $0 })
+            publish()
+        }
         guard answer.state == .granted, answer.token == token, answer.owner == owner,
               answer.udid == binding.resource.localResourceID else { throw AdmissionFailure.ownership }
         return line
@@ -339,7 +384,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
               entry.record.holdsCapacity, let token = entry.token else { return .unknown }
         let answer: LeaseReply
         do { answer = try LeaseReply.decode(try backend.exchange(try LeaseRequest.release(attempt: key, token: token).line())) }
-        catch { fence(key); return .unknown }
+        catch { fence(key, because: error); return .unknown }
         guard answer.token == token, answer.owner == owner, [.released, .quarantined].contains(answer.state) else { return .unknown }
         if answer.state == .released, executing == binding { executing = nil }
         entry.record.state = answer.state == .released ? .released : .quarantined
@@ -361,7 +406,7 @@ final class AdmissionCoordinator: @unchecked Sendable {
               entry.record.state == .waiting, let token = entry.token else { return .unknown }
         let answer: LeaseReply
         do { answer = try LeaseReply.decode(try backend.exchange(try LeaseRequest.cancel(attempt: key, token: token).line())) }
-        catch { fence(key); return .unknown }
+        catch { fence(key, because: error); return .unknown }
         guard answer.state == .cancelled, answer.token == token, answer.owner == owner else { return .unknown }
         entry.record.state = .cancelled; entry.record.position = nil; entry.record.diagnostics = []
         entries[key] = entry
@@ -370,9 +415,11 @@ final class AdmissionCoordinator: @unchecked Sendable {
         return .cancelled
     }
     /// A failed exchange: the backend is closed for this service lifetime and what it holds stays held.
-    private func fence(_ key: UUID) {
+    private func fence(_ key: UUID, because error: (any Error)? = nil) {
         fenced = true; backend?.close()
-        entries[key]?.record.diagnostics = ["Admission backend exchange failed"]
+        // Which way the exchange failed is kept beside the reservation, so a run it ended can say why (B-28).
+        let reason = (error as? AdmissionFailure).map { "Admission backend exchange failed: \($0)" } ?? "Admission backend exchange failed"
+        entries[key]?.record.diagnostics = [reason]
         publish()
     }
 
@@ -432,6 +479,6 @@ final class AdmissionCoordinator: @unchecked Sendable {
     /// Production composition: the pinned backend, started on first use from trusted enrollment.
     static func production(machine: MachineIdentity, holdService: @escaping @Sendable (String?) -> Bool) -> AdmissionService {
         .init(coordinator: .init(source: .init(machine: machine, localSourceID: "worker-admission"),
-            open: { try LeaseChild(LeaseChild.launch()) }, holdService: holdService))
+            open: { try LeaseChild(LeaseChild.launch(log: LeaseChild.logURL)) }, holdService: holdService))
     }
 }

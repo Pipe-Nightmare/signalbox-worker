@@ -243,9 +243,29 @@ the attempt, the refusal code, the adapter's check and its path-free reason, and
 cleanup was confirmed, so the controller ends the attempt instead of renewing it until its
 deadline. Before B-24 the reservation was left for a controller that was never told: on
 2026-12-16 the MacBook's claim stayed held, cleanup unconfirmed, while Control renewed a
-refused attempt 239 times. Once the adapter asked to record or finish a test process a test
-may have run, so nothing is given back, nothing is reported, and the place stays held as
-before.
+refused attempt 239 times.
+
+**An attempt that ended after a test process was launched is settled and reported too
+(B-28).** When the adapter's run comes back with its cleanup unconfirmed, the owner
+reconciles the attempt in the same service life, exactly as a restart would: the recorded
+processes must be gone (or still the recorded ones, and then stopped), the simulator is
+stopped, and only the lease backend's own answer frees the place. If the backend that gave
+the grant failed an exchange and was closed, a new backend child is started for this one
+grant and must itself answer `reconciled`; it proves the old child is gone, that the grant
+is the one it gave and that the simulator is shut down (see
+[Admission](ADMISSION.md#rules-the-worker-enforces)). When no evidence will be offered (the
+run threw, the result was one this Worker will not offer as evidence, or collection failed)
+the controller is sent one `attemptRefused` frame with the refusal `inconclusive`, a
+path-free detail (exit code, verdict, doubts) and whether cleanup was confirmed, so it ends
+the attempt instead of renewing it. It is never a pass or a failure. Only an attempt whose
+release could not be asked because the backend was closed is settled this way; a process
+that will not leave or a simulator not confirmed down still waits for reconciliation. Each
+refused owner question during a run is written to the unified log (subsystem
+`com.signalbox.worker`, category `owner`) with the reservation's diagnostics, never into
+the attempt's evidence, since the adapter stops the run on a refusal and keeps no reason. Before
+B-28, on 2026-12-16 (pilot run `4ccd158b`), the backend failed during the app install, the
+adapter stopped its run, the claim and place stayed held, and Control renewed the attempt
+until the service was re-registered.
 
 ## Before a run
 

@@ -26,6 +26,11 @@ protocol LeaseBackend: AnyObject, Sendable {
     /// One request line without its newline, answered by one reply line without its newline.
     func exchange(_ line: Data) throws -> Data
     func close()
+    /// Closes it and returns once its process is gone, so a new backend can prove it gone (B-28).
+    func closeAndWait()
+}
+extension LeaseBackend {
+    func closeAndWait() { close() }
 }
 
 enum LeaseClient: String, Codable, Sendable { case local, controller }
@@ -160,11 +165,18 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
         let arguments: [String]
         let environment: [String: String]
         let machineID: String
+        /// Where the child's own error output goes, or nowhere. A backend that dies mid-attempt says why
+        /// only here: its replies carry no traceback (B-28).
+        var log: URL? = nil
+    }
+    /// The production log: the service's own, under the user's Logs folder, never in the lease root.
+    static var logURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/SignalboxWorker/lease-backend.log")
     }
     /// Fixed executable, fixed operation, allowlisted environment. Nothing inherited can
     /// name a frontend PID, a capacity override, a simulator command or another lease.
     static func launch(toolRoot: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
-                       enrollment: URL = LeaseChild.enrollmentURL,
+                       enrollment: URL = LeaseChild.enrollmentURL, log: URL? = nil,
                        digest: (URL) throws -> String = { SHA256.hash(data: try Data(contentsOf: $0)).map { String(format: "%02x", $0) }.joined() }) throws -> Launch {
         let script = toolRoot.appendingPathComponent("scripts/simulator-lease.py")
         guard (try? digest(script)) == AuthoritativeLeaseObserver.sourceHash else { throw AdmissionFailure.unavailable }
@@ -173,7 +185,7 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
                      arguments: ["-B", script.path, "worker-service", "--enrollment", enrollment.path],
                      environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1",
                                    "HOME": FileManager.default.homeDirectoryForCurrentUser.path],
-                     machineID: enrolled.machine_id)
+                     machineID: enrolled.machine_id, log: log)
     }
     private let process = Process()
     private let input: FileHandle
@@ -186,7 +198,8 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
         let incoming = Pipe(), outgoing = Pipe()
         process.executableURL = launch.executable; process.arguments = launch.arguments
         process.environment = launch.environment
-        process.standardInput = incoming; process.standardOutput = outgoing; process.standardError = FileHandle.nullDevice
+        process.standardInput = incoming; process.standardOutput = outgoing
+        process.standardError = launch.log.flatMap(Self.errorLog) ?? FileHandle.nullDevice
         input = incoming.fileHandleForWriting; output = outgoing.fileHandleForReading; self.timeout = timeout
         // A vanished child must surface as a refused write, never as a signal to this service.
         _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
@@ -234,6 +247,27 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
         } catch { shut(); throw error }
     }
     func close() { lock.lock(); shut(); lock.unlock() }
+    /// Appends, after a line naming when the child started; kept under a megabyte by starting it again.
+    private static func errorLog(_ url: URL) -> FileHandle? {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        if size > 1_048_576 { try? FileManager.default.removeItem(at: url) }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return nil }
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data("--- lease backend started \(ISO8601DateFormatter().string(from: Date()))\n".utf8))
+        return handle
+    }
+    /// Only this exact child: asked to stop, then, if it is still there after five seconds, killed.
+    func closeAndWait() {
+        lock.lock(); shut(); lock.unlock()
+        for _ in 0..<100 where process.isRunning { Thread.sleep(forTimeInterval: 0.05) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        for _ in 0..<40 where process.isRunning { Thread.sleep(forTimeInterval: 0.05) }
+    }
     private func shut() {
         guard !closed else { return }; closed = true
         try? input.close(); try? output.close()
