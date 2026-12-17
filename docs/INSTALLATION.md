@@ -12,7 +12,7 @@ From an owned worktree, build and test with:
 ./test/run.sh --arena "$HOME/DerivedData/adhoc/signalbox-worker-s02"
 ```
 
-The app embeds `Contents/Library/HelperTools/SignalboxWorkerService` and `Contents/Library/LaunchAgents/com.signalbox.worker.service.plist`. The LaunchAgent uses a bundle-relative executable, one per-user Mach service and an Aqua login session. It has no root privileges, pre-login execution or user-independent daemon. No plist is manually installed into a LaunchAgents directory.
+The app embeds `Contents/Library/HelperTools/SignalboxWorkerService` and `Contents/Library/LaunchAgents/com.signalbox.worker.service.plist`. The LaunchAgent uses a bundle-relative executable, one per-user Mach service and an Aqua login session. Its `ProcessType` is `Standard`: the service starts the unit's `xcodebuild`, which inherits it, and as `Background` the simulator setup ran about four times slower and on 2026-12-17 outlived Xcode's simulator instruments hub (B-30). It has no root privileges, pre-login execution or user-independent daemon. No plist is manually installed into a LaunchAgents directory.
 
 ## Install and inspect
 

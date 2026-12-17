@@ -120,6 +120,19 @@ private final class StorageScratch {
 }
 
 struct ServiceLifecycleTests {
+    /// B-30. The service starts the unit's `xcodebuild`, which inherits its launchd process type. As `Background`
+    /// (spawn type background) the simulator boot, install and launch took 154 s against 37 s over ssh, and on
+    /// 2026-12-17 (pilot run 38752cdd) Xcode's simulator instruments hub was gone after 240 s and no test ran.
+    /// `Standard` measured 37.6 s with 7/7 passing. It stays in the user's Aqua session.
+    @Test func theServiceAgentRunsAsAStandardProcessInTheAquaSession() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: repo.appendingPathComponent("Resources/com.signalbox.worker.service.plist"))
+        let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        #expect(plist["ProcessType"] as? String == "Standard")
+        #expect(plist["LimitLoadToSessionType"] as? String == "Aqua")
+        #expect(plist["Label"] as? String == "com.signalbox.worker.service")
+        #expect(Set(plist.keys) == ["Label", "BundleProgram", "MachServices", "RunAtLoad", "LimitLoadToSessionType", "ProcessType"])
+    }
     @Test @MainActor func ownedStorageSurvivesRestartAndStaysPrivate() async throws {
         let scratch = try StorageScratch()
         let link = scratch.root.appendingPathComponent("configured")
