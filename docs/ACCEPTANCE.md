@@ -24,7 +24,7 @@ there, not here. This record ticks no checklist item below.
 | Worker | first `signalbox-worker` `d18a3f5` (S-44, S-45, B-14); from 18:32 UTC the B-15 fix, `fix/b15-report-clock` `6e84a9c` (tree `127034ba`), landed as `a36b5de` (pull request #53). Built on the Studio, Apple Development signed; designated requirements of app and service identical to the replaced build each time |
 | Installed app | `d18a3f5`: `Signalbox Worker` SHA-256 `96d1f1cfa85522f654dd80ea6ba221bfc3b6eb1e763f8fdd23c9c36666deae59`; `SignalboxWorkerService` SHA-256 `b1d5dda40e0ed3f75ac065f34c983f8f85b332ab43487214507a4a415e7e2b2b`. B-15 build: `Signalbox Worker` `abe74fc57ce90f2498887b702701c3fd3cf7315c8e9ab5a6c9d503f13325dbea`; `SignalboxWorkerService` `68d4ae54916afa5e0b3ae716ed9f4c6cb7ee2a306353799452362594d5f4a27e` |
 | Core | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (the worktree's resolved pin) |
-| Tooling on the MacBook | `claude-config` `6067886`; `scripts/simulator-lease.py` `a19e7211…`, `scripts/worker-unit-executor.py` `9013b620…`, both the pinned digests |
+| Tooling on the MacBook | `claude-config` `8980eb8`; `scripts/simulator-lease.py` `396a9735…`, `scripts/worker-unit-executor.py` `9b10a65a…`, both the pinned digests |
 | Prepared engine on the MacBook | closure `2d17e6a1fe5f46c4…`, engine SHA-256 `a34e6943947bc0aa39453150931be1dcc224872dddf932f966ffb129c1d8388e` |
 | Studio Control | the running `Signalbox Control Development.app` (started 2026-12-11 11:01), executable SHA-256 `55b0b006a44e60c715686836574bea33debe1339cddb213eb07b12869aecf40f` |
 | Rollback | the replaced app and both preference domains, kept on the MacBook in `~/BuildDrive/evidence/signalbox-s46-preinstall-20261215/` and, for the B-15 build, `~/BuildDrive/evidence/signalbox-s46-close2-preinstall-20261215/` |
@@ -86,7 +86,7 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core admission contract | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (protocol 1.2) |
-| Lease script | `claude-config` `6067886dc4209f10345e5529ecc1978d992d3db8`, `scripts/simulator-lease.py` SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` (S-43; same bytes through `origin/master` `53fd9f7`) |
+| Lease script | `claude-config` `8980eb8986f345fbf4f10a272e82b7bc41b8f12e`, `scripts/simulator-lease.py` SHA-256 `396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d` (B-29; S-43's `a19e7211…` before) |
 | Host enrolment | Created on the MacBook on 2026-12-15 by S-46 with the service's own setup (`--service enrol`, S-44) from a build of `d18a3f5`, beside the owner's private `simulator_slots=1` policy. See [MacBook readiness](#paired-macbook-readiness-s-46). |
 
 S-43 read the MacBook over SSH on 2026-12-15, without changing it: its `~/.claude` was at
@@ -174,7 +174,7 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core attempt, result and artifact contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
-| Execution adapter | `claude-config` `9ac17a2085f17847b2732e2741e64153e2935161`, `scripts/worker-unit-executor.py`, SHA-256 `6f032aeb7e96d6744d4912b592b26d034314a45c18e08778a789ffe7223a8e11` (contract `verifier-unit-executor-v3` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
+| Execution adapter | `claude-config` `8980eb8986f345fbf4f10a272e82b7bc41b8f12e`, `scripts/worker-unit-executor.py`, SHA-256 `9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910` (contract `verifier-unit-executor-v3` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
 | Adapter binding | Constructed, never run against the real adapter. `UnitExecutorChild` conforms to the execution seam and is tested with the adapter's own recorded dialogues and a stand-in child. Nothing in the service constructs it. |
 | Adapter on the host | Not created. The pinned script is not in the active tooling checkout on any host, and no host has run its `prepare` step, so on a real Mac today the adapter is unavailable. |
 | Order contract | S-35 still needs to wire the authenticated order. The paired route refuses `executePartition`. |

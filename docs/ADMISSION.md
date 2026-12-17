@@ -11,8 +11,10 @@ no real host has been observed. Execution stays disabled; see
 
 The decision belongs to the private lease script in `claude-config`, pinned by exact
 digest (D-04): `scripts/simulator-lease.py`, SHA-256
-`a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce`, revision
-`6067886dc4209f10345e5529ecc1978d992d3db8`. Its `worker-service` operation is the only
+`396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d`, revision
+`8980eb8986f345fbf4f10a272e82b7bc41b8f12e` (B-29: a poll for a claim the service already holds is
+answered from its own record, without CoreSimulator; every recorded exchange answers as the previous
+`a19e7211…` did). Its `worker-service` operation is the only
 one the Worker starts, and readiness reads its `observe_resources` through the same pin. That script owns the one-simulator policy, the queue order, the
 unmanaged-simulator and stale-inventory checks, the exclusive per-machine supervisor
 lock and the ownership checks on release. The Worker reimplements none of them.

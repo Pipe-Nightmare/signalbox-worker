@@ -194,7 +194,10 @@ final class LeaseChild: LeaseBackend, @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
     let identity: LeaseBackendIdentity
-    init(_ launch: Launch, timeout: TimeInterval = 30) throws {
+    /// The longest one lease answer may take. Kept at 30 s by ruling (2026-12-17, B-29): a backend that
+    /// stalls this long is a fault to fix at its cause, and the exchange failing ends the attempt.
+    static let exchangeLimit: TimeInterval = 30
+    init(_ launch: Launch, timeout: TimeInterval = exchangeLimit) throws {
         let incoming = Pipe(), outgoing = Pipe()
         process.executableURL = launch.executable; process.arguments = launch.arguments
         process.environment = launch.environment

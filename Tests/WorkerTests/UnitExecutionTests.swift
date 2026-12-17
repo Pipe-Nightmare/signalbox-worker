@@ -172,7 +172,9 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
     /// B-28: in 4g the admission backend failed an exchange while the test was installing. The adapter stopped its
     /// own run and shut the simulator down, but the owner could no longer release the place, so the claim and the
     /// place stayed held and the attempt was never ended. The owner now settles it before it reports the run.
-    @Test func anInconclusiveRunWhoseBackendFailedReleasesItsPlaceThroughANewBackendBeforeItReports() throws {
+    /// B-29: a backend that stops answering (`timeout`, the real child's 30 s limit) ends the run the same way.
+    @Test(arguments: [AdmissionFailure.unavailable, .timeout])
+    func anInconclusiveRunWhoseBackendFailedReleasesItsPlaceThroughANewBackendBeforeItReports(_ failure: AdmissionFailure) throws {
         let scratch = try Scratch()
         let hook = Box<(@Sendable () -> Void)?>(nil)
         var script = Script(tests: Fixture.passing)
@@ -182,7 +184,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) as
         let package = try ArtifactPackageFixture.makePackage(), binding = Fixture.binding()
         #expect(try bench.admit(package) != nil)
         #expect(bench.ask(binding).state == .admitted)
-        hook.value = { bench.backend.failUntilReplaced() }
+        hook.value = { bench.backend.failUntilReplaced(failure) }
         let result = try bench.executor.execute(Fixture.order(package, binding))
         #expect(result.report.verdict == .unableToVerify && result.report.cleanupConfirmed == true)
         let entry = try #require(bench.executor.supervisor.journaled.first)
