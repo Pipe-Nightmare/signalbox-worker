@@ -149,7 +149,7 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
     private let isDown: @Sendable (String) -> Bool
     private let lock = NSLock()
     private var tokens: [String: String] = [:], udids: [String: String] = [:], holder: String?, sent: [[String: String]] = [], closes = 0
-    private var failing = false
+    private var failing = false, failure = AdmissionFailure.unavailable
     private var replacement: (@Sendable ([String: String]) -> [String: Any]?)?
     private let stale: Bool
     private let queues: Bool
@@ -167,7 +167,11 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
     func fail() { lock.lock(); failing = true; lock.unlock() }
     /// Stands for a backend process that fails its next exchanges and, once the owner closes it, is replaced by
     /// a new process (another number) that answers again and can reconcile the grant the failed one gave.
-    func failUntilReplaced() { lock.lock(); failing = true; restarts = true; replaceable = true; lock.unlock() }
+    /// `failure` is how each exchange fails: `.timeout` stands for a backend that stopped answering, as the
+    /// real child reports one that outlives its 30 s limit.
+    func failUntilReplaced(_ failure: AdmissionFailure = .unavailable) {
+        lock.lock(); failing = true; restarts = true; replaceable = true; self.failure = failure; lock.unlock()
+    }
     func answer(_ replacement: (@Sendable ([String: String]) -> [String: Any]?)?) { lock.lock(); self.replacement = replacement; lock.unlock() }
     func exchange(_ line: Data) throws -> Data {
         lock.lock(); defer { lock.unlock() }
@@ -178,7 +182,7 @@ final class FixtureLeaseBackend: LeaseBackend, @unchecked Sendable {
         guard let attempt = request["attempt_id"], let operation = request["operation"],
               (replaceable && operation == "reconcile") || request.count == object.count else { throw AdmissionFailure.invalid }
         sent.append(request)
-        if failing { throw AdmissionFailure.unavailable }
+        if failing { throw failure }
         var reply = replacement?(request) ?? model(operation, attempt, request["udid"])
         reply["schema_version"] = 1; reply["kind"] = "worker_admission"; reply["api_version"] = 1
         if reply["state"] as? String != "rejected", reply["owner"] == nil {

@@ -461,6 +461,7 @@ struct AdmissionTests {
         }
         let silent = try shell("exec sleep 30", timeout: 0.3)
         #expect(throws: AdmissionFailure.timeout) { _ = try silent.exchange(Data("x".utf8)) }
+        #expect(LeaseChild.exchangeLimit == 30)   // B-29: the production limit is unchanged
         #expect(throws: AdmissionFailure.unavailable) { _ = try shell("true").exchange(Data(count: LeaseChild.requestLimit)) }
         #expect(throws: AdmissionFailure.unavailable) {
             _ = try LeaseChild(.init(executable: URL(fileURLWithPath: "/nonexistent/backend"), arguments: [], environment: [:], machineID: "x"))
@@ -547,10 +548,10 @@ struct AdmissionTests {
     /// S-43. Readiness and admission trust one reviewed script: the one installed on the MacBook. The script it
     /// replaced, and any other bytes, start neither the observation nor the backend.
     @Test func onlyTheReviewedInstalledScriptSuppliesReadinessAndAdmission() throws {
-        let selected = "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
-        let previous = "143ad3fa856239e62b35d3589c1df9f9ea5e1bd2c97062d07255192d40f7c088"
+        let selected = "396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d"
+        let previous = "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce"
         #expect(AuthoritativeLeaseObserver.sourceHash == selected)
-        #expect(AuthoritativeLeaseObserver.sourceRevision == "6067886dc4209f10345e5529ecc1978d992d3db8")
+        #expect(AuthoritativeLeaseObserver.sourceRevision == "8980eb8986f345fbf4f10a272e82b7bc41b8f12e")
         // The enrollment path may not pass through a link, so resolve the scratch root first.
         let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive/scratch").resolvingSymlinksInPath()
             .appendingPathComponent("signalbox-admission-tests-" + UUID().uuidString)

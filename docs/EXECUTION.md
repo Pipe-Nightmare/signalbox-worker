@@ -148,13 +148,17 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `6f032aeb7e96d6744d4912b592b26d034314a45c18e08778a789ffe7223a8e11` |
-| Revision | `9ac17a2085f17847b2732e2741e64153e2935161` |
+| SHA-256 | `9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910` |
+| Revision | `8980eb8986f345fbf4f10a272e82b7bc41b8f12e` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`c70fa34abfb329329317c1de420ba3fe7d617bc4f43ccdf132728bbe49638841`.
-The pin moved again on 2026-12-16 (B-27) from `1c717b50…` (revision `ba00a55`, closure
+`ef5bd1d14b2996b03c5393c992901c21ea4e9b280f4a95706250606f73de0c9e`.
+The pin moved again on 2026-12-17 (B-29) from `6f032aeb…` (revision `9ac17a2`, closure
+`c70fa34a…`), when `claude-config` B-124 made the adapter ask the lease one question at a time and,
+while the test runs, only a full second after the last answer. Only `UnitExecution.swift` changed.
+The Worker's 30 s limit on one lease answer (`LeaseChild.exchangeLimit`) is unchanged.
+Before that it moved on 2026-12-16 (B-27) from `1c717b50…` (revision `ba00a55`, closure
 `18afb292…`), when `claude-config` B-122 left a universal image's own path out of its load-command
 fingerprint (the same Xcode under another folder name had fingerprinted differently) and let the
 runtime rewrite leave the host's own `/usr/lib/libRPAC.dylib` entry as it is. Only `NativeProfile.swift`
