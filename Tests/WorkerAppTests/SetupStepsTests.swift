@@ -38,10 +38,11 @@ import Testing
         // Enabled with no identity: step 1 ticked, step 2 current.
         let identity = steps(noIdentity)
         #expect(identity == SetupSteps(current: .identity, action: .createIdentity) && standings(identity) == [.done, .current, .later])
-        // An identity and no controller: step 3 current, and a code to compare keeps it current.
-        for pairing in [noController, candidate] {
+        // An identity and no controller: step 3 current, and a code to compare keeps it current, its one action
+        // then approving the code (S-50).
+        for (pairing, action) in [(noController, SetupSteps.Action.pair), (candidate, .approve)] {
             let pair = steps(pairing)
-            #expect(pair == SetupSteps(current: .pair, action: .pair) && standings(pair) == [.done, .done, .current], "\(pairing.status)")
+            #expect(pair == SetupSteps(current: .pair, action: action) && standings(pair) == [.done, .done, .current], "\(pairing.status)")
         }
         // A controller: no steps.
         #expect(steps(paired) == nil)

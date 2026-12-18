@@ -529,6 +529,29 @@ held text on a held fill), and the menu then says that age once, in the place, i
 it last knew stays on screen as Last known. A fresh report clears the wording. A pending stop lists **Not stopped
 yet** and each hold the service reported; a service that names no cause leaves it unspecified, and nothing says a queue
 position, an estimate or a wait. Each picture's state record now carries `menuBarSpoken`, the English label.
+## One setup action or actionable blocker (S-50)
+A blocked menu no longer folds every reason into **Can't take work · 3 issues**. The status already says Can't take
+work, so the list under the simulator place now **leads with one remedy**: the blocker's own words in attention,
+the sentence saying what would clear it, and its one button where it has one (Allow work on battery). The lead is
+the first blocker with an action in this app, else the first a person at this Mac or its owner can clear (lease
+enrolment, Xcode or storage, power, sleep, login, pause or drain), else the first other cause; a cause that clears
+by waiting (no environment sent yet, memory pressure, a value that cannot be read) never leads ahead of one a person
+can act on. The rest are counted on one line, **2 more issues**, in the caption colour with a chevron, heard as
+expanded or collapsed; opened, it lists each other cause once with its sentence, never the lead again. With one
+cause there is nothing to count. A held simulator is normal occupancy: it never leads, and alone it is said in the
+text colour with no Can't take work, count or button. Readiness pictures head the list with Can't take work and
+then the same lead. The count follows each language's plural and has one form in Japanese.
+Setup keeps one next action. Before the service is installed or allowed, the three steps are the whole progress:
+the Readiness section and Observation unknown are no longer drawn, since nothing has been observed. When a Studio
+asks to pair, the third step's one prominent control is **Codes match — approve controller**, and the code is read
+with both keys it covers: the Studio's, then this Mac's (S-22 otherwise leaves this Mac's key to Settings). In the
+290-point menu a key is drawn in groups of eight so it wraps between groups instead of at an inserted hyphen;
+VoiceOver hears it whole. A request the service has since refused (its status says Pairing failed while its store
+still holds the request) shows no code, key or approve button: the failure is said under the step and the address
+form with Request pairing is the way on. Two states were added, `service-connected-pending` and
+`service-connected-refused`.
+Not in any picture: pressing the count line (a test presses it, as VoiceOver does); a real pairing, approval or key;
+the running menu on a Mac; and Greg's visual approval.
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
@@ -603,6 +626,15 @@ their blocker without listing it, only the blocked fixture is drawn open, the re
 with no button, and the blocked menu says its line and remedies in each language's own words. The list itself,
 hosted offscreen and pressed as an assistive client presses it, opens on the first press and its button sets battery
 work allowed once. `New work blocked` is gone, so the earlier checks for it now look for Can't take work.
+Since S-50 those checks read the leading remedy instead of the one line. `BlockerAdviceTests` holds the count of the
+rest (1 more issue, 3 more issues) in each language's plural, none in Japanese and no line for zero. `InterfaceStateTests`
+holds that an actionable cause leads behind an informational one, that a held simulator never leads and alone asks
+for no repair, that zero, one and several more causes give no line, 1 more issue and 3 more issues, that opening the
+count lists every other cause once and never the lead, and that the blocked menu is heard in that order in all five
+languages. For setup it holds that the menu before installation draws no readiness, that each setup state's held
+fill sits on its one action and on no other button, that approval reads the code, the Studio's key and this Mac's key
+together and fits the menu in every language, and that a refused request leaves no code or key and offers Request
+pairing.
 
 Since S-22 `SettingsTests` builds the Settings window from the real menu's stand-in connections and reads it as an
 assistive client does: a paired Mac shows the four sections in order with every value, Unpair controller, Copy and

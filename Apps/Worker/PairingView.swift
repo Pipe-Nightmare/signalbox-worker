@@ -25,6 +25,11 @@ struct PairingView: View {
     static func fingerprintLines(_ snapshot: PairingSnapshot, language: String) -> (label: String, value: String)? {
         snapshot.identityFingerprint.map { (WorkerStrings.text("This Mac's key fingerprint", language), $0) }
     }
+    /// The code to compare, only while the service says it is to be compared. A request the service has since refused
+    /// keeps no code, controller key or approve button on screen: approving it again could only fail (S-50).
+    static func comparable(_ snapshot: PairingSnapshot) -> PairingCandidate? {
+        snapshot.status == "Compare both Macs" ? snapshot.candidate : nil
+    }
     /// The create action is offered only when there is no identity and nothing else is under way.
     static func offersIdentityAction(_ snapshot: PairingSnapshot) -> Bool {
         snapshot.identityFingerprint == nil && snapshot.candidate == nil && snapshot.controller == nil
@@ -35,18 +40,18 @@ struct PairingView: View {
             if !inSetupStep || !SetupSteps.titleSays(snapshot.status) {
                 Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
             }
-            if showsDetails, let print = Self.fingerprintLines(snapshot, language: language) {
-                Text(print.label).font(.caption).accessibilityHidden(true)
-                Text(print.value).font(.caption.monospaced()).textSelection(.enabled)
-                    .spoken(print.label + ": " + print.value)
-            }
-            if let candidate = snapshot.candidate {
+            let comparing = Self.comparable(snapshot)
+            if showsDetails, comparing == nil, let print = Self.fingerprintLines(snapshot, language: language) { fingerprint(print) }
+            if let candidate = comparing {
                 Text(text("Compare this code on both Macs before approving")).font(.callout)
                 Text(candidate.code).font(.title2.monospaced()).textSelection(.enabled)
                     .spoken(text("Verification code") + ": " + candidate.code)
+                // The code and both keys it covers are read together: the Studio's, then this Mac's, which is shown
+                // here even where the menu leaves this Mac's details to Settings (S-50).
                 Text(text("Controller")).font(.caption).accessibilityHidden(true)
-                Text(candidate.peer.fingerprint.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                Text(keyText(candidate.peer.fingerprint.sha256)).font(.caption.monospaced()).textSelection(.enabled)
                     .spoken(text("Controller") + ": " + candidate.peer.fingerprint.sha256)
+                if let print = Self.fingerprintLines(snapshot, language: language) { fingerprint(print) }
                 Text(text("Approval expires after two minutes")).font(.caption)
                 Button(text("Codes match — approve controller")) { approve(candidate.token) }.setupAction(inSetupStep)
                 Button(text("Cancel pairing")) { revoke() }
@@ -71,6 +76,20 @@ struct PairingView: View {
                 }.setupAction(inSetupStep).disabled(host.isEmpty || UInt16(port) == nil || UInt16(port) == 0)
             }
         }
+    }
+    /// A key as drawn. In the 290-point menu a whole key cannot fit one line, and wrapped as one word it is broken
+    /// with an inserted hyphen that is not part of it, so it is drawn in groups of eight that wrap between groups
+    /// (S-50). VoiceOver is given the key whole.
+    static func grouped(_ key: String) -> String {
+        stride(from: 0, to: key.count, by: 8).map { start in
+            String(key.dropFirst(start).prefix(8))
+        }.joined(separator: " ")
+    }
+    private func keyText(_ key: String) -> String { inSetupStep ? Self.grouped(key) : key }
+    @ViewBuilder private func fingerprint(_ print: (label: String, value: String)) -> some View {
+        Text(print.label).font(.caption).accessibilityHidden(true)
+        Text(keyText(print.value)).font(.caption.monospaced()).textSelection(.enabled)
+            .spoken(print.label + ": " + print.value)
     }
 }
 
