@@ -111,7 +111,9 @@ enum InterfaceReview {
         .init(family: .busy, kind: .place, fixture: "reduce-acquire", shows: "Reduce Motion halfway through acquisition. Already filled."),
         .init(family: .busy, kind: .place, fixture: "reduce-release", shows: "Reduce Motion halfway through release. Already hollow."),
         .init(family: .busy, kind: .service, fixture: "work-transfer", shows: "A labelled product arriving before tests begin."),
-        .init(family: .busy, kind: .service, fixture: "work-testing", shows: "The same title during testing, with Pause new work."),
+        .init(family: .busy, kind: .service, fixture: "work-testing", shows: "The same title during testing, with Pause new work and one Stop menu holding both stops."),
+        .init(family: .busy, kind: .service, fixture: "work-confirm-stop", shows: "Stop current work now asked from the Stop menu: the job, what happens to it, Cancel and Stop now. Pause new work stays. Nothing is sent yet."),
+        .init(family: .busy, kind: .service, fixture: "work-stop-changed", shows: "The attempt was replaced while its stop waited for confirmation: the confirmation is withdrawn, nothing was stopped and the menu says so."),
         .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
         .init(family: .busy, kind: .controls, fixture: "working", shows: "Taking new work with a unit partition running: Pause new work, Stop service after current work and Stop current work are offered."),
@@ -122,7 +124,7 @@ enum InterfaceReview {
         .init(family: .paused, kind: .service, fixture: "work-resumed", shows: "The service acknowledged Resume. Testing continues and Pause new work returns."),
         .init(family: .paused, kind: .service, fixture: "connected-paused", shows: "Paused icon with a simulated pause blocking new work on a free Mac."),
         .init(family: .paused, kind: .controls, fixture: "paused", shows: "New work paused while the running partition carries on: Resume, Stop service after current work and Stop current work are offered."),
-        .init(family: .draining, kind: .service, fixture: "work-draining", shows: "The helper acknowledged a drain. The running test can still be stopped separately."),
+        .init(family: .draining, kind: .service, fixture: "work-draining", shows: "The helper acknowledged a drain: what it still waits for, Undo stop and resume, and the Stop menu for the running test."),
         .init(family: .draining, kind: .service, fixture: "work-restarted", shows: "A new service lifetime refuses work until an explicit Resume."),
         .init(family: .draining, kind: .controls, fixture: "draining", shows: "Stopping after current work, with what it is still waiting for: Resume and Stop current work are offered."),
         .init(family: .draining, kind: .drain, fixture: "stop-held", shows: "A stop that cannot finish: the simulator place is not yet released, so the service stays up and says why."),
@@ -285,7 +287,8 @@ enum PlaceSample: String, CaseIterable, Sendable {
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
                         "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused",
-                        "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped"]
+                        "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
+                        "work-confirm-stop", "work-stop-changed"]
     struct Record: Codable {
         let fixture: String
         var label = "the real menu with stand-ins for the system's registration and the service's answers: nothing was registered, installed, connected or stopped"
@@ -313,7 +316,8 @@ enum ServiceMenuFixture {
         case "unavailable": .unavailable
         case "connected", "connected-no-identity", "connected-unpaired", "connected-busy", "connected-lease-unknown", "connected-blocked",
              "connected-stale", "connected-ready", "connected-paused",
-             "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped": .enabled
+             "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
+             "work-confirm-stop", "work-stop-changed": .enabled
         default: nil
         }
     }
@@ -344,6 +348,12 @@ enum ServiceMenuFixture {
         }
         if name == "work-paused" || name == "work-resumed" { await connection.request(.pause) }
         if name == "work-resumed" { await connection.request(.resume) }
+        // Asked from the Stop menu and not confirmed; for the changed state the service then reports a successor.
+        if name == "work-confirm-stop" || name == "work-stop-changed" { connection.askToStopNow(shown: connection.session) }
+        if name == "work-stop-changed" {
+            preview.value.activeAttempt = UnitExecutionFixture.binding(generation: 2, partition: "unit-a").attempt
+            await connection.refresh()
+        }
         return connection
     }
     /// The pairing fixture the stand-in service answers with: paired; for the menu Greg reviewed on 2026-12-09, a Mac
@@ -361,7 +371,7 @@ enum ServiceMenuFixture {
     /// held by `busyWork`; or, as the lease-unknown readiness fixture, a lease that cannot be read (S-20).
     static func readiness(_ name: String) -> ReadinessPublication {
         switch name {
-        case "connected-busy", "work-testing", "work-paused", "work-resumed", "work-draining":
+        case "connected-busy", "work-testing", "work-paused", "work-resumed", "work-draining", "work-confirm-stop", "work-stop-changed":
             let held = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
                 leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 1, source: "authoritative-fixture")))
                 .collect(policy: ReadinessFixture.policy, batteryAllowed: false)

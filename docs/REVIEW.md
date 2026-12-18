@@ -159,13 +159,20 @@ ordered replies. Compare them with the button and menu icon in each image.
 A stale observation or disconnect marks work last known. Disconnect removes the
 actions. Pause and Resume use ⇧⌘P in all five languages.
 
-Compare the two stop actions in `service-work-testing`. A drain (⇧⌘D) keeps
-the attempt running in `service-work-draining` and offers Resume. A new lifetime
-in `service-work-restarted` still refuses new work with the place free.
-Stopping only the attempt (⇧⌘.) leaves an inconclusive partition result in
-`service-work-stopped` and removes that action. The menu wraps long button
-labels at its usual width. The exported answers are stand-ins. The separate
-journal replay tests both actions on the service owner.
+Since S-49 Pause new work or Resume keeps its own button and both stops share
+one Stop… menu, whose help names each effect; a capture draws it closed. A drain
+(⇧⌘D) keeps the attempt running in `service-work-draining`, lists what it waits
+for and offers Undo stop and resume. A new lifetime in `service-work-restarted`
+still refuses new work with the place free. Stopping only the attempt (⇧⌘. or
+the menu's item) first asks in `service-work-confirm-stop`, naming the job and
+its consequence, with Cancel and Stop now; nothing is sent until Stop now. In
+`service-work-stop-changed` the attempt was replaced while it waited, so the
+confirmation is withdrawn and the menu says nothing was stopped. A confirmed stop
+leaves an inconclusive partition result in `service-work-stopped`. The menu wraps
+long button labels at its usual width. The exported answers are stand-ins. The
+separate journal replay tests both actions on the service owner. The open system
+menu, focus returning to Stop… after Cancel, and VoiceOver on a running menu need
+a live review.
 
 ## What was changed after looking (S-12)
 

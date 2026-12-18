@@ -40,7 +40,7 @@ private struct Element: Equatable, CustomStringConvertible {
     }
     private static func string(_ object: NSObject, _ key: String) -> String {
         guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return "" }
-        return (value as? String) ?? "\(value)"
+        return (value as? String) ?? (value as? NSAttributedString)?.string ?? "\(value)"
     }
     static func elements(_ root: Any) -> [Element] {
         guard let object = root as? NSObject else { return [] }
@@ -49,7 +49,9 @@ private struct Element: Equatable, CustomStringConvertible {
         if !role.isEmpty, role != "AXGroup" {
             let enabled = object.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? (object.value(forKey: "isAccessibilityEnabled") as? Bool) ?? true : true
             let frame = object.responds(to: NSSelectorFromString("accessibilityFrame")) ? (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero : .zero
-            found.append(Element(role: role, label: string(object, "accessibilityLabel"), value: string(object, "accessibilityValue"),
+            // A menu button may give its name as a title rather than a label (S-49).
+            let label = string(object, "accessibilityLabel")
+            found.append(Element(role: role, label: label.isEmpty ? string(object, "accessibilityTitle") : label, value: string(object, "accessibilityValue"),
                                  help: string(object, "accessibilityHelp"), enabled: enabled, frame: frame))
         }
         let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
@@ -352,7 +354,10 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("work-result", .enabled, "Service connected", .eligible, "Paired controller"),
             ("work-draining", .enabled, "Service connected", .working, "Paired controller"),
             ("work-restarted", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
-            ("work-stopped", .enabled, "Service connected", .eligible, "Paired controller")]
+            ("work-stopped", .enabled, "Service connected", .eligible, "Paired controller"),
+            // An immediate stop asked and not confirmed, and one withdrawn because the attempt changed (S-49).
+            ("work-confirm-stop", .enabled, "Service connected", .working, "Paired controller"),
+            ("work-stop-changed", .enabled, "Service connected", .working, "Paired controller")]
         #expect(expected.map(\.0) == ServiceMenuFixture.names)
         for (name, registration, status, shown, pairing) in expected {
             let connection = try await ServiceMenuFixture.connection(name)
@@ -1390,9 +1395,16 @@ extension InterfaceStateTests {
                 hosting.layoutSubtreeIfNeeded()
                 let nodes = Reader.elements(hosting)
                 #expect(nodes.contains { $0.text == ServiceMenuFixture.busyWork })
-                #expect(nodes.contains { $0.role == "AXButton" && $0.label == spoken && $0.enabled }, "\(nodes)")
+                // Both stops share one Stop menu (S-49); Pause or Resume keeps its own button.
+                let control = action == .pause || action == .resume ? spoken : WorkerStrings.text("Stop…", language)
+                #expect(nodes.contains { ["AXButton", "AXMenuButton"].contains($0.role) && $0.label == control && $0.enabled }, "\(nodes)")
                 #expect(language == "en" || spoken != action.label)
                 try #require(window.performKeyEquivalent(with: key), "\(language) \(action)")
+                if action == .stopCurrentWork {
+                    // The shortcut only asks, naming the job; Stop now sends it.
+                    #expect(menu.stopConfirmation?.work.title == ServiceMenuFixture.busyWork && menu.preview?.replies.count == index)
+                    await menu.confirmStopNow()
+                }
                 for _ in 0..<20 where menu.preview?.replies.count == index { try await Task.sleep(for: .milliseconds(10)) }
                 #expect(!menu.controls.contains(action))
                 #expect(menu.preview?.replies.last?.action == action.rawValue)

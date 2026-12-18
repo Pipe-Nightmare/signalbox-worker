@@ -10,12 +10,18 @@ implies another.
 | **Stop current work** | The running attempt loses its authority now. Its tests are stopped, it is inconclusive, and everything it left is kept. It pauses nothing. |
 | **Resume** | Work is taken again, subject to readiness and the one simulator place. |
 
-The menu offers Pause new work or Resume (⇧⌘P) when the signed local service
-reports an accepting, paused or draining mode. Stop service after current work
-(⇧⌘D) is available while accepting or paused. Stop current work (⇧⌘.) requires
-a running attempt. The labels and spoken hints distinguish both actions in all
-five languages. A pending request disables the controls. A lost connection removes
-them until a fresh snapshot arrives. Only an acknowledged change updates the menu.
+The menu offers Pause new work or Resume (⇧⌘P) as its own button when the signed
+local service reports an accepting, paused or draining mode; while draining it
+reads Undo stop and resume. Both stops share one Stop… menu: Stop service after
+current work (⇧⌘D) while accepting or paused, and Stop current work now (⇧⌘.)
+while an attempt is running. The immediate stop first asks, naming the job and
+its consequence; Cancel sends nothing. Only a confirmation of the same service
+lifetime and attempt, read from a current observation, sends it, carrying the
+attempt shown. A snapshot that no longer matches withdraws the confirmation and
+says nothing was stopped. The labels and spoken hints distinguish both actions in
+all five languages. A pending request disables the controls. A lost connection
+removes them until a fresh snapshot arrives. Only an acknowledged change updates
+the menu.
 A warning identifies any request the journal could not record. No real host has
 been activated or accepted. See [acceptance](ACCEPTANCE.md).
 
