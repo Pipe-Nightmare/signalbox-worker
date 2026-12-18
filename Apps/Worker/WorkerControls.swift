@@ -231,28 +231,36 @@ struct LiveWorkerControls: View {
             Text(verbatim: job).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             Text(text(Self.consequence)).font(.callout).foregroundStyle(Palette.secondaryText.color)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Button {
-                    connection.cancelStopNow()
-                    // The Stop menu is drawn again first, then takes focus back.
-                    Task { @MainActor in focus = .stop }
-                } label: { Text(text("Cancel")).frame(maxHeight: .infinity) }
-                .buttonStyle(LocalActionStyle()).keyboardShortcut(.cancelAction)
-                .focused($focus, equals: .cancel)
-                .accessibilityLabel(text("Cancel"))
-                Button {
-                    Task { await connection.confirmStopNow() }
-                } label: { Label(text("Stop now"), systemImage: WorkerControlsView.symbol(.stopCurrentWork)).frame(maxHeight: .infinity) }
-                .buttonStyle(LocalActionStyle())
-                .accessibilityLabel(text("Stop now") + ": " + job).accessibilityHint(text(Self.consequence))
-                .disabled(connection.changingMode)
+            // Side by side while each fits on one line; otherwise one above the other, so neither wraps or breaks a word.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { cancelButton(oneLine: true); stopNowButton(job, oneLine: true) }
+                VStack(alignment: .leading, spacing: 6) { cancelButton(oneLine: false); stopNowButton(job, oneLine: false) }
             }
-            // A longer translation wraps one button; both keep the same height.
-            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.hairline.color, lineWidth: 1))
         .accessibilityElement(children: .contain)
+    }
+    private func cancelButton(oneLine: Bool) -> some View {
+        Button {
+            connection.cancelStopNow()
+            // The Stop menu is drawn again first, then takes focus back.
+            Task { @MainActor in focus = .stop }
+        } label: { Text(text("Cancel")).lineLimit(oneLine ? 1 : nil).fixedSize(horizontal: oneLine, vertical: false) }
+        .buttonStyle(LocalActionStyle()).keyboardShortcut(.cancelAction)
+        .focused($focus, equals: .cancel)
+        .accessibilityLabel(text("Cancel"))
+    }
+    private func stopNowButton(_ job: String, oneLine: Bool) -> some View {
+        Button {
+            Task { await connection.confirmStopNow() }
+        } label: {
+            Label(text("Stop now"), systemImage: WorkerControlsView.symbol(.stopCurrentWork))
+                .lineLimit(oneLine ? 1 : nil).fixedSize(horizontal: oneLine, vertical: false)
+        }
+        .buttonStyle(LocalActionStyle())
+        .accessibilityLabel(text("Stop now") + ": " + job).accessibilityHint(text(Self.consequence))
+        .disabled(connection.changingMode)
     }
     private func shortcut(_ action: WorkerControl) -> KeyboardShortcut {
         switch action {
