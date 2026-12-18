@@ -471,15 +471,15 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         // Since S-24 Refresh service and the Quitting caption are gone, and the footer says Not paired.
         // Since S-50 a Mac before its service shows its setup with no readiness, which nothing has observed yet.
         #expect(!absent.has("Service not installed") && !absent.has("Unpaired") && !absent.has("Observation unknown") && !absent.has("Quitting closes only this menu"), "\(absent.texts)")
-        #expect(absent.buttons == ["Install the service", "Settings…", "Quit menu"], "\(absent.elements)")
-        #expect(lost.buttons == ["Install service", "Settings…", "Quit menu"] && lost.has("Service configuration unavailable") && lost.has("Not paired") && !lost.has("Unpaired"), "\(lost.elements)")
-        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Settings…", "Quit menu"], "\(approval.elements)")
+        #expect(absent.buttons == ["Install the service", "Settings…", "Quit menu (service keeps running)"], "\(absent.elements)")
+        #expect(lost.buttons == ["Install service", "Settings…", "Quit menu (service keeps running)"] && lost.has("Service configuration unavailable") && lost.has("Not paired") && !lost.has("Unpaired"), "\(lost.elements)")
+        #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Settings…", "Quit menu (service keeps running)"], "\(approval.elements)")
         // Since S-18 a connected service is the status's to say, not a line of its own.
         // Since S-47 a free place grants no permission: the admission line says what is known, and claims nothing else.
         #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Permission unknown")
                 && !connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
         // Since S-22 Unpair controller, Stop idle service, the battery switch and the session are in Settings.
-        #expect(connected.buttons == ["Settings…", "Quit menu"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
+        #expect(connected.buttons == ["Settings…", "Quit menu (service keeps running)"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
         #expect(!connected.mentions("Service session") && !connected.mentions(PreviewServiceTransport.session.sessionID.uuidString), "\(connected.texts)")
         let identity = try await shown("pairing-error"), unpaired = try await shown("pairing-unpaired"), pending = try await shown("pairing-pending"), approved = try await shown("pairing-approved")
         #expect(identity.has("Worker identity required") && identity.buttons == ["Create this Mac's identity"], "\(identity.elements)")
@@ -831,7 +831,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
     @Test func anUnpairedMacShowsSetupAsThreeSteps() async throws {
         let titles = SetupStep.allCases.map(\.key)
-        let menu: Set = ["Settings…", "Quit menu"]
+        let menu: Set = ["Settings…", "Quit menu (service keeps running)"]
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
             // Each state lists the three titles in order straight after the caption, the current step's one button
@@ -893,7 +893,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
     @Test func setupShowsProgressAndOneNextActionThroughApprovalAndRefusal() async throws {
         let titles = SetupStep.allCases.map(\.key)
-        let menu: Set = ["Settings…", "Quit menu"]
+        let menu: Set = ["Settings…", "Quit menu (service keeps running)"]
         let code = "Verification code: 42274C48", studio = "Controller: " + String(repeating: "a", count: 64)
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
@@ -1230,7 +1230,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 for pattern in moved where name != "connected-pending" || ![key, "This Mac's key fingerprint"].contains(pattern) {
                     #expect(!said.contains { $0.range(of: pattern, options: .regularExpression) != nil }, "\(look): \(pattern) in \(drawn.texts)")
                 }
-                #expect(drawn.all("AXCheckBox").isEmpty && drawn.buttons.isDisjoint(with: ["Unpair controller", "Stop idle service", "Copy"]), "\(look): \(drawn.elements)")
+                #expect(drawn.all("AXCheckBox").isEmpty && drawn.buttons.isDisjoint(with: ["Unpair controller", "Stop idle service", "Copy"])
+                        && !drawn.buttons.contains { $0.hasPrefix("Copy ") }, "\(look): \(drawn.elements)")
                 // Each shows the one way to them.
                 #expect(drawn.button("Settings…")?.enabled == true, "\(look): \(drawn.buttons)")
             }
@@ -1240,7 +1241,10 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(settings.headings == ["Fixture preview"] + WorkerSettingsView.sections, "\(settings.headings)")
         #expect(settings.has("Service session: " + PreviewServiceTransport.session.sessionID.uuidString) && settings.has("Xcode 26.1 (17B55)")
                 && settings.mentions("This Mac's key fingerprint: ") && settings.has("Available storage: 50 GB"), "\(settings.texts)")
-        #expect(settings.buttons == ["Unpair controller", "Copy", "Stop idle service"] && settings.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(settings.elements)")
+        // Since S-51 each identifier and path has its own Copy, and the two endings close the window.
+        #expect(settings.buttons == ["Copy This Mac's key fingerprint", "Copy Controller", "Copy Service session", "Copy Cache folder", "Copy Working folder",
+                                     "Copy Evidence folder", "Unpair controller", "Stop idle service"]
+                && settings.all("AXCheckBox").map(\.label) == ["Allow work on battery"], "\(settings.elements)")
         // In every language the control is that language's words, never the English key.
         for language in WorkerStrings.languages.dropFirst() {
             let drawn = try await draw(state("service-connected"), language: language, in: scratch)
@@ -1264,15 +1268,17 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 // It ends in the one footer: the Studio, then Settings…, then Quit menu, and nothing after Quit menu.
                 let said = drawn.elements.filter { $0.role != "AXImage" }
                 let footer = Array(said.suffix(3))
-                #expect(footer.map(\.text) == [studio.words, "Settings…", "Quit menu"] && footer.map(\.role) == ["AXStaticText", "AXButton", "AXButton"], "\(look): \(said)")
-                #expect(said.filter { $0.text == "Quit menu" || $0.text == "Settings…" }.count == 2, "\(look): \(said)")
-                // One row: the three share the footer's line, and every other element stands above it.
-                let quit = try #require(footer.last)
-                for element in footer { #expect(element.frame.minY < quit.frame.maxY && element.frame.maxY > quit.frame.minY, "\(look): \(element) is not on the footer's row") }
-                let row = footer.map(\.frame.maxY).max() ?? 0
-                for element in said.dropLast(3) { #expect(element.frame.minY >= row - 0.5, "\(look): \(element) is drawn below the footer") }
-                #expect(footer[0].frame.maxX <= footer[1].frame.minX && footer[1].frame.maxX <= quit.frame.minX, "\(look): \(footer.map(\.frame))")
-                // Quitting closes only the menu, and says so as help rather than as a caption.
+                #expect(footer.map(\.text) == [studio.words, "Settings…", MenuFooter.quitKey] && footer.map(\.role) == ["AXStaticText", "AXButton", "AXButton"], "\(look): \(said)")
+                #expect(said.filter { $0.text == MenuFooter.quitKey || $0.text == "Settings…" }.count == 2, "\(look): \(said)")
+                // Since S-51 the Studio has its own line, and Settings… and Quit menu share the row under it; every
+                // other element stands above the footer. Accessibility frames rise upward.
+                let settings = footer[1], quit = footer[2]
+                #expect(settings.frame.minY < quit.frame.maxY && settings.frame.maxY > quit.frame.minY && settings.frame.maxX <= quit.frame.minX,
+                        "\(look): \(footer.map(\.frame)) is not one row")
+                #expect(footer[0].frame.minY >= max(settings.frame.maxY, quit.frame.maxY) - 0.5, "\(look): the Studio shares the controls' row")
+                let top = footer.map(\.frame.maxY).max() ?? 0
+                for element in said.dropLast(3) { #expect(element.frame.minY >= top - 0.5, "\(look): \(element) is drawn below the footer") }
+                // Quitting closes only the menu: the button says the service keeps running, and its help says so too.
                 #expect(quit.enabled && quit.help == "Closes only this menu. The service keeps running.", "\(look): \(quit.help)")
                 #expect(!drawn.buttons.contains("Refresh service") && !drawn.mentions("Quitting closes only this menu") && !drawn.has("Quit"), "\(look): \(drawn.elements)")
             }
@@ -1286,7 +1292,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let drawn = try await draw(state(stem), language: language, in: scratch)
                 let words = try #require(drawn.elements.filter { $0.role != "AXImage" }.suffix(3).map(\.text) as [String]?)
                 let studio = WorkerStrings.text(stem == "service-connected" ? "Paired controller" : "Not paired", language)
-                #expect(words == [studio, WorkerStrings.text("Settings…", language), WorkerStrings.text("Quit menu", language)] && drawn.fits, "\(stem) \(language): \(words)")
+                #expect(words == [studio, WorkerStrings.text("Settings…", language), WorkerStrings.text(MenuFooter.quitKey, language)] && drawn.fits, "\(stem) \(language): \(words)")
             }
             // At 290 points the app's name keeps one line: where it and the status do not fit side by side whole, the
             // status goes under the name rather than either being broken inside a word.
@@ -1323,22 +1329,23 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         defer { NativePairingCapture.inspector = nil }
         _ = try NativeServiceMenuCapture.png(connection: connection, language: "en", dark: false)
         let footer = elements.filter { $0.role != "AXImage" }.suffix(3)
-        #expect(footer.map(\.text) == ["studio.example", "Settings…", "Quit menu"] && footer.first?.help == "Paired controller", "\(elements)")
+        #expect(footer.map(\.text) == ["studio.example", "Settings…", MenuFooter.quitKey] && footer.first?.help == "Paired controller", "\(elements)")
         #expect(!elements.contains { $0.text.contains(approved.controller?.machine.installationID.uuidString ?? "-") }, "\(elements)")
         connection.disconnect()
     }
 
     @Test func theFootersWordsAreInAllFiveLanguagesAndTheOldQuitIsGone() throws {
-        for key in ["Quit menu", "Not paired", "Closes only this menu. The service keeps running."] {
+        for key in [MenuFooter.quitKey, "Not paired", "Closes only this menu. The service keeps running."] {
             for language in WorkerStrings.languages {
                 let words = WorkerStrings.text(key, language)
                 #expect(!words.isEmpty && (language == "en") == (words == key), "\(key) \(language): \(words)")
             }
         }
-        // The scene's own Quit row moved into the footer as Quit menu, so nothing uses the old key and it left the catalogue.
+        // The scene's own Quit row moved into the footer as Quit menu, so nothing uses the old key and it left the catalogue;
+        // since S-51 the button says the service keeps running, and the bare Quit menu key left too.
         let catalogue = try JSONSerialization.jsonObject(with: Data(contentsOf: repository.appendingPathComponent("Resources/Localizable.xcstrings"))) as? [String: Any]
         let keys = try #require(catalogue?["strings"] as? [String: Any])
-        #expect(keys["Quit"] == nil && keys["Quit menu"] != nil && keys["Not paired"] != nil)
+        #expect(keys["Quit"] == nil && keys["Quit menu"] == nil && keys[MenuFooter.quitKey] != nil && keys["Not paired"] != nil)
         let views = repository.appendingPathComponent("Apps/Worker")
         for file in try FileManager.default.contentsOfDirectory(atPath: views.path) where file.hasSuffix(".swift") {
             let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)

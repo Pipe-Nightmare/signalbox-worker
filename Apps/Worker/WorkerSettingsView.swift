@@ -3,18 +3,30 @@ import AppKit
 import SignalboxCore
 
 /// The Settings window (S-22): this Mac's details, moved out of the menu so the menu can lead with what the Mac is
-/// doing. Four sections in order: Pairing, Service, Work and This Mac. Every value is the menu's own connection's,
-/// read from the same object the menu reads, so the window opens no connection and asks the service nothing on a
-/// timer; its buttons make the requests the menu used to make. Only the local service can supply the folder paths.
+/// doing. Since S-51 the everyday choices come first: Pairing (this Mac's name, the pairing and the Studio's short
+/// name), Work (Allow work on battery) and Service (what the service is doing). Details follows with what a person
+/// may be asked to read out or paste: both keys' identities, the service session, this Mac's facts and its folders,
+/// each identifier and path with its own Copy. Unpair controller and Stop idle service end the window, apart from the
+/// battery switch. Every value is the menu's own connection's, read from the same object the menu reads, so the
+/// window opens no connection and asks the service nothing on a timer; its buttons make the requests the menu used to
+/// make. Only the local service can supply the folder paths.
 struct WorkerSettingsView: View {
     @ObservedObject var connection: ServiceConnection
     var language = "en"
-    /// Where Copy puts the session identifier: the general pasteboard, or a test's own record.
+    /// Where Copy puts an identifier or a path: the general pasteboard, or a test's own record.
     var copy: (String) -> Void = WorkerSettingsView.pasteboard
     /// The section headings, in the order the window draws them.
-    static let sections = ["Pairing", "Service", "Work", "This Mac"]
+    static let sections = ["Pairing", "Work", "Service", "Details"]
     static func pasteboard(_ value: String) {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string)
+    }
+    /// The paired Studio as a person reads it: the address the service reports, or else the first eight characters of
+    /// its installation identifier, as the Studio shows this Mac. Nothing at all without a controller, so a stale
+    /// address can never read as a paired Studio. The whole identifier stays under Details.
+    static func studioName(_ snapshot: PairingSnapshot) -> String? {
+        guard let controller = snapshot.controller else { return nil }
+        if let address = snapshot.address, !address.isEmpty { return address }
+        return String(controller.machine.installationID.uuidString.prefix(8))
     }
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     private func heading(_ key: String) -> some View {
@@ -24,72 +36,58 @@ struct WorkerSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             pairing
             Hairline()
-            service
-            Hairline()
             work
             Hairline()
-            VStack(alignment: .leading, spacing: 8) {
-                heading("This Mac")
-                if let capabilities = connection.readiness?.report?.capabilities {
-                    MacFactsView(capabilities: capabilities, language: language)
-                } else { Text(text("Observation unknown")) }
-                if let storage = connection.storage {
-                    folder("Cache folder", storage.cache)
-                    folder("Working folder", storage.arena)
-                    folder("Evidence folder", storage.evidence)
-                } else {
-                    Text(text("Folder locations unavailable")).font(.caption)
-                }
+            service
+            Hairline()
+            details
+            if connection.pairing.controller != nil || connection.session != nil {
+                Hairline()
+                ending
             }
         }.padding(20).frame(width: 440, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
     }
-    private func folder(_ key: String, _ path: String?) -> some View {
+    /// A caption over a value a person can select and copy whole. VoiceOver hears the label with the value, then Copy
+    /// with the label, so each Copy in the window is told apart. `drawn` is what is shown when it differs from the
+    /// value; Copy and VoiceOver always have the value itself.
+    private func copyable(_ key: String, _ value: String, drawn: String? = nil, monospaced: Bool = true) -> some View {
         let label = text(key)
-        let value = path ?? text("Unavailable")
         return VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
-            Text(verbatim: value).font(.caption.monospaced()).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .spoken(WorkerStrings.labelled(label, value, language))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(verbatim: drawn ?? value).font(monospaced ? .caption.monospaced() : .caption).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .spoken(WorkerStrings.labelled(label, value, language))
+                Spacer(minLength: 0)
+                Button(text("Copy")) { copy(value) }.buttonStyle(.borderless).font(.caption)
+                    .accessibilityLabel(String(format: text("Copy %@"), label))
+            }
         }
     }
-
-    /// This Mac's name and key, the Studio it is paired with, and the one way to end that pairing.
+    private func folder(_ key: String, _ path: String?) -> some View {
+        Group {
+            if let path { copyable(key, path) } else {
+                let label = text(key), value = text("Unavailable")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+                    Text(verbatim: value).font(.caption).spoken(WorkerStrings.labelled(label, value, language))
+                }
+            }
+        }
+    }
+    /// This Mac's name, the pairing, and the Studio by a short name. Long names wrap; they never push Work aside.
     private var pairing: some View {
         let snapshot = connection.pairing
         return VStack(alignment: .leading, spacing: 8) {
             heading("Pairing")
             if let name = PairingView.nameLine(snapshot, language: language) {
-                Text(name).textSelection(.enabled).spoken(name)
+                Text(name).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).spoken(name)
             }
             Label(text(snapshot.status), systemImage: snapshot.controller == nil ? "link.badge.plus" : "link")
-            if let print = PairingView.fingerprintLines(snapshot, language: language) {
-                Text(print.label).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
-                Text(print.value).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .spoken(WorkerStrings.labelled(print.label, print.value, language))
-            }
-            if let controller = snapshot.controller {
-                let address = snapshot.address ?? controller.machine.installationID.uuidString
-                Text(text("Controller")).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
-                Text(address).font(.caption).textSelection(.enabled).spoken(WorkerStrings.labelled(text("Controller"), address, language))
-                Button(text("Unpair controller")) { Task { await connection.pair("revoke") } }
-            }
-        }
-    }
-    /// What the service is doing, the session a person may be asked to quote, and stopping it while it is idle.
-    private var service: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            heading("Service")
-            Text(text(connection.label))
-            if let session = connection.session {
-                let identifier = session.sessionID.uuidString
-                Text(text("Service session")).font(.caption).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
-                HStack(spacing: 10) {
-                    Text(identifier).font(.caption.monospaced()).textSelection(.enabled).spoken(WorkerStrings.labelled(text("Service session"), identifier, language))
-                    Button(text("Copy")) { copy(identifier) }
-                }
-                Button(text("Stop idle service")) { Task { await connection.stop() } }
+            if let studio = Self.studioName(snapshot) {
+                let line = WorkerStrings.labelled(text("Controller"), studio, language)
+                Text(line).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).spoken(line)
             }
         }
     }
@@ -104,8 +102,55 @@ struct WorkerSettingsView: View {
             } else { Text(text("Observation unknown")) }
         }
     }
+    /// What the service is doing, in the menu's own words.
+    private var service: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading("Service")
+            Text(text(connection.label)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    /// What a person may be asked to compare, quote or paste: this Mac's key, the Studio's identity, the service
+    /// session, this Mac's facts and its folders. Public identifiers and paths only: a pairing code or request token
+    /// is never here.
+    private var details: some View {
+        let snapshot = connection.pairing
+        return VStack(alignment: .leading, spacing: 8) {
+            heading("Details")
+            if let print = PairingView.fingerprintLines(snapshot, language: language) {
+                // Beside its Copy a whole key cannot fit one line, and wrapped as one word it is broken with an inserted
+                // hyphen that is not part of it, so it is drawn in groups of eight, as the pairing menu draws it.
+                copyable("This Mac's key fingerprint", print.value, drawn: PairingView.grouped(print.value))
+            }
+            if let controller = snapshot.controller {
+                copyable("Controller", controller.machine.installationID.uuidString)
+            }
+            if let session = connection.session {
+                copyable("Service session", session.sessionID.uuidString)
+            }
+            if let capabilities = connection.readiness?.report?.capabilities {
+                MacFactsView(capabilities: capabilities, language: language)
+            } else { Text(text("Observation unknown")) }
+            if let storage = connection.storage {
+                folder("Cache folder", storage.cache)
+                folder("Working folder", storage.arena)
+                folder("Evidence folder", storage.evidence)
+            } else {
+                Text(text("Folder locations unavailable")).font(.caption)
+            }
+        }
+    }
+    /// Ending the pairing and stopping the service, kept apart from the battery switch and from each other's effects.
+    private var ending: some View {
+        HStack(spacing: 12) {
+            if connection.pairing.controller != nil {
+                Button(text("Unpair controller")) { Task { await connection.pair("revoke") } }
+            }
+            if connection.session != nil {
+                Button(text("Stop idle service")) { Task { await connection.stop() } }
+            }
+        }
+    }
 }
-
 /// What this Mac reports about itself: architecture and macOS, Xcode with its build, each simulator runtime by the
 /// name a person knows it by with its raw identifier as help, and the storage it has free. Drawn in Settings, and in
 /// the readiness pictures, which show what one observation found; the menu no longer draws it (S-22).
