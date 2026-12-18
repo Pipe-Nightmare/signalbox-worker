@@ -266,9 +266,15 @@ extension MenuStatusTests {
 private final class WaitingControl: ServiceTransport {
     @MainActor var actions: [String] = []
     @MainActor private var pending: CheckedContinuation<DrainStatus, Error>?
+    private let attempt: AttemptIdentity?, work: ServiceWork?, mode: DrainPhase
+    init(attempt: AttemptIdentity? = nil, work: ServiceWork? = nil, mode: DrainPhase = .accepting) {
+        self.attempt = attempt; self.work = work; self.mode = mode
+    }
     func snapshot() async throws -> ServiceSessionSnapshot {
         var value = PreviewServiceTransport.session
-        value.mode = .accepting
+        value.mode = mode
+        value.activeAttempt = attempt
+        value.work = work
         return value
     }
     func pairing(action: String, payload: Data) async throws -> PairingSnapshot {
@@ -294,15 +300,16 @@ private final class WaitingControl: ServiceTransport {
 @MainActor private func spoken(_ connection: ServiceConnection, language: String = "en") throws -> [String] {
     func string(_ object: NSObject, _ key: String) -> String {
         guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return "" }
-        return (value as? String) ?? "\(value)"
+        return (value as? String) ?? (value as? NSAttributedString)?.string ?? "\(value)"
     }
     func walk(_ root: Any) -> [String] {
         guard let object = root as? NSObject else { return [] }
         var found: [String] = []
         let role = string(object, "accessibilityRole")
         if !role.isEmpty, role != "AXGroup", role != "AXImage" {
-            let label = string(object, "accessibilityLabel")
-            found.append(label.isEmpty ? string(object, "accessibilityValue") : label)
+            // A menu button may give its name as a title or as attributed text (S-49).
+            let label = [string(object, "accessibilityLabel"), string(object, "accessibilityTitle"), string(object, "accessibilityValue")]
+            found.append(label.first { !$0.isEmpty } ?? "")
         }
         let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
         for child in children { found += walk(child) }
@@ -573,5 +580,227 @@ extension MenuStatusTests {
         }
         #expect(labels.count == WorkerStrings.languages.count)
         #expect(AttemptDetailView.count("Last known %lld s ago", 35, "ja") == "最終確認は35秒前")
+    }
+}
+/// What an assistive client reads of a drawn view: every element but groups, with its role, label, value and help.
+private struct AXNode {
+    let role: String, label: String, value: String, help: String
+    var text: String { label.isEmpty ? value : label }
+}
+@MainActor private func axNodes(_ root: Any) -> [AXNode] {
+    func string(_ object: NSObject, _ key: String) -> String {
+        guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return "" }
+        return (value as? String) ?? (value as? NSAttributedString)?.string ?? "\(value)"
+    }
+    _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    guard let object = root as? NSObject else { return [] }
+    var found: [AXNode] = []
+    let role = string(object, "accessibilityRole")
+    if !role.isEmpty, role != "AXGroup" {
+        let label = string(object, "accessibilityLabel")
+        found.append(.init(role: role, label: label.isEmpty ? string(object, "accessibilityTitle") : label, value: string(object, "accessibilityValue"),
+                           help: string(object, "accessibilityHelp")))
+    }
+    let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
+    for child in children { found += axNodes(child) }
+    return found
+}
+// S-49: Pause or Resume stays in view, both stops share one Stop menu, and only a confirmed stop of the attempt still
+// in hand is sent.
+extension MenuStatusTests {
+    private static let attempt = UnitExecutionFixture.binding(partition: "unit-a").attempt
+    private static let successor = UnitExecutionFixture.binding(generation: 2, partition: "unit-a").attempt
+    private static let testing = ServiceWork(partition: "unit-a", title: ServiceMenuFixture.busyWork, stage: .testing)
+    /// The real menu drawn in a window that takes key equivalents, as the menu bar's window does.
+    private final class Drawn {
+        let hosting: NSHostingView<WorkerServiceMenu>
+        let window: NSWindow
+        @MainActor init(_ menu: ServiceConnection, language: String = "en") {
+            hosting = NSHostingView(rootView: WorkerServiceMenu(connection: menu, language: language))
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MenuFooter.width, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+        }
+        @MainActor func press(_ character: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [.command, .shift]) throws -> Bool {
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
+                isARepeat: false, keyCode: code))
+            hosting.layoutSubtreeIfNeeded()
+            return window.performKeyEquivalent(with: key)
+        }
+        @MainActor func settle() async throws {
+            for _ in 0..<5 { try await Task.sleep(for: .milliseconds(10)); hosting.layoutSubtreeIfNeeded() }
+        }
+        @MainActor func close() { window.contentView = nil; window.close() }
+    }
+
+    @Test func pauseAndResumeSendOneAdmissionCommandAndLeaveTheJobRunning() async throws {
+        let transport = WaitingControl(attempt: Self.attempt, work: Self.testing)
+        let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: transport)
+        await menu.refresh()
+        #expect(menu.admissionAction == .pause && LiveWorkerControls.stops(menu.controls) == [.stopAfterCurrentWork, .stopCurrentWork])
+        let first = Task { await menu.request(.pause, shown: menu.session) }
+        try await transport.waitForRequest()
+        // While the pause waits for its reply a second press, the other stop and an immediate stop all send nothing.
+        await menu.request(.pause, shown: menu.session)
+        await menu.request(.stopAfterCurrentWork, shown: menu.session)
+        #expect(!menu.askToStopNow(shown: menu.session) && menu.stopConfirmation == nil)
+        transport.answer(.success(.init(admission: .paused, phase: .paused, recorded: true, activeAttempt: Self.attempt)))
+        await first.value
+        #expect(transport.actions == ["pause"] && menu.session?.mode == .paused && menu.admissionAction == .resume)
+        #expect(menu.session?.activeAttempt == Self.attempt && menu.lastWork == Self.testing && menu.stopConfirmation == nil)
+        let second = Task { await menu.request(.resume, shown: menu.session) }
+        try await transport.waitForRequest()
+        await menu.request(.resume, shown: menu.session)
+        transport.answer(.success(.init(admission: .accepting, phase: .accepting, recorded: true, activeAttempt: Self.attempt)))
+        await second.value
+        #expect(transport.actions == ["pause", "resume"] && menu.session?.activeAttempt == Self.attempt && menu.admissionAction == .pause)
+        // The drawn menu keeps Pause new work in view beside the one Stop menu, and its shortcut still sends one pause.
+        let fixture = try await ServiceMenuFixture.connection("work-testing")
+        let said = try spoken(fixture)
+        #expect(said.contains("Pause new work") && said.contains("Stop…") && !said.contains("Stop current work") && !said.contains("Stop service after current work"), "\(said)")
+        let drawn = Drawn(fixture)
+        defer { drawn.close() }
+        #expect(try drawn.press("p", code: 35))
+        try await drawn.settle()
+        #expect(fixture.preview?.replies.map(\.action) == ["pause"] && fixture.session?.activeAttempt == Self.attempt)
+    }
+
+    @Test func theStopMenuNamesBothEffectsAndAPendingDrainShowsItsHoldAndUndo() async throws {
+        let testing = try await ServiceMenuFixture.connection("work-testing")
+        #expect(LiveWorkerControls.stops(testing.controls) == [.stopAfterCurrentWork, .stopCurrentWork])
+        #expect(LiveWorkerControls.stops(testing.controls).map { LiveWorkerControls.title($0, phase: .accepting) } == ["Stop service after current work", "Stop current work now…"])
+        // The menu's own help says both effects, so neither stop is only a word.
+        let help = axNodes(Drawn(testing).hosting).first { $0.label == "Stop…" }
+        for hint in [WorkerControl.stopAfterCurrentWork.hint, WorkerControl.stopCurrentWork.hint] {
+            #expect(help?.help.contains(hint) == true, "\(String(describing: help))")
+        }
+        // A pending drain: what it waits for, its undo, and the Stop menu for the running test alone.
+        let draining = try await ServiceMenuFixture.connection("work-draining")
+        #expect(draining.session?.mode == .draining && draining.session?.holds == [.attemptRunning, .placeHeld])
+        #expect(draining.admissionAction == .resume && LiveWorkerControls.stops(draining.controls) == [.stopCurrentWork])
+        let said = try spoken(draining)
+        for line in ["Stopping after current work", "Not stopped yet", "Tests still running", "Simulator place not yet released", "Undo stop and resume", "Stop…"] {
+            #expect(said.contains(line), "\(line): \(said)")
+        }
+        #expect(LiveWorkerControls.hint(.resume, phase: .draining) != WorkerControl.resume.hint && LiveWorkerControls.title(.resume, phase: .paused) == "Resume")
+        // Undo takes effect only when the service acknowledges it; a lost reply restores nothing.
+        let transport = WaitingControl(attempt: Self.attempt, work: Self.testing, mode: .draining)
+        let menu = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: transport)
+        await menu.refresh()
+        let undo = Task { await menu.request(.resume, shown: menu.session) }
+        try await transport.waitForRequest()
+        #expect(menu.session?.mode == .draining && menu.admissionAction == .resume && menu.changingMode)
+        transport.answer(.failure(XPCServiceTransport.Failure.unavailable))
+        await undo.value
+        #expect(menu.session == nil && menu.admissionAction == nil)
+        await menu.refresh()
+        let again = Task { await menu.request(.resume, shown: menu.session) }
+        try await transport.waitForRequest()
+        transport.answer(.success(.init(admission: .accepting, phase: .accepting, recorded: true, activeAttempt: Self.attempt)))
+        await again.value
+        #expect(menu.session?.mode == .accepting && menu.admissionAction == .pause && transport.actions == ["resume", "resume"])
+    }
+
+    @Test func theShortcutAndTheMenuBothConfirmNamingTheJobAndCancelSendsNothing() async throws {
+        let menu = try await ServiceMenuFixture.connection("work-testing")
+        let drawn = Drawn(menu)
+        defer { drawn.close() }
+        // The shortcut asks; nothing is sent until Stop now.
+        #expect(try drawn.press(".", code: 47))
+        try await drawn.settle()
+        let pending = try #require(menu.stopConfirmation)
+        #expect(pending.attempt == Self.attempt && pending.session == menu.session?.sessionID && menu.preview?.replies == [])
+        var nodes = axNodes(drawn.hosting)
+        for text in ["Stop this job now?", ServiceMenuFixture.busyWork, LiveWorkerControls.consequence] {
+            #expect(nodes.contains { $0.text == text || $0.label == text }, "\(text): \(nodes)")
+        }
+        #expect(nodes.contains { $0.role == "AXButton" && $0.label == "Stop now: " + ServiceMenuFixture.busyWork && $0.help.contains("inconclusive") }, "\(nodes)")
+        // Pause new work stays in view while the stop is asked.
+        #expect(nodes.contains { $0.role == "AXButton" && $0.label == "Pause new work" })
+        // Escape cancels: nothing sent, the Stop menu back where it was.
+        #expect(try drawn.press("\u{1b}", code: 53, modifiers: []))
+        try await drawn.settle()
+        nodes = axNodes(drawn.hosting)
+        #expect(menu.stopConfirmation == nil && menu.preview?.replies == [] && !menu.stopRefused)
+        #expect(nodes.contains { $0.label == "Stop…" } && !nodes.contains { $0.text == "Stop this job now?" || $0.label == "Stop this job now?" }, "\(nodes)")
+        // The menu's item asks the same; confirming once sends one stop of the shown attempt.
+        #expect(menu.askToStopNow(shown: menu.session))
+        await menu.confirmStopNow()
+        await menu.confirmStopNow()
+        #expect(menu.preview?.replies.map(\.action) == ["stopCurrentWork"] && menu.preview?.value.activeAttempt == nil)
+        #expect(menu.session?.mode == .accepting && menu.admissionAction == .pause && !menu.stopRefused)
+    }
+
+    @Test func aChangedSessionReplacedAttemptStaleReadingOrMissingIdentityCannotStopASuccessor() async throws {
+        // Another service lifetime: nothing is asked.
+        let other = ServiceSessionSnapshot(sessionID: UUID(), processID: 0, activeWorkID: nil, stopping: false, work: Self.testing,
+                                           mode: .accepting, recorded: true, activeAttempt: Self.attempt)
+        let menu = try await ServiceMenuFixture.connection("work-testing")
+        #expect(!menu.askToStopNow(shown: other) && !menu.askToStopNow(shown: nil) && menu.stopConfirmation == nil)
+        // A shown attempt the service has since replaced: asked for the one shown, refused for the successor.
+        var older = try #require(menu.session); older.activeAttempt = Self.successor
+        #expect(!menu.askToStopNow(shown: older))
+        // Replaced while the confirmation waits: the next snapshot withdraws it and says nothing was stopped.
+        let replaced = try await ServiceMenuFixture.connection("work-stop-changed")
+        #expect(replaced.stopConfirmation == nil && replaced.stopRefused && replaced.session?.activeAttempt == Self.successor)
+        await replaced.confirmStopNow()
+        #expect(replaced.preview?.replies == [] && replaced.preview?.value.activeAttempt == Self.successor)
+        #expect(try spoken(replaced).contains(LiveWorkerControls.changed))
+        // Replaced before the menu has heard: the stop carries the attempt shown, so the service refuses it.
+        let racing = try await ServiceMenuFixture.connection("work-confirm-stop")
+        racing.preview?.value.activeAttempt = Self.successor
+        await racing.confirmStopNow()
+        #expect(racing.preview?.replies == [] && racing.preview?.value.activeAttempt == Self.successor)
+        // A reading that is not current, work without its attempt, or an attempt for another partition: nothing is asked.
+        let stale = await connect(try preview(mode: .accepting, work: Self.testing, readiness: "connected-stale"))
+        let staleTransport = try #require(stale.preview)
+        staleTransport.value.activeAttempt = Self.attempt
+        await stale.refresh()
+        #expect(stale.controls.contains(.stopCurrentWork) && !ActiveJobView.current(stale) && !stale.askToStopNow(shown: stale.session))
+        let anonymous = await connect(try preview(mode: .accepting, work: Self.testing))
+        #expect(!anonymous.controls.contains(.stopCurrentWork) && !anonymous.askToStopNow(shown: anonymous.session))
+        let mismatched = try preview(mode: .accepting, work: ServiceWork(partition: "unit-b", title: nil, stage: .testing))
+        mismatched.value.activeAttempt = Self.attempt
+        let wrong = await connect(mismatched)
+        #expect(!wrong.askToStopNow(shown: wrong.session))
+        // Confirm once sends exactly the attempt shown when asked.
+        let transport = WaitingControl(attempt: Self.attempt, work: Self.testing)
+        let exact = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: transport)
+        await exact.refresh()
+        #expect(exact.askToStopNow(shown: exact.session))
+        let confirmed = Task { await exact.confirmStopNow() }
+        try await transport.waitForRequest()
+        await exact.confirmStopNow()
+        transport.answer(.success(.init(admission: .accepting, phase: .accepting, recorded: true)))
+        await confirmed.value
+        #expect(transport.actions.count == 1 && transport.actions.first.flatMap(WorkerControl.stopTarget) == Self.attempt)
+        // A lost connection withdraws a waiting confirmation.
+        #expect(exact.askToStopNow(shown: exact.session) == false)
+        let lost = try await ServiceMenuFixture.connection("work-confirm-stop")
+        #expect(lost.stopConfirmation != nil)
+        lost.disconnect()
+        #expect(lost.stopConfirmation == nil && lost.stopRefused)
+    }
+
+    @Test func theStopWordingIsTranslatedAndSpokenInEveryLanguage() async throws {
+        let keys = ["Stop…", "Stop current work now…", "Stop this job now?", LiveWorkerControls.consequence, "Cancel", "Stop now",
+                    LiveWorkerControls.changed, "Undo stop and resume", LiveWorkerControls.hint(.resume, phase: .draining)]
+        for language in WorkerStrings.languages where language != "en" {
+            let texts = keys.map { WorkerStrings.text($0, language) }
+            #expect(zip(keys, texts).allSatisfy { $0 != $1 } && Set(texts).count == keys.count, "\(language): \(texts)")
+        }
+        // No count is said by these lines, so none changes with a number; Japanese stays one form.
+        #expect(keys.allSatisfy { !$0.contains("%") })
+        for language in WorkerStrings.languages {
+            let asked = try spoken(try await ServiceMenuFixture.connection("work-confirm-stop"), language: language)
+            for key in ["Stop this job now?", "Cancel", "Pause new work"] {
+                #expect(asked.contains(WorkerStrings.text(key, language)), "\(language) \(key): \(asked)")
+            }
+            #expect(asked.contains(WorkerStrings.text("Stop now", language) + ": " + ServiceMenuFixture.busyWork), "\(language): \(asked)")
+            let draining = try spoken(try await ServiceMenuFixture.connection("work-draining"), language: language)
+            #expect(draining.contains(WorkerStrings.text("Undo stop and resume", language)) && draining.contains(WorkerStrings.text("Stop…", language)), "\(language): \(draining)")
+        }
     }
 }

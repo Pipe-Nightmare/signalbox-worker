@@ -176,11 +176,53 @@ final class XPCServiceTransport: ServiceTransport {
         return WorkerControlsView.offered(.init(phase: phase, activeAttempt: session?.activeAttempt))
     }
 
+    /// An immediate stop someone at this Mac asked for and has not confirmed (S-49): the service lifetime and the
+    /// exact attempt shown when it was asked, and the job the confirmation names.
+    struct StopConfirmation: Equatable {
+        let session: UUID
+        let attempt: AttemptIdentity
+        let work: ServiceWork
+    }
+    @Published private(set) var stopConfirmation: StopConfirmation?
+    /// A confirmation that no longer matched what is running, so nothing was sent. Cleared by the next ask.
+    @Published private(set) var stopRefused = false
+    /// The confirmation an immediate stop of the shown job would need, or nil when the menu cannot name that job
+    /// for certain: no current reading, another lifetime or attempt, or work without its attempt.
+    func stopTarget(shown: ServiceSessionSnapshot?) -> StopConfirmation? {
+        guard !changingMode, controls.contains(.stopCurrentWork), let live = session, let shown,
+              shown.sessionID == live.sessionID, let attempt = shown.activeAttempt, attempt == live.activeAttempt,
+              ActiveJobView.current(self), let work = lastWork, work.stage != .result, work.partition == attempt.partitionID
+        else { return nil }
+        return .init(session: live.sessionID, attempt: attempt, work: work)
+    }
+    /// Asks to stop the shown job now. Nothing is sent until it is confirmed.
+    @discardableResult func askToStopNow(shown: ServiceSessionSnapshot?) -> Bool {
+        stopRefused = false
+        stopConfirmation = stopTarget(shown: shown)
+        return stopConfirmation != nil
+    }
+    /// Sends nothing.
+    func cancelStopNow() { stopConfirmation = nil }
+    /// Sends one immediate stop for the attempt shown when it was asked, only while that is still the attempt in
+    /// hand. A second confirmation, or one for a successor, sends nothing.
+    func confirmStopNow() async {
+        guard !changingMode, let pending = stopConfirmation else { return }
+        stopConfirmation = nil
+        guard let live = session, live.sessionID == pending.session, live.activeAttempt == pending.attempt,
+              stopTarget(shown: live) == pending else { stopRefused = true; return }
+        await request(.stopCurrentWork, shown: live)
+    }
+    /// A pending confirmation that the latest snapshot no longer matches is withdrawn and said to be.
+    private func withdrawStaleConfirmation() {
+        guard let pending = stopConfirmation, stopTarget(shown: session) != pending else { return }
+        stopConfirmation = nil
+        stopRefused = true
+    }
     func request(_ control: WorkerControl, shown: ServiceSessionSnapshot? = nil) async {
         guard !changingMode, controls.contains(control), let live = session,
               shown == nil || shown?.sessionID == live.sessionID,
               control != .stopCurrentWork || shown == nil || shown?.activeAttempt == live.activeAttempt,
-              let action = control.request(for: live.activeAttempt) else { return }
+              let action = control.request(for: shown?.activeAttempt ?? live.activeAttempt) else { return }
         let id = live.sessionID
         guard registrar.status == .enabled else { await refresh(); return }
         revision += 1
@@ -195,6 +237,7 @@ final class XPCServiceTransport: ServiceTransport {
             session?.recorded = reply.recorded
             session?.activeAttempt = reply.activeAttempt
             session?.holds = reply.holds
+            stopRefused = false
             if reply.phase == .stopped { lastWork = nil }
         } catch {
             guard sent == revision else { return }
@@ -221,6 +264,8 @@ final class XPCServiceTransport: ServiceTransport {
             session = value
             lastWork = value.work
             await refreshReadiness()
+            withdrawStaleConfirmation()
+            if value.activeAttempt == nil { stopRefused = false }
             if let snapshot = try? await transport.pairing(action: "snapshot", payload: Data()), revision == poll { pairing = snapshot }
         } catch {
             guard revision == poll else { return }
@@ -277,7 +322,10 @@ final class XPCServiceTransport: ServiceTransport {
         do { pairing = try await transport.pairing(action: action, payload: payload) }
         catch { pairing = .init(status: "Pairing failed") }
     }
-    func disconnect() { revision += 1; transport.close(); session = nil; pairing = .init(status: "Unpaired") }
+    func disconnect() {
+        revision += 1; transport.close(); session = nil; pairing = .init(status: "Unpaired")
+        if stopConfirmation != nil { stopConfirmation = nil; stopRefused = true }
+    }
 }
 
 struct WorkerServiceMenu: View {

@@ -116,11 +116,16 @@ struct WorkerControlsView: View {
 }
 
 /// Only a local service snapshot can offer a stop. Keep its identity through the click.
+///
+/// Pause new work or Resume stays in view as the one admission button (S-49). The two stops share one Stop menu,
+/// each named by its effect. Stopping the current job now asks first, naming the job and what happens to it, and
+/// only a confirmation of the attempt still in hand sends it; Cancel sends nothing and gives focus back to Stop.
 struct LiveWorkerControls: View {
     @ObservedObject var connection: ServiceConnection
     let language: String
+    enum Focus: Hashable { case stop, cancel }
+    @FocusState private var focus: Focus?
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
-
     static func stage(_ work: ServiceWork, language: String) -> String {
         func text(_ key: String) -> String { WorkerStrings.text(key, language) }
         switch work.stage {
@@ -129,27 +134,126 @@ struct LiveWorkerControls: View {
         case .result: return text("Partition") + " · " + text((work.verdict ?? .unableToVerify).label)
         }
     }
-
+    /// The stops, in menu order: the service after its current work, then the current job now.
+    nonisolated static func stops(_ controls: [WorkerControl]) -> [WorkerControl] {
+        controls.filter { $0 == .stopAfterCurrentWork || $0 == .stopCurrentWork }
+    }
+    /// The admission button's words. While a stop after current work is pending, Resume is its undo (S-49).
+    static func title(_ action: WorkerControl, phase: DrainPhase?) -> String {
+        switch action {
+        case .resume where phase == .draining: "Undo stop and resume"
+        case .stopCurrentWork: "Stop current work now…"
+        default: action.label
+        }
+    }
+    static func hint(_ action: WorkerControl, phase: DrainPhase?) -> String {
+        action == .resume && phase == .draining ? "Keeps the service running and takes new work again when this Mac is ready." : action.hint
+    }
+    static let consequence = "Its tests stop now and the attempt is inconclusive. Its evidence is kept, and new work is not paused."
+    static let changed = "Nothing was stopped: the job shown has changed."
     var body: some View {
         // The job in hand and the admission line lead the menu (S-47); only the actions are drawn here.
         if let shown = connection.session, !connection.controls.isEmpty {
+            let phase = shown.mode
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(connection.controls, id: \.self) { action in
+                if let admission = connection.admissionAction {
                     Button {
-                        Task { await connection.request(action, shown: shown) }
+                        Task { await connection.request(admission, shown: shown) }
                     } label: {
-                        Label(text(action.label), systemImage: WorkerControlsView.symbol(action))
+                        Label(text(Self.title(admission, phase: phase)), systemImage: WorkerControlsView.symbol(admission))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .buttonStyle(LocalActionStyle())
-                    .keyboardShortcut(shortcut(action))
-                    .accessibilityLabel(text(action.label)).accessibilityHint(text(action.hint)).help(text(action.hint))
+                    .keyboardShortcut(shortcut(admission))
+                    .accessibilityLabel(text(Self.title(admission, phase: phase)))
+                    .accessibilityHint(text(Self.hint(admission, phase: phase))).help(text(Self.hint(admission, phase: phase)))
                     .disabled(connection.changingMode)
+                }
+                if let pending = connection.stopConfirmation {
+                    confirmation(pending)
+                } else if !Self.stops(connection.controls).isEmpty {
+                    stopMenu(shown, phase: phase)
+                }
+                if connection.stopRefused {
+                    Label(text(Self.changed), systemImage: "exclamationmark.triangle").font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
-
+    private func stopMenu(_ shown: ServiceSessionSnapshot, phase: DrainPhase?) -> some View {
+        let stops = Self.stops(connection.controls)
+        let hint = stops.map { text(Self.hint($0, phase: phase)) }.joined(separator: " ")
+        // A menu button drawn from a label is spoken by its icon, so the icon is drawn beside it, unspoken.
+        return HStack(spacing: 6) {
+            Image(systemName: "stop.circle").accessibilityHidden(true)
+            // A title string, not a drawn label, so the menu button is spoken by it.
+            Menu(text("Stop…")) {
+                ForEach(stops, id: \.self) { action in
+                    Button {
+                        choose(action, shown: shown)
+                    } label: {
+                        Label(text(Self.title(action, phase: phase)), systemImage: WorkerControlsView.symbol(action))
+                    }
+                    .help(text(Self.hint(action, phase: phase)))
+                }
+            }
+            .accessibilityLabel(text("Stop…")).accessibilityHint(hint).help(hint)
+            .menuStyle(.borderlessButton).menuIndicator(.visible).frame(maxWidth: .infinity, alignment: .leading)
+            .focused($focus, equals: .stop)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Palette.text.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        // A closed menu answers no key equivalent, so each stop's shortcut is its own unseen button, which does
+        // exactly what the menu's item does: the immediate stop asks first.
+        .background {
+            ForEach(stops, id: \.self) { action in
+                Button { choose(action, shown: shown) } label: { EmptyView() }
+                    .keyboardShortcut(shortcut(action)).buttonStyle(.plain)
+                    .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+            }
+        }
+        .disabled(connection.changingMode)
+    }
+    private func choose(_ action: WorkerControl, shown: ServiceSessionSnapshot) {
+        if action == .stopCurrentWork {
+            if connection.askToStopNow(shown: shown) { Task { @MainActor in focus = .cancel } }
+        } else {
+            Task { await connection.request(action, shown: shown) }
+        }
+    }
+    private func confirmation(_ pending: ServiceConnection.StopConfirmation) -> some View {
+        let job = ActiveJobView.title(pending.work, language: language)
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(text("Stop this job now?"), systemImage: "xmark.octagon").font(.headline)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: job).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            Text(text(Self.consequence)).font(.callout).foregroundStyle(Palette.secondaryText.color)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Button {
+                    connection.cancelStopNow()
+                    // The Stop menu is drawn again first, then takes focus back.
+                    Task { @MainActor in focus = .stop }
+                } label: { Text(text("Cancel")).frame(maxHeight: .infinity) }
+                .buttonStyle(LocalActionStyle()).keyboardShortcut(.cancelAction)
+                .focused($focus, equals: .cancel)
+                .accessibilityLabel(text("Cancel"))
+                Button {
+                    Task { await connection.confirmStopNow() }
+                } label: { Label(text("Stop now"), systemImage: WorkerControlsView.symbol(.stopCurrentWork)).frame(maxHeight: .infinity) }
+                .buttonStyle(LocalActionStyle())
+                .accessibilityLabel(text("Stop now") + ": " + job).accessibilityHint(text(Self.consequence))
+                .disabled(connection.changingMode)
+            }
+            // A longer translation wraps one button; both keep the same height.
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.hairline.color, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+    }
     private func shortcut(_ action: WorkerControl) -> KeyboardShortcut {
         switch action {
         case .pause, .resume: .init("p", modifiers: [.command, .shift])
@@ -158,7 +262,6 @@ struct LiveWorkerControls: View {
         }
     }
 }
-
 /// The job in hand, first under the status (S-47): one project, its supplied title or else its partition, and under
 /// it the stage. Work read from an observation that is not current says Last known. Nothing is invented for a place
 /// held by no reported job.
