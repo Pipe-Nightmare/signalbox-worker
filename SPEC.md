@@ -16,6 +16,14 @@ One supervisor per machine/execution user survives closing or quitting the app; 
 
 The menu icon distinguishes ready, busy, paused and unavailable without animation noise. The popover names the paired controller, active work title and transfer/testing/result stage, latest contact, single-slot occupancy, power/setup state, and Pause new work / Resume. Settings exposes pairing, eligibility, owned storage/evidence locations, service status and diagnostics. Stop service after current work drains admission; stopping current work is a separate explicit action with an inconclusive fenced attempt and retained evidence.
 
+## Worker work visibility
+
+The menu, spoken label and menu bar share one reading. Lead with the observed job and stage, or the next useful action when idle. Separate simulator use from permission for new work. Show a local wait only when the service reports one. An unknown cause stays unknown. Control owns queue order and merge status. Old readings lose their current status and show their age when available.
+
+Keep Pause or Resume visible. Group stop commands by effect and confirm immediate interruption against the displayed attempt. Show pending drain and available undo. Setup retains pairing proof and one next action. Settings places routine choices ahead of diagnostics. Recorded results explain evidence eligibility separately from test outcome, delivery and cleanup.
+
+[The interface slices](SLICES.md#v101--work-visibility-and-interface-refinement) cover native comparison. Running-menu review, Greg’s visual approval and paired-host acceptance remain separately evidenced.
+
 ## Pairing and transport
 
 The Worker initiates and re-establishes its connection to the Studio using Network.framework and mutually authenticated TLS. Bonjour discovers a candidate; a manual LAN address is available. Neither discovery nor a running process establishes trust. Pairing requires short-lived matching verification information on both Macs and explicit approval, then pinned identities in the user’s secure storage. One Worker belongs to one controller; a changed controller identity requires re-pairing. Unpair/revoke disables future authenticated work.

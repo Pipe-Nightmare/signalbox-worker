@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-15
+  updated: 2026-12-18
   milestone: "v1.0.0 — One trusted simulator worker"
   state: in-progress
   target: null
@@ -34,6 +34,18 @@ rollout parked. The first full result and landing are recorded once by Control.
 | A menu that leads with what this Mac is doing | F-09; Greg's ruling of 2026-12-09 on that day's review of the real menu, which printed every field the service reports at one weight: one status beside this Mac's name, setup as three steps, the one simulator place as the largest element, blockers folded into one line with what would clear each, details moved to a Settings window, ages only when stale, 290 points wide with one footer; S-18, landed the same day, opens the real menu on this Mac's eight-character name beside one of seven statuses in a word and a symbol, with Execution disabled as the caption under it and the lines Service connected and the identity sentence gone, constructed and tested with Greg not having looked; S-19, landed the same day, shows an unpaired Mac's setup as three numbered steps (Install the service, Create this Mac's identity, Pair with the Studio), the finished ones ticked and only the current one offering its button, and makes a service still to install or allow Setup rather than Service problem, constructed and tested with Greg not having looked; S-20, landed the same day, puts a paired Mac's one simulator place straight under the status as the largest thing in the menu (filled yellow with the job holding it, hollow and reading Free, or hatched and reading Unknown), the menu's readiness no longer repeating occupancy or the last-known work as lines, constructed and tested with Greg not having looked; S-21, landed the same day, folds the real menu's blockers into one line, Can't take work and its count of issues, which starts closed and opens on each blocker with one sentence saying what would clear it and Allow work on battery beside the power blocker, replacing New work blocked, constructed and tested with Greg not having looked; S-22, landed the same day, moves this Mac's details out of the menu into a Settings window opened from Settings… (the session identifier with Copy, the key fingerprint, the controller and Unpair controller, Stop idle service, the battery switch, Xcode with its build, each runtime by its name with its identifier as help, and storage), the menu no longer showing any of them, constructed and tested with Greg not having looked; S-23, landed the same day, shows no contact age while contact is current, the status keeping it as help, and one line when contact is stale or lost, Last heard 35 s ago, the older of the two contacts as one sentence in each language's own order and plural, in the stale colour, constructed and tested with Greg not having looked; S-24, landed the same day, draws both menus 290 points wide, each ending in one footer row with the paired Studio (its address when the service reports one, its pairing status in words otherwise, or Not paired), Settings… and Quit menu, whose help says the service keeps running, with Refresh service and the Quitting caption gone, constructed and tested with Greg not having looked; Greg's own look is the acceptance. | F-09: 7/7 slices; remaining: Move the simulator place: fill it on acquire and drain it on release (Greg's brief of 2026-12-08, item 21, applied to the Worker). No slice holds it: a capture draws only the final frame, so it cannot be demonstrated headless, and only Greg's look can accept it.; acceptance: not-required |
 
 The first phase proves remote unit execution without compiling on the Worker. Simulator UI, the second phase, and the real-host rollout are parked in the backlog below ([D-12](DECISIONS.md)). Finishing construction does not mark the milestone shipped. No date is committed.
+
+## v1.0.1 — Work visibility and interface refinement
+
+This is the next interface pass. [B-31](docs/issues/B-31.md) follows S-47–S-51 and S-53 here. Keep one implementation path and track live review separately. S-52 covers recorded results.
+
+| Feature | Notes | Progress |
+|---|---|---|
+| Current work and availability agree throughout the menu | F-14. Distinguish this job, occupied capacity and policy for new work. Report only local observations. | F-14: 0/2 slices; acceptance: not-required |
+| Deliberate controls and guided setup | F-15. Protect the current job and keep the next useful action visible. | F-15: 0/2 slices; acceptance: not-required |
+| Readable Settings and a compact footer | F-16. Put routine preferences before technical and destructive actions. | F-16: 0/1 slices; acceptance: not-required |
+| One explanation per recorded outcome | F-17. Separate the test result, receipt, authority and cleanup. | F-17: 0/1 slices; acceptance: not-required |
+| Accessible menu on short displays | F-18. Compare native states and record remaining live review separately. | F-18: 0/1 slices; acceptance: not-required |
 
 ## v1.1.0 — Verification observations
 
