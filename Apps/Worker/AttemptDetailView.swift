@@ -2,19 +2,27 @@ import SwiftUI
 import AppKit
 import SignalboxCore
 
-/// One partition attempt as this Worker read it: what was ordered, what ran, what came back and where the
-/// raw evidence lies. Identities, test names and codes stay verbatim; locations are relative to the evidence
-/// root, so no absolute path on this Mac is shown. A verdict is text and a symbol, never colour alone.
+/// One partition attempt as this Worker read it (S-52). A fenced attempt first says why its result cannot count.
+/// Then one outcome, one count summary and each failed test once, and the cleanup; then the receipt's evidence and
+/// its way to the Studio, whose word alone says gate, landing or acceptance. The recorded files, identifiers,
+/// checksums and transfer facts wait under Details and are not said above it. Identities, test names and codes
+/// stay verbatim; locations are relative to the evidence root, so no absolute path on this Mac is shown. A verdict
+/// is text and a symbol, never colour alone.
 struct AttemptDetailView: View {
     static let shownFailures = 8
     let report: ExecutionReport
-    var language = "en"
+    let language: String
     /// The receipt collected for this attempt and its way to the Studio, when there is one.
-    var receipt: EvidenceReceipt?
-    var upload: UploadReport?
+    let receipt: EvidenceReceipt?
+    let upload: UploadReport?
+    @State private var open: Bool
+    init(report: ExecutionReport, language: String = "en", receipt: EvidenceReceipt? = nil, upload: UploadReport? = nil, expanded: Bool = false) {
+        self.report = report; self.language = language; self.receipt = receipt; self.upload = upload
+        _open = State(initialValue: expanded)
+    }
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
-    private var symbol: String {
-        switch report.stage {
+    static func symbol(_ stage: ExecutionStage) -> String {
+        switch stage {
         case .idle: "tray"
         case .checking: "checklist"
         case .running: "play.circle"
@@ -28,13 +36,6 @@ struct AttemptDetailView: View {
         case .testsFailed: "xmark.circle"
         case .unableToVerify: "questionmark.diamond"
         }
-    }
-    private func row(_ key: String, _ value: String, monospaced: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
-            Text(value).font(monospaced ? .caption.monospaced() : .callout).fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }.spoken(WorkerStrings.labelled(text(key), value, language))
     }
     /// A count in the words of one language, with that language's own plural forms.
     static func count(_ key: String, _ value: Int, _ language: String) -> String {
@@ -60,12 +61,64 @@ struct AttemptDetailView: View {
     }
     struct Line: Equatable {
         let symbol: String
+        /// What VoiceOver says and a copy takes: the value whole.
         let text: String
         var monospaced = false
+        /// The same words as drawn, when a long identifier is broken into groups so it never wraps mid-value.
+        var drawn: String? = nil
+        var shown: String { drawn ?? text }
+    }
+    /// A long hexadecimal value in groups of eight, as the pairing menu and Settings draw a key (S-50, S-51).
+    private static func identifier(_ symbol: String, _ label: String, _ value: String, _ language: String) -> Line {
+        let grouped = value.count > 24 ? PairingView.grouped(value) : value
+        return Line(symbol: symbol, text: WorkerStrings.labelled(label, value, language), monospaced: true,
+                    drawn: grouped == value ? nil : WorkerStrings.labelled(label, grouped, language))
+    }
+    /// Why the result cannot count toward a gate, when the attempt lost its authority. It leads the attempt.
+    static func eligibility(_ report: ExecutionReport, language: String) -> [Line] {
+        guard let fence = report.fence else { return [] }
+        func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+        return [Line(symbol: "lock.slash", text: WorkerStrings.labelled(text("Attempt fenced"), text(fence.label), language)),
+                Line(symbol: "nosign", text: text("Its result cannot count toward a gate"))]
+    }
+    /// The tests in one line: how many ran, how many passed, and only the failed or skipped there were. Nothing
+    /// before an attempt has finished or when it ended before any test started, so a refusal counts nothing.
+    static func summary(_ report: ExecutionReport, language: String) -> String? {
+        guard report.stage == .finished, report.beforeAnyTest != true else { return nil }
+        var parts = [count("%lld tests run", report.tests.count, language)]
+        if !report.tests.isEmpty { parts.append(count("%lld passed", report.count(.passed), language)) }
+        for (outcome, key) in [(ResultTestOutcome.failed, "%lld failed"), (.skipped, "%lld skipped")] where report.count(outcome) > 0 {
+            parts.append(count(key, report.count(outcome), language))
+        }
+        return parts.joined(separator: " · ")
+    }
+    /// Every failed test once, as the attempt and its receipt name it together, in the order first named.
+    static func failures(_ report: ExecutionReport, _ receipt: EvidenceReceipt?) -> [String] {
+        let named = report.tests.filter { $0.outcome == .failed }.map(\.identity) + (receipt?.failed ?? [])
+        var seen = Set<String>()
+        return named.map { $0.bundlePath + " · " + $0.testIdentifier }.filter { seen.insert($0).inserted }
+    }
+    /// What became of the attempt, in order: its one outcome, the checks it did not meet, one count summary, each
+    /// failed test, and its cleanup, which a local pass never hides.
+    static func outcome(_ report: ExecutionReport, _ receipt: EvidenceReceipt?, language: String) -> [Line] {
+        func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+        var lines = [report.verdict.map { Line(symbol: symbol($0), text: text($0.label)) } ?? Line(symbol: symbol(report.stage), text: text(report.stage.label))]
+        if let label = report.refusalLabel { lines.append(.init(symbol: "exclamationmark.triangle", text: text(label))) }
+        if !report.doubts.isEmpty {
+            lines.append(.init(symbol: "checklist", text: WorkerStrings.labelled(text("Checks not met"), report.doubts.map(\.rawValue).joined(separator: ", "), language), monospaced: true))
+        }
+        if let summary = summary(report, language: language) { lines.append(.init(symbol: "list.number", text: summary)) }
+        let failed = failures(report, receipt)
+        for name in failed.prefix(shownFailures) { lines.append(.init(symbol: "xmark", text: name, monospaced: true)) }
+        if failed.count > shownFailures { lines.append(.init(symbol: "ellipsis", text: "+" + String(failed.count - shownFailures), monospaced: true)) }
+        if let cleanup = report.cleanupConfirmed ?? receipt?.cleanupConfirmed {
+            lines.append(.init(symbol: cleanup ? "checkmark.shield" : "exclamationmark.shield", text: text(cleanup ? "Cleanup confirmed" : "Cleanup not confirmed")))
+        }
+        return lines
     }
     /// What is said about a receipt and its way to the Studio, in order. Kept apart from the layout so it can
     /// be read without drawing it. The gate, the landing and the acceptance are each the Studio's own word, or
-    /// unknown; nothing here works one out from the tests.
+    /// unknown; nothing here works one out from the tests, and the tests are counted once, above.
     static func evidence(_ receipt: EvidenceReceipt, _ upload: UploadReport?, language: String) -> [Line] {
         func text(_ key: String) -> String { WorkerStrings.text(key, language) }
         var lines = [Line(symbol: receipt.complete ? "checkmark.rectangle.stack" : "exclamationmark.triangle",
@@ -73,80 +126,79 @@ struct AttemptDetailView: View {
         if !receipt.gaps.isEmpty {
             lines.append(.init(symbol: "list.bullet", text: WorkerStrings.labelled(text("Evidence gaps"), receipt.gaps.map(\.rawValue).joined(separator: ", "), language), monospaced: true))
         }
-        lines.append(.init(symbol: "shippingbox", text: count("%lld raw result files", receipt.items.filter { $0.kind == .rawResult }.count, language)
-                           + " · " + count("%lld bytes", receipt.bytes(.rawResult), language)))
-        for log in receipt.items where log.kind == .log {
-            lines.append(.init(symbol: "doc.plaintext", text: log.path + " · " + count("%lld bytes", log.bytes, language)
-                               + (log.cut ? " · " + text("Cut to its bound") : "")))
-        }
-        if !receipt.failed.isEmpty {
-            lines.append(.init(symbol: "xmark", text: count("%lld failed tests", receipt.failed.count, language)))
-            for identity in receipt.failed.prefix(shownFailures) {
-                lines.append(.init(symbol: "xmark.circle", text: identity.bundlePath + " · " + identity.testIdentifier, monospaced: true))
-            }
-            if receipt.failed.count > shownFailures { lines.append(.init(symbol: "ellipsis", text: "+" + String(receipt.failed.count - shownFailures), monospaced: true)) }
-        }
-        if !receipt.skipped.isEmpty { lines.append(.init(symbol: "forward.end", text: count("%lld skipped tests", receipt.skipped.count, language))) }
         let stage = upload?.stage ?? .notSent, standing = upload?.standing ?? AggregateStanding()
         lines.append(.init(symbol: Self.symbol(stage), text: text(stage.label)))
         if let refusal = upload?.refusal { lines.append(.init(symbol: "number", text: refusal, monospaced: true)) }
-        if let reference = upload?.reference { lines.append(.init(symbol: "signature", text: WorkerStrings.labelled(text("Receipt reference"), reference, language), monospaced: true)) }
         lines.append(.init(symbol: Self.symbol(standing.gate), text: text(standing.gateLabel)))
         lines.append(.init(symbol: Self.symbol(standing.landing), text: text(standing.landingLabel)))
         lines.append(.init(symbol: Self.symbol(standing.acceptance), text: text(standing.acceptanceLabel)))
         return lines
     }
-    private var failures: [String] {
-        report.tests.filter { $0.outcome == .failed }.map { $0.identity.bundlePath + " · " + $0.identity.testIdentifier }
+    /// What Details opens on: the recorded files with their sizes and checksums, the identifiers and the transfer
+    /// facts, each only when it was recorded, and none of it said above.
+    static func details(_ report: ExecutionReport, _ receipt: EvidenceReceipt?, _ upload: UploadReport?, language: String) -> [Line] {
+        func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+        var lines: [Line] = []
+        if let code = report.exitCode ?? receipt?.exitCode { lines.append(.init(symbol: "number", text: WorkerStrings.labelled(text("Exit code"), String(code), language), monospaced: true)) }
+        if let code = report.refusal { lines.append(.init(symbol: "number", text: code, monospaced: true)) }
+        if let receipt {
+            for item in receipt.items {
+                let symbol = item.kind == .rawResult ? "shippingbox" : item.kind == .log ? "doc.plaintext" : "doc.text"
+                lines.append(.init(symbol: symbol, text: item.path + " · " + count("%lld bytes", item.bytes, language) + (item.cut ? " · " + text("Cut to its bound") : ""),
+                                   monospaced: true))
+                lines.append(identifier("number.square", "SHA-256", item.sha256, language))
+            }
+        } else {
+            if let raw = report.rawResult { lines.append(.init(symbol: "shippingbox", text: WorkerStrings.labelled(text("Raw result"), raw, language), monospaced: true)) }
+            if let log = report.log { lines.append(.init(symbol: "doc.plaintext", text: WorkerStrings.labelled(text("Test log"), log, language), monospaced: true)) }
+        }
+        if let attempt = report.attempt ?? receipt?.attempt {
+            lines.append(.init(symbol: "square.grid.2x2", text: WorkerStrings.labelled(text("Partition"), attempt.partitionID, language)))
+            lines.append(.init(symbol: "number", text: WorkerStrings.labelled(text("Attempt generation"), String(attempt.generation), language), monospaced: true))
+        }
+        if let candidate = report.candidateTree ?? receipt?.candidateTree { lines.append(identifier("arrow.triangle.branch", text("Candidate"), candidate, language)) }
+        if let plan = report.plan ?? receipt?.plan, let configuration = report.configuration ?? receipt?.configuration {
+            lines.append(.init(symbol: "list.bullet.rectangle", text: WorkerStrings.labelled(text("Plan"), plan + " · " + configuration, language)))
+        }
+        if let digest = report.manifestDigest { lines.append(identifier("number.square", text("Manifest hash"), digest, language)) }
+        if let upload, upload.stage != .notSent, upload.stage != .withheld {
+            lines.append(.init(symbol: "arrow.up.doc", text: count("%lld items sent", upload.itemsSent, language) + " · " + count("%lld bytes", upload.bytesSent, language)))
+        }
+        if let reference = upload?.reference { lines.append(identifier("signature", text("Receipt reference"), reference, language)) }
+        return lines
+    }
+    @ViewBuilder private func draw(_ line: Line, weight: Font.Weight = .regular) -> some View {
+        Label(line.shown, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout.weight(weight))
+            .fixedSize(horizontal: false, vertical: true).accessibilityLabel(line.text)
     }
     var body: some View {
+        let details = Self.details(report, receipt, upload, language: language)
         VStack(alignment: .leading, spacing: 9) {
             Text(text("Unit partition attempt")).font(.headline).accessibilityAddTraits(.isHeader)
-            Label(text(report.stage.label), systemImage: symbol).font(.body.weight(.medium))
-            if let verdict = report.verdict {
-                Label(text(verdict.label), systemImage: Self.symbol(verdict)).font(.body.weight(.semibold))
+            ForEach(Array(Self.eligibility(report, language: language).enumerated()), id: \.offset) { index, line in
+                draw(line, weight: index == 0 ? .semibold : .regular)
             }
-            if let label = report.refusalLabel {
-                Label(text(label), systemImage: "exclamationmark.triangle").font(.callout)
-                if let code = report.refusal { Text(code).font(.caption.monospaced()).foregroundStyle(Palette.secondaryText.color) }
-            }
-            if report.stage == .finished {
-                Label(WorkerStrings.labelled(text("Tests executed"), String(report.tests.count), language), systemImage: "list.number")
-                Label(WorkerStrings.labelled(text("Passed"), String(report.count(.passed)), language), systemImage: "checkmark")
-                Label(WorkerStrings.labelled(text("Failed"), String(report.count(.failed)), language), systemImage: "xmark")
-                Label(WorkerStrings.labelled(text("Skipped"), String(report.count(.skipped)), language), systemImage: "forward.end")
-                if !failures.isEmpty {
-                    row("Failed tests", (failures.prefix(Self.shownFailures) + (failures.count > Self.shownFailures ? ["+" + String(failures.count - Self.shownFailures)] : []))
-                        .joined(separator: "\n"), monospaced: true)
-                }
-                if let code = report.exitCode { row("Exit code", String(code), monospaced: true) }
-                if !report.doubts.isEmpty { row("Checks not met", report.doubts.map(\.rawValue).joined(separator: ", "), monospaced: true) }
-                if let raw = report.rawResult { row("Raw result", raw, monospaced: true) }
-                if let log = report.log { row("Test log", log, monospaced: true) }
-            }
-            if let fence = report.fence {
-                Label(WorkerStrings.labelled(text("Attempt fenced"), text(fence.label), language), systemImage: "lock.slash").font(.callout.weight(.semibold))
-                Label(text("Its result cannot count toward a gate"), systemImage: "nosign").font(.callout)
-            }
-            if let cleanup = report.cleanupConfirmed {
-                Label(text(cleanup ? "Cleanup confirmed" : "Cleanup not confirmed"), systemImage: cleanup ? "checkmark.shield" : "exclamationmark.shield")
-            }
-            if let attempt = report.attempt {
-                Hairline()
-                row("Partition", attempt.partitionID)
-                row("Attempt generation", String(attempt.generation), monospaced: true)
-            }
-            Group {
-                if let candidate = report.candidateTree { row("Candidate", candidate, monospaced: true) }
-                if let plan = report.plan, let configuration = report.configuration { row("Plan", plan + " · " + configuration) }
-                if let digest = report.manifestDigest { row("Manifest hash", digest, monospaced: true) }
+            ForEach(Array(Self.outcome(report, receipt, language: language).enumerated()), id: \.offset) { index, line in
+                draw(line, weight: index == 0 ? .semibold : .regular)
             }
             if let receipt {
                 Hairline()
                 Text(text("Evidence receipt")).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                ForEach(Array(Self.evidence(receipt, upload, language: language).enumerated()), id: \.offset) { _, line in
-                    Label(line.text, systemImage: line.symbol).font(line.monospaced ? .caption.monospaced() : .callout)
-                        .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(Self.evidence(receipt, upload, language: language).enumerated()), id: \.offset) { _, line in draw(line) }
+            }
+            if !details.isEmpty {
+                Hairline()
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Text(text("Details")).font(.subheadline.weight(.semibold))
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Palette.text.color)
+                    .accessibilityLabel(text("Details")).accessibilityValue(text(open ? "Expanded" : "Collapsed"))
+                if open {
+                    ForEach(Array(details.enumerated()), id: \.offset) { _, line in
+                        draw(line).foregroundStyle(Palette.secondaryText.color)
+                    }
                 }
             }
         }.accessibilityElement(children: .contain)
@@ -211,8 +263,9 @@ struct RecoveryView: View {
         lines.append(.init(symbol: "book.closed", text: text(report.journal.label)))
         if report.attempts.isEmpty { lines.append(.init(symbol: "tray", text: text("No fenced attempts"))) }
         for attempt in report.attempts {
-            lines.append(.init(symbol: "number", text: attempt.identity.partitionID + " · " + text("Attempt generation") + " " + String(attempt.identity.generation), monospaced: true))
+            // Why the attempt's evidence cannot count comes before which attempt it was (S-52).
             if let fence = attempt.fence { lines.append(.init(symbol: "lock.slash", text: WorkerStrings.labelled(text("Attempt fenced"), text(fence.label), language))) }
+            lines.append(.init(symbol: "number", text: attempt.identity.partitionID + " · " + text("Attempt generation") + " " + String(attempt.identity.generation), monospaced: true))
             if attempt.recordedProcesses == 0 { lines.append(.init(symbol: "questionmark.circle", text: text("No owned process recorded"))) }
             for state in attempt.processes { lines.append(.init(symbol: symbol(state), text: text(state.label))) }
             lines.append(.init(symbol: symbol(attempt.claim), text: text(attempt.claim.label)))

@@ -574,6 +574,23 @@ Compare `settings-connected`, `settings-unpaired` and `settings-not-installed` w
 of every `service-*` and fixture-menu picture.
 Not in any picture: pressing Copy (a test presses each, into its own record, never the pasteboard); quitting a
 running menu; the window on a real Mac; and Greg's visual approval.
+## Whether a recorded result counts (S-52)
+An attempt panel now reads in the order a person asks. A fenced attempt leads with **Attempt fenced** and its
+reason, then **Its result cannot count toward a gate**, before anything about its tests. Then one outcome (the
+verdict, with no Attempt finished beside it, or Order refused and why), the checks not met, **one count line**
+(3 tests run · 2 passed · 1 failed; failed and skipped only when there were any) and each failed test once, though
+the attempt and its receipt both name it. Cleanup follows, so an outstanding cleanup stays in view beside a local
+pass. A refusal, or an attempt that ended before any test, has no count. The receipt section says whether the
+evidence is complete, its one delivery line (held, sending, interrupted, refused, withheld or not sent) and the
+Studio's word on gate, landing and acceptance, which nothing here works out from the tests.
+**Details**, closed, heard as expanded or collapsed, holds what was recorded and is not said above: the exit code,
+each evidence file with its size and SHA-256, the partition and generation, candidate, plan, manifest hash, what
+the last upload sent and the receipt reference. Long hexadecimal values are drawn in groups of eight, so they
+wrap between groups rather than at an inserted hyphen; VoiceOver hears them whole. A detail that was not recorded
+is left out, and with none there is nothing to open. Recovery names an attempt's fence before the attempt. No
+state was added; every `execution-*`, `receipt-*`, `recovery-*` and `drain-*` picture changes and is drawn closed.
+Not in any picture: Details opened (a test opens it as VoiceOver does and keeps both drawings with its results);
+a real upload or recovery; the menu, which shows no result history; and Greg's visual approval.
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
