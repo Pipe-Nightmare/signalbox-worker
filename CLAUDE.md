@@ -48,3 +48,21 @@ Cross-repository consumer changes land after their shared prerequisites, with ev
 repo’s proof retained. Planning onboarding publication is coordinated by the parent session;
 assigned planning workers do not commit or push independently.
 An outside pull request lands the same way once the gate passes on its branch: merge that pull request through GitHub rather than pushing its commits.
+
+### Ordered landing exception
+
+Only S-47 then S-48 may share a pull request in a v1.0.1 multi-slice run.
+Require the same order in fetched [policy](docs/landing-pairs.json) and the
+[reservation](LANES.md#work-visibility-pair). Otherwise take a single eligible item.
+Both must be open, unclaimed, in scope and within budget, S-47 next eligible,
+and every dependency outside the pair landed. Keep single requests single.
+
+One fresh worker, branch and pull request titled as a Conventional Commit ending
+in (S-47, S-48). Commit each separately with its tracker record, tests, coverage,
+demonstration and evidence. Checkpoint S-47 before measuring S-48 against it.
+On the final tree recheck affected behaviour of both, including their captures,
+run the full local gate and require GitHub’s test check. Verify the squash merge
+on fetched master before counting either. Count two independent outcomes.
+If S-48 blocks, preserve it separately. Confirm S-47 stands alone, verify and
+land that checkpoint separately in a fresh owned checkout. Recheck eligibility
+before resuming S-48. Never mark an incomplete member landed.

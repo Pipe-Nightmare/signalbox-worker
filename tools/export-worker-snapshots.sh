@@ -1,24 +1,52 @@
 #!/usr/bin/env bash
-# Exports the first-look review set: every state the app's own review plan names, drawn headlessly by the
+# Exports the first-look review set: all states by default or selected kinds, drawn headlessly by the
 # built app in both appearances, each of them again in the other four languages, and an index of the lot.
 # Nothing here drives the pointer, installs a service or grants anyone's approval.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 built=0
-if [[ "${1:-}" == --built ]]; then built=1; shift; fi
-[[ $# -eq 1 && "$1" == /* ]] || { echo 'Use: export-worker-snapshots.sh [--built] <absolute new evidence directory>' >&2; exit 2; }
+kinds=''
+usage() { echo 'Use: export-worker-snapshots.sh [--built] [--kinds service,place] <absolute new evidence directory>' >&2; exit 2; }
+while [[ $# -gt 1 ]]; do
+  case "$1" in
+    --built) built=1; shift ;;
+    --kinds)
+      [[ -z "$kinds" && "$2" =~ ^[a-z]+(,[a-z]+)*$ ]] || usage
+      kinds="$2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[[ $# -eq 1 && "$1" == /* ]] || usage
 out="$1"
 [[ ! -e "$out" ]] || { echo 'Export directory already exists' >&2; exit 2; }
 export SIGNALBOX_WORKER_ARENA="${SIGNALBOX_WORKER_ARENA:-$HOME/DerivedData/adhoc/signalbox-worker-s01}"
 [[ $built -eq 1 ]] || "$repo/test/run.sh" --arena "$SIGNALBOX_WORKER_ARENA" --build-only
-mkdir -p "$out"
+mkdir -p "$(dirname "$out")"
+mkdir "$out"
 # Each replay makes and removes its own files beneath this existing owned scratch directory.
 scratch="${SIGNALBOX_WORKER_SCRATCH:-$HOME/BuildDrive/scratch}"
 mkdir -p "$scratch"
 scratch="$(cd "$scratch" && pwd -P)"
 
 plan="$out/plan.tsv"
-"$repo/tools/run-worker.sh" --built --review-plan tsv > "$plan"
+scope="first-look set"
+if [[ -n "$kinds" ]]; then
+  scope="partial review ($kinds)"
+  # Keep catalogue order and reject the entire request before rendering if any kind is missing.
+  "$repo/tools/run-worker.sh" --built --review-plan tsv |
+    awk -F '\t' -v kinds="$kinds" '
+      BEGIN { n = split(kinds, names, ","); for (i = 1; i <= n; i++) wanted[names[i]] = 1 }
+      $4 in wanted { seen[$4] = 1; print }
+      END {
+        for (kind in wanted) if (!(kind in seen)) {
+          print "No review states for " kind > "/dev/stderr"
+          exit 2
+        }
+      }
+    ' > "$plan"
+else
+  "$repo/tools/run-worker.sh" --built --review-plan tsv > "$plan"
+fi
 [[ -s "$plan" ]] || { echo 'The app gave no review plan' >&2; exit 1; }
 
 # One picture: file stem, launcher argument, fixture, scratch argument or "-", language, appearance, directory.
@@ -29,6 +57,9 @@ capture() {
   arguments+=(--language "$language" --appearance "$appearance" --capture "$directory/$stem-$appearance.png")
   [[ "$language" != en ]] || arguments+=(--state "$directory/$stem-$appearance.json")
   "$repo/tools/run-worker.sh" --built "${arguments[@]}"
+  if [[ "$language" == en && ! -s "$directory/$stem-$appearance.json" ]]; then
+    echo "No state record for $stem ($appearance)" >&2; exit 1
+  fi
   [[ -s "$directory/$stem-$appearance.png" ]] || { echo "No picture for $stem ($language, $appearance)" >&2; exit 1; }
 }
 languages=(es de fr ja)
@@ -49,20 +80,20 @@ what="Every picture is a labelled fixture or a recorded replay, drawn headlessly
 
 md="$out/INDEX.md"; html="$out/index.html"
 {
-  echo '# Signalbox Worker — native states, first-look set'
+  echo "# Signalbox Worker — native states, $scope"
   echo
   echo "**$status**"
   echo
   echo "$what"
   echo
-  echo "$count states, each in light and dark (English) and again in Spanish, German, French and Japanese (light, under \`locales/\`). Made $made. Sizes are in points; every panel is 440 wide, as the menu is. Each English picture has its state record beside it as \`.json\`. Open \`index.html\` to see them side by side."
+  echo "$count states, each in light and dark (English) and again in Spanish, German, French and Japanese (light, under \`locales/\`). Made $made. Sizes are in points; see each row for its rendered width. Each English picture has its state record beside it as \`.json\`. Open \`index.html\` to see them side by side."
 } > "$md"
 {
-  echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signalbox Worker — native states, first-look set</title>'
+  echo "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Signalbox Worker — native states, $scope</title>"
   echo '<style>body{font:14px -apple-system,sans-serif;margin:24px;background:#888;color:#111}h1,h2,p.lead{background:#fff;padding:8px 12px;border-radius:6px}table{border-collapse:collapse;margin-bottom:32px}td,th{vertical-align:top;padding:8px;background:#fff;border:1px solid #bbb;text-align:left}td.note{max-width:260px}img{width:330px;height:auto;display:block}td.small img{width:220px}.pending{background:#ffe08a}code{font-size:12px}</style></head><body>'
-  echo '<h1>Signalbox Worker — native states, first-look set</h1>'
+  echo "<h1>Signalbox Worker — native states, $scope</h1>"
   echo "<p class=\"lead pending\"><strong>$status</strong></p>"
-  echo "<p class=\"lead\">$what $count states. Made $made. Sizes are in points; every panel is 440 wide, as the menu is.</p>"
+  echo "<p class=\"lead\">$what $count states. Made $made. Sizes are in points; see each row for its rendered width.</p>"
 } > "$html"
 previous=''
 while IFS=$'\t' read -r stem family title kind option fixture scratch_option label shows; do

@@ -120,3 +120,25 @@ S-11 remains blocked by real-unit and paired whole-gate acceptance even when W2 
 [W0](docs/lanes/W0.md#verification-observations) integrates shared files serially. Keep existing
 rollout exclusivity and W2/W3 restrictions. Independent Core and Control fixture work can overlap.
 Check the [external prerequisites](docs/INTEGRATION.md#verification-observations) on each claim.
+
+## Work visibility pair
+
+For [S-47](docs/slices/v1.0.1/S-47.md) then [S-48](docs/slices/v1.0.1/S-48.md)
+only, reserve W3 and the serial W0 handoff together through verified landing.
+Reserve both records and every path they name for edits. Under Apps/Worker this
+includes MenuStatus.swift, ServiceConnection.swift, WorkerControls.swift,
+SimulatorPlaceView.swift, MenuBarStatus.swift, WorkerApp.swift and ReadinessView.swift.
+Include Tests/WorkerAppTests/MenuStatusTests.swift, Resources/Localizable.xcstrings
+and any shared fixture or tracking edits. No overlapping assignment may use either
+reservation. Recheck ownership before expanding scope. Follow the
+[landing rules](CLAUDE.md#ordered-landing-exception) or keep single assignments.
+
+During the preceding GitHub check, prepare a draft in the run directory using
+`python3 ~/.claude/scripts/slice-handoff.py preview --repo "$REPO" --version v1.0.1 S-47 S-48 --previous-receipt "$RECEIPT" > "$RUN/worker-draft.json"`.
+After confirmed landing fetch and repeat with `--recheck "$RUN/worker-draft.json"`
+and a separate output. A draft reserves nothing. Read both records and recheck
+dependencies, bounds, claims, worktrees and policy. Pass exact paths, selectors,
+both acceptance plans, one relevant finding and evidence locations. Return one
+receipt linking each checkpoint, checks, coverage, captures, gaps and landing.
+Keep logs on disk. Compare calls, cache reads and writes, output, retries and
+dispatch-to-merge time per accepted item including coordination and repairs.
