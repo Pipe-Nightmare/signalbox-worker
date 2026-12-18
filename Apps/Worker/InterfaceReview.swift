@@ -299,6 +299,8 @@ enum ServiceMenuFixture {
         var placeSample: String? = nil
         var placeFill: Double? = nil
         var menuBarStatus: MenuBarStatus? = nil
+        /// What VoiceOver says of the menu bar icon in English: the status and what the menu says beside it (S-48).
+        var menuBarSpoken: String? = nil
         var replies: [PreviewServiceTransport.Reply] = []
         let session: ServiceSessionSnapshot?
         let pairing: PairingSnapshot
@@ -403,6 +405,7 @@ enum ServiceMenuFixture {
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> Record {
         Record(fixture: name, registration: connection.registration, status: connection.label, menuStatus: MenuStatus.of(connection),
                menuBarStatus: MenuBarStatus.of(connection, simulateEnabled: name == "connected-ready"),
+               menuBarSpoken: MenuBarReading.of(connection, simulateEnabled: name == "connected-ready").spoken("en"),
                replies: connection.preview?.replies ?? [], session: connection.session,
                pairing: connection.pairing, readiness: connection.readiness)
     }
@@ -436,7 +439,7 @@ enum SettingsFixture {
             HStack {
                 Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                MenuBarStatus.of(connection, simulateEnabled: simulateEnabled).icon(language).font(.system(size: 16))
+                MenuBarReading.of(connection, simulateEnabled: simulateEnabled).icon(language).font(.system(size: 16))
             }.padding(.horizontal, 20).padding(.top, 20)
             // The fixture's own standing, outside the menu: the menu itself claims nothing about execution (S-47).
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised").font(.caption)

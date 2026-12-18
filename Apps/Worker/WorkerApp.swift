@@ -316,7 +316,8 @@ struct WorkerOptions: Equatable {
             if fixtureMode { WorkerMenu(state: options.state(), language: options.language) }
             else { WorkerServiceMenu(connection: service, language: options.language) }
         } label: {
-            MenuBarStatus.of(service).icon(options.language)
+            // One of four symbols, spoken with what the open menu says beside it (S-48).
+            MenuBarReading.of(service).icon(options.language)
         }.menuBarExtraStyle(.window)
         // This Mac's details (S-22), opened from the menu's Settings…. It reads the menu's own connection, so it opens
         // no other connection and asks the service nothing on a timer of its own.

@@ -77,7 +77,8 @@ private func contact(lease: LeasePresentation, values: SnapshotValues = simulato
     @Test func staleStudioContactAlsoPreventsMotion() async throws {
         let stale = try await ServiceMenuFixture.connection("connected-stale")
         let place = SimulatorPlace.of(stale.readiness)
-        #expect(place.current && !PlaceTarget(place, reduced: false).confirmed)
+        // Since S-48 stale Studio contact also makes the place's values old, so it is not current either.
+        #expect(!place.current && place.studioStale && !PlaceTarget(place, reduced: false).confirmed)
     }
 
     @Test func eachLeaseHasItsRoleWordAndSymbol() {

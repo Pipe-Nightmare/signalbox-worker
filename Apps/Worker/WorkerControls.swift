@@ -174,9 +174,7 @@ struct ActiveJobView: View {
     }
     /// Whether the menu's work is current: a connected service whose observation is current and in contact.
     @MainActor static func current(_ connection: ServiceConnection) -> Bool {
-        connection.session != nil && connection.readiness.map {
-            !MenuStatus.outOfContact($0) && !$0.source.snapshotRequired && ($0.source.status == .current || $0.source.status == .empty)
-        } == true
+        connection.session != nil && connection.readiness.map(MenuStatus.current) == true
     }
     var body: some View {
         let title = Self.title(work, language: language)

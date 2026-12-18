@@ -14,6 +14,9 @@ struct ReadinessView: View {
     /// Whether the panel draws this Mac's facts and its battery standing. The real menu leaves both to the Settings
     /// window (S-22); readiness pictures keep them, as what one observation found.
     var showsDetails = true
+    /// Whether the panel says how old late or lost contact is. The real menu leaves it to the simulator place when
+    /// the place carries that age itself (S-48), so it is said once.
+    var showsAge = true
     /// Whether the panel says if new work may start: eligible, or the blockers and their remedies. The real menu
     /// says it in its own admission line (S-47); readiness pictures keep it.
     var showsAdmission = true
@@ -45,9 +48,9 @@ struct ReadinessView: View {
     }
     /// Whether the real menu's panel, without place, details or admission, has anything to say: contact that is
     /// late, lost, owed a reconciliation or unknown, or no observation at all.
-    static func hasMenuLines(_ contact: NativeReadinessContact?) -> Bool {
+    static func hasMenuLines(_ contact: NativeReadinessContact?, showsAge: Bool = true) -> Bool {
         guard let contact else { return true }
-        return contact.source.snapshotRequired || (MenuStatus.outOfContact(contact) && lastHeard(contact) != nil)
+        return contact.source.snapshotRequired || (showsAge && MenuStatus.outOfContact(contact) && lastHeard(contact) != nil)
             || contact.source.ageNanoseconds == nil || contact.controllerAgeNanoseconds == nil
     }
     var body: some View {
@@ -63,10 +66,10 @@ struct ReadinessView: View {
                 // Ages appear only when contact is late or lost (S-23): one line, the older of the two contacts, as one
                 // sentence in the language's own order and plural. Current contact draws no line in the real menu,
                 // whose status already says it, and keeps its age as help; a readiness picture still says it is current.
-                if late, let age = Self.lastHeard(contact) {
+                if late, showsAge, let age = Self.lastHeard(contact) {
                     Label(Self.heard(age, language), systemImage: "clock.badge.exclamationmark")
                         .foregroundStyle(Palette.contact(stale: true).color).fixedSize(horizontal: false, vertical: true)
-                } else if showsDetails && current && !contact.source.snapshotRequired && !late {
+                } else if !late && showsDetails && current && !contact.source.snapshotRequired {
                     Label(text("Current observation"), systemImage: "checkmark.circle")
                         .help(Self.lastHeard(contact).map { Self.heard($0, language) } ?? "")
                 }

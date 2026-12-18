@@ -47,7 +47,9 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
         let empty = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(contact(lease: .available).source)) as? [String: Any])
         var nothing = empty; nothing["status"] = "empty"
         let source = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: nothing))
-        #expect(status(readiness: NativeReadinessContact(report: contact(lease: .available).report, source: source)) == .eligible)
+        #expect(status(readiness: NativeReadinessContact(report: contact(lease: .available).report, source: source, controllerAgeNanoseconds: 0)) == .eligible)
+        // Since S-48 an unknown Studio age is never taken for a fresh one.
+        #expect(status(readiness: NativeReadinessContact(report: contact(lease: .available).report, source: source)) == .unconfirmed)
     }
 
     @Test func eachStatusFromItsSmallestInput() {
@@ -155,10 +157,10 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
         var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         object["snapshotRequired"] = true
         let owed = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
-        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: owed)) == .unconfirmed)
+        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: owed, controllerAgeNanoseconds: 0)) == .unconfirmed)
         object["snapshotRequired"] = false; object["status"] = "partial"
         let partial = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
-        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: partial)) == .unconfirmed)
+        #expect(status(readiness: NativeReadinessContact(report: eligible.report, source: partial, controllerAgeNanoseconds: 0)) == .unconfirmed)
     }
 }
 
@@ -210,7 +212,8 @@ extension MenuStatusTests {
     @Test func oneTitleAndOnlyAPartitionVerdict() async throws {
         for (name, stage, icon) in [
             ("transfer", "Receiving artifact", MenuBarStatus.busy), ("testing", "Testing", .busy),
-            ("paused", "Testing", .paused), ("resumed", "Testing", .busy),
+            // Since S-48 paused testing stays Busy; the pause is said beside it.
+            ("paused", "Testing", .busy), ("resumed", "Testing", .busy),
             ("result", "Partition · Tests passed", .unavailable)
         ] {
             let menu = try await ServiceMenuFixture.connection("work-" + name)
@@ -432,5 +435,143 @@ extension MenuStatusTests {
             #expect((shape(one) == shape(two)) == (language == "ja"), "\(language): \(one) / \(two)")
         }
         #expect(AdmissionReading.taking(.unknown).words("ja") == "新しい作業を受け付け中 · 許可は不明")
+    }
+}
+
+/// A contact received at ten seconds and read `age` later, the Studio last heard `controller` before it was sent.
+private func aged(_ age: UInt64, controller: UInt64? = 0, lease: LeasePresentation = .available) -> NativeReadinessContact {
+    contact(lease: lease, blockers: lease == .occupied ? [.capacityOccupied] : [], age: age, controller: controller)
+}
+
+// S-48: the menu bar's symbol and spoken label are one reading of the same local evidence as the open menu.
+extension MenuStatusTests {
+    private func preview(mode: DrainPhase?, work: ServiceWork? = nil, holds: [DrainHold]? = nil,
+                         readiness: String = "connected") throws -> PreviewServiceTransport {
+        let preview = PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot, readiness: ServiceMenuFixture.readiness(readiness))
+        preview.value.mode = mode; preview.value.work = work; preview.value.holds = holds; preview.value.recorded = true
+        return preview
+    }
+    private func connect(_ preview: PreviewServiceTransport) async -> ServiceConnection {
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: preview)
+        await connection.refresh()
+        return connection
+    }
+
+    @Test func activeWorkIsBusyAndAPauseOrDrainIsSaidBesideIt() async throws {
+        for (name, details) in [("work-transfer", [String]()), ("work-testing", []), ("work-resumed", []),
+                                ("work-paused", ["New work paused"]),
+                                ("work-draining", ["Stopping after current work", "Tests still running", "Simulator place not yet released"])] {
+            let menu = try await ServiceMenuFixture.connection(name)
+            let bar = MenuBarReading.of(menu)
+            #expect(bar.status == .busy && bar.details == details, "\(name): \(bar)")
+            #expect(bar.spoken("en") == (["Signalbox Worker — Busy"] + details).joined(separator: " · "))
+            // Whatever the bar adds, the open menu says too.
+            let said = try spoken(menu)
+            for detail in details { #expect(said.contains(detail), "\(name) menu lacks \(detail): \(said)") }
+            #expect(ServiceMenuFixture.record(name, menu).menuBarSpoken == bar.spoken("en"))
+        }
+        // An idle pause is Paused; a finished result alone is not Busy; a stopped service is unavailable.
+        let idle = await connect(try preview(mode: .paused))
+        #expect(MenuBarReading.of(idle) == .init(status: .paused, details: []) && MenuStatus.of(idle) == .cannotTakeWork)
+        let result = try await ServiceMenuFixture.connection("work-result")
+        #expect(MenuBarReading.of(result) == .init(status: .unavailable, details: ["Permission unknown"]), "\(MenuBarReading.of(result))")
+        let stopped = await connect(try preview(mode: .stopped))
+        #expect(MenuBarReading.of(stopped) == .init(status: .unavailable, details: ["Service stopped from this Mac"]))
+        // Ready needs positive evidence: enabled execution, both ages, a current eligible observation.
+        var enabled = aged(2_000_000_000); enabled.executionEnabled = true
+        #expect(MenuBarReading.of(state: .eligible, session: session, contact: enabled).status == .ready)
+        for var doubtful in [aged(2_000_000_000, controller: nil), aged(29_000_000_000, controller: 1_000_000_000)] {
+            doubtful.executionEnabled = true
+            let state = status(readiness: doubtful)
+            #expect(state != .eligible && MenuBarReading.of(state: state, session: session, contact: doubtful).status == .unavailable, "\(state)")
+        }
+    }
+
+    @Test func freshnessIsJudgedAgainstBothAgesAtTheCutoff() {
+        let cutoff = MenuStatus.staleAfterNanoseconds
+        // The observation's own age: just short of the cutoff is current, at and beyond it is not.
+        #expect(MenuStatus.current(aged(cutoff - 1)) && status(readiness: aged(cutoff - 1)) == .eligible)
+        for age in [cutoff, cutoff + 1] {
+            #expect(!MenuStatus.current(aged(age)) && status(readiness: aged(age)) == .outOfContact, "\(age)")
+        }
+        // The Studio's age is the older one: a second before the report, the same instant makes it late.
+        let studio: UInt64 = 1_000_000_000
+        #expect(MenuStatus.current(aged(cutoff - studio - 1, controller: studio)))
+        for age in [cutoff - studio, cutoff - studio + 1] {
+            let late = aged(age, controller: studio)
+            #expect(late.source.status == .current && !MenuStatus.current(late) && status(readiness: late) == .outOfContact, "\(age)")
+            // The muted place says Last known with the older age, the Studio's.
+            let place = SimulatorPlace.of(late)
+            #expect(!place.current && place.age == age + studio && place.ageLine("en") == "Last known \((age + studio) / 1_000_000_000) s ago", "\(String(describing: place.ageLine("en")))")
+        }
+        #expect(SimulatorPlace.of(aged(cutoff - 1)).ageLine("en") == nil)
+    }
+
+    @Test func aMissingAgeOrLostContactIsNeverCurrentFreeOrReady() async throws {
+        for (contact, state) in [(aged(2_000_000_000, controller: nil), MenuStatus.unconfirmed), (aged(65_000_000_000), .outOfContact),
+                                 (aged(65_000_000_000, lease: .occupied), .outOfContact)] {
+            var contact = contact; contact.executionEnabled = true
+            #expect(status(readiness: contact) == state, "\(state)")
+            let place = SimulatorPlace.of(contact)
+            #expect(!place.current && place.ageLine("en")?.hasPrefix("Last known") == true && !PlaceTarget(place, reduced: false).confirmed)
+            var accepting = session; accepting.mode = .accepting
+            #expect(AdmissionReading.of(session: accepting, contact: contact) != .taking(.unknown))
+            #expect(MenuBarReading.of(state: state, session: accepting, contact: contact).status == .unavailable)
+        }
+        #expect(MenuBarReading.of(state: .outOfContact, session: session, contact: aged(65_000_000_000)).details == ["Out of contact"])
+        // The stale menu: the muted place, its age, and the bar saying the same status.
+        let stale = try await ServiceMenuFixture.connection("connected-stale")
+        let said = try spoken(stale)
+        #expect(said.contains("Last known 35 s ago") && said.contains("Out of contact"), "\(said)")
+        #expect(MenuBarReading.of(stale).spoken("en") == "Signalbox Worker — Unavailable · Out of contact")
+        // Reconnection: a fresh report from the same source clears the stale wording.
+        var receiver = NativeReadinessReceiver(source: source)
+        let report = ReadinessReport(lease: .available, advice: .ready, blockers: [])
+        func publication(_ sequence: UInt64, at time: UInt64) -> ReadinessPublication {
+            .init(report: report, event: .init(source: source, generation: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, sequence: sequence,
+                  receivedAtNanoseconds: time, kind: .full, values: ReadinessFixture.values()), controllerContactAgeNanoseconds: 0)
+        }
+        receiver.receive(publication(1, at: 10_000_000_000), at: 10_000_000_000)
+        let old = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 45_000_000_000))
+        #expect(SimulatorPlace.of(old).ageLine("en") == "Last known 35 s ago")
+        receiver.receive(publication(2, at: 45_000_000_000), at: 45_000_000_000)
+        let again = receiver.contact(clock: FixedMonotonicClock(nanoseconds: 46_000_000_000))
+        #expect(MenuStatus.current(again) && SimulatorPlace.of(again).ageLine("en") == nil && status(readiness: again) == .eligible)
+    }
+
+    @Test func aHoldExplainsAPendingStopAndNothingIsInvented() async throws {
+        let evidence = try preview(mode: .draining, holds: [.evidencePending])
+        let menu = await connect(evidence)
+        var said = try spoken(menu)
+        #expect(said.contains("Stopping after current work") && said.contains("Not stopped yet") && said.contains("Evidence not yet collected"), "\(said)")
+        #expect(MenuBarReading.of(menu).details == ["Stopping after current work", "Evidence not yet collected"])
+        // Clearing the hold removes it; a service that names no cause leaves it unspecified.
+        for holds in [[DrainHold](), nil] {
+            evidence.value.holds = holds
+            await menu.refresh()
+            said = try spoken(menu)
+            #expect(!said.contains("Not stopped yet") && !said.contains("Evidence not yet collected") && said.contains("Stopping after current work"), "\(said)")
+            #expect(MenuBarReading.of(menu).details == ["Stopping after current work"])
+        }
+        // No queue position, estimate or wait is ever said.
+        for word in ["queue", "position", "estimate", "remaining", "minute"] {
+            #expect(!said.contains { $0.lowercased().contains(word) }, "\(word): \(said)")
+        }
+    }
+
+    @Test func theBarAndAgeWordingIsTranslatedWithPluralCounts() {
+        let reading = MenuBarReading(status: .busy, details: ["New work paused"])
+        var labels: Set<String> = []
+        for language in WorkerStrings.languages {
+            let label = reading.spoken(language)
+            #expect(label.hasPrefix(WorkerStrings.text("Signalbox Worker", language)) && label.hasSuffix(WorkerStrings.text("New work paused", language)), "\(label)")
+            labels.insert(label)
+            let one = AttemptDetailView.count("Last known %lld s ago", 1, language), many = AttemptDetailView.count("Last known %lld s ago", 35, language)
+            #expect(one.contains("1") && many.contains("35") && one != WorkerStrings.text("Last known %lld s ago", language), "\(language)")
+            let shape = { (text: String) in text.replacingOccurrences(of: "35", with: "#").replacingOccurrences(of: "1", with: "#") }
+            #expect((shape(one) == shape(many)) == (language == "ja"), "\(language): \(one) / \(many)")
+        }
+        #expect(labels.count == WorkerStrings.languages.count)
+        #expect(AttemptDetailView.count("Last known %lld s ago", 35, "ja") == "最終確認は35秒前")
     }
 }

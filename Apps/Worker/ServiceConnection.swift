@@ -316,10 +316,13 @@ struct WorkerServiceMenu: View {
                 ActiveJobView(work: work, current: ActiveJobView.current(connection), language: language)
             }
             // A paired Mac's one simulator place, the largest thing in its menu (S-20).
-            if steps == nil && connection.session != nil {
-                let place = SimulatorPlace.of(connection.readiness)
+            let place = SimulatorPlace.of(connection.readiness)
+            let placeShown = steps == nil && connection.session != nil
+            if placeShown {
                 SimulatorPlaceView(place: active ? place.withoutWork() : place, language: language)
             }
+            // The place carries the age of old capacity itself (S-48); readiness then does not say it again.
+            let ageInPlace = placeShown && place.ageLine(language) != nil && place.age != nil
             if steps == nil, let reading = AdmissionReading.of(session: connection.session, contact: connection.readiness) {
                 AdmissionLine(reading: reading, recorded: connection.session?.recorded == true, holds: connection.session?.holds ?? [],
                               language: language, blockersExpanded: blockersExpanded,
@@ -355,9 +358,9 @@ struct WorkerServiceMenu: View {
             // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines. This
             // Mac's facts, its session and key, the battery switch and Stop idle service are in Settings (S-22).
             // Readiness keeps only what the lines above do not say: contact that is late, lost or unknown.
-            if ReadinessView.hasMenuLines(connection.readiness) {
+            if ReadinessView.hasMenuLines(connection.readiness, showsAge: !ageInPlace) {
                 ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
-                    showsDetails: false, showsAdmission: false,
+                    showsDetails: false, showsAge: !ageInPlace, showsAdmission: false,
                     setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
             }
             // A missing service is installed from step 1; a configuration the app cannot find has no step.
