@@ -552,6 +552,28 @@ form with Request pairing is the way on. Two states were added, `service-connect
 `service-connected-refused`.
 Not in any picture: pressing the count line (a test presses it, as VoiceOver does); a real pairing, approval or key;
 the running menu on a Mac; and Greg's visual approval.
+## Everyday Settings first (S-51)
+The Settings window now opens on the everyday things. **Pairing** gives this Mac's name, the pairing status and the
+Studio's short name; **Work** gives Allow work on battery; **Service** gives what the service is doing. **Details**
+follows with what a person may be asked to compare, read out or paste: this Mac's key fingerprint, the Studio's
+full installation identifier, the service session, this Mac's architecture, macOS, Xcode, runtimes and free
+storage, and the three folders. Each identifier and path has its own **Copy**, which VoiceOver hears with what it
+copies (Copy Cache folder). Beside its Copy the key fingerprint is drawn in groups of eight, as the pairing menu
+draws it, so it wraps between groups and never at an inserted hyphen; Copy and VoiceOver have the key whole.
+**Unpair controller** and **Stop idle service** end the window, below Details and away from the battery switch;
+neither appears when there is nothing to unpair or stop.
+The Studio's short name is the address the service reports or, with none, the first eight characters of its
+installation identifier, as the Studio shows this Mac. Without a controller no Studio is named, even when an old
+address is still stored. A pairing request's code and token never appear in Settings and no Copy hands them over.
+Long names wrap inside the 440-point window rather than pushing the battery switch or the service's state aside.
+The menu's footer gives the Studio its own line, so an address never sits between the controls. Under it,
+**Settings…** and **Quit menu (service keeps running)** share one row when both fit whole, and Quit goes under
+Settings… where they do not. The help still says "Closes only this menu. The service keeps running." Quit ends
+the menu app and nothing else: it asks the service nothing and leaves its registration alone. No state was added.
+Compare `settings-connected`, `settings-unpaired` and `settings-not-installed` with the S-50 pictures, and the footer
+of every `service-*` and fixture-menu picture.
+Not in any picture: pressing Copy (a test presses each, into its own record, never the pasteboard); quitting a
+running menu; the window on a real Mac; and Greg's visual approval.
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and

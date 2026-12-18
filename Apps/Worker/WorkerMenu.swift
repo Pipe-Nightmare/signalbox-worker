@@ -63,8 +63,9 @@ struct WorkerMenu: View {
         .foregroundStyle(Palette.text.color).background(Palette.surface.color)
     }
 }
-/// The one row both menus end in (S-24): the paired Studio, or Not paired, then Settings… and Quit menu. Quitting
-/// closes only the menu; the per-user service keeps running, so the button says so in its help, not in a caption.
+/// What both menus end in (S-24): the paired Studio, or Not paired, on its own line, then Settings… and Quit menu.
+/// Quitting closes only the menu; the per-user service keeps running, and since S-51 the button says so in its own
+/// words. The Studio never shares the controls' row, so a long address wraps instead of squeezing them (S-51).
 struct MenuFooter: View {
     /// Both menus are this many points wide (S-24); every other panel stays 440.
     static let width: CGFloat = 290
@@ -84,22 +85,30 @@ struct MenuFooter: View {
     }
     let studio: Studio
     var language = "en"
+    /// What Quit menu does: end this app and nothing else. Nothing here asks the service to stop or unregisters it, so
+    /// the per-user service keeps running; a test passes its own record instead of ending its host.
+    var quit: () -> Void = { NSApplication.shared.terminate(nil) }
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    /// The Quit control's words: what it closes and that the service carries on.
+    static let quitKey = "Quit menu (service keeps running)"
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Hairline()
-            HStack(alignment: .center, spacing: 8) {
-                // A long name wraps over lines rather than pushing the two buttons past the edge.
-                Text(studio.words).font(.caption).foregroundStyle(Palette.secondaryText.color).help(studio.help ?? "")
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                // The footer is the quiet end of the menu: two plain controls in the text colour, at the caption's
-                // size, beside the Studio's name in the caption colour.
-                OpenSettingsButton(language: language).fixedSize()
-                Button(text("Quit menu")) { NSApplication.shared.terminate(nil) }
-                    .keyboardShortcut("q").help(text("Closes only this menu. The service keeps running.")).fixedSize()
+            Text(studio.words).font(.caption).foregroundStyle(Palette.secondaryText.color).help(studio.help ?? "")
+                .fixedSize(horizontal: false, vertical: true)
+            // The footer is the quiet end of the menu: two plain controls in the text colour, at the caption's size.
+            // Side by side when both fit whole, as in English; otherwise Quit goes under Settings… rather than
+            // either being cut short.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) { settings; Spacer(minLength: 8); quitButton }
+                VStack(alignment: .leading, spacing: 6) { settings; quitButton }
             }.buttonStyle(.borderless).font(.caption)
         }
+    }
+    private var settings: some View { OpenSettingsButton(language: language).fixedSize() }
+    private var quitButton: some View {
+        Button(text(Self.quitKey)) { quit() }
+            .keyboardShortcut("q").help(text("Closes only this menu. The service keeps running.")).fixedSize()
     }
 }
 @MainActor enum NativeWorkerCapture {

@@ -418,7 +418,7 @@ struct WorkerServiceMenu: View {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
             // No Refresh service: the menu bar asks every five seconds. The footer names the paired Studio, then
-            // Settings… and Quit menu, whose help says the service keeps running (S-24).
+            // Settings… and Quit menu, which says the service keeps running (S-24, S-51).
             MenuFooter(studio: MenuFooter.studio(connection.pairing, language: language), language: language)
         }.padding(20).frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
