@@ -607,3 +607,27 @@ three new keys are in all five languages, the old Quit key is out of the catalog
 A picture of a fixture shows what the views draw for a given state. It does not show that a real Worker
 reaches that state, that the installed menu shows it, or that a person finds it clear. Real-host checks are in
 [acceptance](ACCEPTANCE.md).
+
+## Intermediate comparisons
+
+Use a fresh owned build directory for each candidate. For example, set
+`export SIGNALBOX_WORKER_ARENA="$(mktemp -d "$HOME/DerivedData/adhoc/worker.XXXXXX")"`
+and add `--arena "$SIGNALBOX_WORKER_ARENA"` to the slice's test command.
+Use `--built` only immediately after a successful check of the identical source,
+resources, dependencies and Debug configuration in that exclusive directory.
+Record the revision, any local changes, configuration and arena with the evidence.
+After any edits or uncertainty omit `--built` and rebuild in a fresh arena.
+Reuse comparison evidence only for an identical parent tree and configuration.
+
+Before S-47 and after S-53 export the entire plan without filters. Also use the
+full plan whenever shared rendering changes broadly or impact is unclear.
+Intermediate commands select whole kinds from column four of the app's plan.
+Extend the comma list for every affected view, including indirect users and
+new fixtures. Each selected state keeps both English appearances, both records
+and all four translations. A partial index cannot replace the full review.
+Compare plan rows, records and thumbnail indexes first, then inspect originals
+for required comparisons or suspected differences. Keep follow-up captures,
+hosted checks, live evidence and outstanding approvals distinct.
+
+Run `python3 test/export_snapshots_test.py` to check exporter selection and
+indexing with a miniature plan. Check native rendering separately.
