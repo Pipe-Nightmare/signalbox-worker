@@ -494,15 +494,16 @@ private final class LossyTransport: ItemReceiptTransport, @unchecked Sendable {
         let done = try finish(scratch)
         let receipt = try done.collect()
         let unsent = texts(receipt, nil)
-        #expect(unsent == ["Evidence complete", "1 raw result file · 56 bytes", "simulator-shutdown.log · 40 bytes", "test.log · 50 bytes", "1 skipped test",
-                           "Receipt not sent", "Gate status unknown", "Landing status unknown", "Acceptance status unknown"])
+        // Since S-52 the files, sizes and counts are said once elsewhere: the tests above, the files under Details.
+        #expect(unsent == ["Evidence complete", "Receipt not sent", "Gate status unknown", "Landing status unknown", "Acceptance status unknown"])
         #expect(done.result.report.verdict == .testsPassed && !unsent.contains("Gate passed") && !unsent.contains("Landed") && !unsent.contains("Accepted"))
         // The Studio holds it and says each is pending, or says otherwise; the Worker repeats exactly that.
         let studio = RecordedStudio()
         let uploader = done.uploader(studio)
         let held = uploader.upload(receipt)
         let name = try reference(receipt)
-        #expect(Array(texts(receipt, held).suffix(5)) == ["Studio holds the receipt", "Receipt reference: " + name, "Gate pending", "Landing pending", "Acceptance pending"])
+        #expect(Array(texts(receipt, held).suffix(4)) == ["Studio holds the receipt", "Gate pending", "Landing pending", "Acceptance pending"])
+        #expect(AttemptDetailView.details(done.result.report, receipt, held, language: "en").map(\.text).contains("Receipt reference: " + name))
         studio.say(.init(gate: .reached, landing: .pending, acceptance: .unknown))
         let told = uploader.upload(receipt)
         #expect(told.standing == AggregateStanding(gate: .reached, landing: .pending, acceptance: .unknown))
@@ -514,17 +515,21 @@ private final class LossyTransport: ItemReceiptTransport, @unchecked Sendable {
         // An interrupted upload has heard nothing.
         let away = RecordedStudio()
         away.drop(after: 1)
-        #expect(Array(texts(receipt, done.uploader(away).upload(receipt)).suffix(5))
-                == ["Upload interrupted — evidence kept on this Mac", "Receipt reference: " + name, "Gate status unknown", "Landing status unknown", "Acceptance status unknown"])
+        #expect(Array(texts(receipt, done.uploader(away).upload(receipt)).suffix(4))
+                == ["Upload interrupted — evidence kept on this Mac", "Gate status unknown", "Landing status unknown", "Acceptance status unknown"])
 
         // Failures stay in view, each by name, and more than the view lists are counted.
+        // The attempt and its receipt name the same failure, and it is said once (S-52).
         let failed = try finish(scratch, script: failing)
-        let failure = texts(try failed.collect(), nil)
-        #expect(failure.contains("1 failed test") && failure.contains("Fixture.app · FixtureTests/testKeepsItsTicket()") && failure.contains("Evidence complete"))
+        let failedReceipt = try failed.collect()
+        let failure = AttemptDetailView.outcome(failed.result.report, failedReceipt, language: "en").map(\.text)
+        #expect(failure.filter { $0 == "Fixture.app · FixtureTests/testKeepsItsTicket()" }.count == 1 && texts(failedReceipt, nil).contains("Evidence complete"))
+        #expect(!texts(failedReceipt, nil).contains { $0.contains("testKeepsItsTicket") || $0.contains("failed test") })
         var crowd = Script(tests: (0..<12).map { Fixture.test("testNumber\($0)()", .failed) })
         crowd.exitCode = 1
-        let many = texts(try finish(scratch, script: crowd).collect(), nil)
-        #expect(many.contains("12 failed tests") && many.contains("+4") && many.filter { $0.hasPrefix("Fixture.app · FixtureTests/testNumber") }.count == AttemptDetailView.shownFailures)
+        let crowded = try finish(scratch, script: crowd)
+        let many = AttemptDetailView.outcome(crowded.result.report, try crowded.collect(), language: "en").map(\.text)
+        #expect(many.contains("12 tests run · 0 passed · 12 failed") && many.contains("+4") && many.filter { $0.hasPrefix("Fixture.app · FixtureTests/testNumber") }.count == AttemptDetailView.shownFailures)
         // A gap is named, a cut log says so, and a refusal shows its code.
         let gapped = try finish(scratch)
         try rewrite(gapped.directory + "/test.log", Data(repeating: 0x2e, count: 300_000))
@@ -533,7 +538,8 @@ private final class LossyTransport: ItemReceiptTransport, @unchecked Sendable {
         let lines = texts(partial, nil)
         #expect(partial.items[2].cut && partial.items[2].path == "test.log")
         #expect(lines.prefix(2) == ["Evidence inconclusive", "Evidence gaps: recordMissing"] && partial.observation == .unableToVerify)
-        #expect(lines.contains("test.log · " + AttemptDetailView.count("%lld bytes", partial.items[2].bytes, "en") + " · Cut to its bound"))
+        #expect(AttemptDetailView.details(gapped.result.report, partial, nil, language: "en").map(\.text)
+                .contains("test.log · " + AttemptDetailView.count("%lld bytes", partial.items[2].bytes, "en") + " · Cut to its bound"))
         let refused = done.uploader(LossyTransport()).upload(receipt)
         let turnedAway = texts(receipt, refused)
         #expect(turnedAway.contains("Receipt refused") && turnedAway.contains("evidenceIncomplete") && Array(turnedAway.suffix(3)) == Array(unsent.suffix(3)))

@@ -494,8 +494,10 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
         // A failed attempt keeps the evidence of the failure.
         let failed = try await shown("execution-failed"), receipt = try await shown("receipt-failed"), none = try await shown("execution-inconclusive")
-        #expect(failed.has("Tests failed") && failed.has("Failed: 1") && failed.has("Failed tests: Fixture.app · FixtureTests/testKeepsItsTicket()") && failed.has("Exit code: 1") && failed.mentions("/test.xcresult"), "\(failed.texts)")
-        #expect(receipt.has("Tests failed") && receipt.has("1 failed test") && receipt.has("Fixture.app · FixtureTests/testKeepsItsTicket()") && receipt.has("Evidence complete"), "\(receipt.texts)")
+        // Since S-52 one count line and each failure once; the exit code and files wait under Details.
+        #expect(failed.has("Tests failed") && failed.has("3 tests run · 2 passed · 1 failed") && failed.has("Fixture.app · FixtureTests/testKeepsItsTicket()")
+                && !failed.has("Exit code: 1") && failed.button("Details")?.value == "Collapsed", "\(failed.texts)")
+        #expect(receipt.has("Tests failed") && receipt.texts.filter { $0 == "Fixture.app · FixtureTests/testKeepsItsTicket()" }.count == 1 && receipt.has("Evidence complete"), "\(receipt.texts)")
         #expect(none.has("Unable to verify") && none.mentions("Checks not met") && !none.has("Tests passed"), "\(none.texts)")
         let disconnect = try await shown("recovery-disconnect"), quarantined = try await shown("recovery-quarantined"), interrupted = try await shown("receipt-interrupted")
         #expect(disconnect.mentions("Attempt fenced: ") && disconnect.has("Its result cannot count toward a gate") && disconnect.has("Receipt withheld — attempt no longer current"), "\(disconnect.texts)")
@@ -1550,5 +1552,197 @@ extension InterfaceStateTests {
             #expect(MenuBarStatus.of(menu) == .unavailable && menu.admissionAction == nil)
             menu.disconnect()
         }
+    }
+    // MARK: S-52 — whether a recorded result counts
+    private func hosted(_ detail: AttemptDetailView) -> NSHostingView<AnyView> {
+        Reader.switchOn()
+        let hosting = NSHostingView(rootView: AnyView(detail.padding(20).frame(width: 440, alignment: .topLeading)))
+        hosting.frame = NSRect(x: 0, y: 0, width: 440, height: 1600); hosting.layoutSubtreeIfNeeded()
+        return hosting
+    }
+    /// What the drawn attempt says before and after Details is pressed, as VoiceOver reads it.
+    private func opened(_ detail: AttemptDetailView, language: String = "en") async throws -> (before: [Element], after: [Element]) {
+        let hosting = hosted(detail)
+        let before = Reader.elements(hosting)
+        #expect(Reader.press(hosting, WorkerStrings.text("Details", language)), "\(before)")
+        var after: [Element] = []
+        for _ in 0..<20 where after.count <= before.count {
+            try await Task.sleep(for: .milliseconds(50)); hosting.layoutSubtreeIfNeeded(); after = Reader.elements(hosting)
+        }
+        return (before, after)
+    }
+    @Test func aResultSaysOneOutcomeOneCountAndEachFailureOnce() async throws {
+        let root = URL(fileURLWithPath: scratch.root)
+        let passed = try UnitExecutionFixture.run("passed", scratch: root), failed = try ReceiptFixture.run("failed", scratch: root)
+        let refused = try UnitExecutionFixture.run("refused", scratch: root), delivered = try ReceiptFixture.run("delivered", scratch: root)
+        let verdicts = Set(ExecutionVerdict.allCases.map(\.label)), stages = Set(ExecutionStage.allCases.map(\.label))
+        let old = ["Tests executed", "Passed", "Failed", "Skipped", "Failed tests"].map { $0 + ": " }
+        for (name, detail, outcome, summary) in [
+            ("passed", AttemptDetailView(report: passed.report), "Tests passed", "4 tests run · 3 passed · 1 skipped"),
+            ("delivered", AttemptDetailView(report: delivered.report, receipt: delivered.receipt, upload: delivered.upload), "Tests passed", "4 tests run · 3 passed · 1 skipped"),
+            ("failed", AttemptDetailView(report: failed.report, receipt: failed.receipt, upload: failed.upload), "Tests failed", "3 tests run · 2 passed · 1 failed"),
+        ] {
+            let said = Reader.elements(hosted(detail)).map(\.text)
+            // One outcome: the verdict alone, with no stage line beside it.
+            #expect(said.filter { verdicts.contains($0) || stages.contains($0) } == [outcome], "\(name): \(said)")
+            // One count summary, in one line, and none of the old per-outcome lines.
+            #expect(said.filter { $0.contains("tests run") || $0.contains("test run") } == [summary], "\(name): \(said)")
+            #expect(!said.contains { line in old.contains { line.hasPrefix($0) } } && !said.contains { $0.contains("failed test") || $0.contains("skipped test") }, "\(name): \(said)")
+        }
+        // The attempt and its receipt both name the failure; it is said once.
+        let failure = "Fixture.app · FixtureTests/testKeepsItsTicket()"
+        #expect(failed.report.tests.contains { $0.outcome == .failed } && failed.receipt.failed.count == 1)
+        let said = Reader.elements(hosted(AttemptDetailView(report: failed.report, receipt: failed.receipt, upload: failed.upload))).map(\.text)
+        #expect(said.filter { $0.contains("testKeepsItsTicket") } == [failure], "\(said)")
+        var crowd = failed.report
+        crowd.tests = (0..<12).map { UnitExecutionFixture.test("testNumber\($0)()", .failed) } + crowd.tests
+        let crowded = AttemptDetailView.outcome(crowd, failed.receipt, language: "en").map(\.text)
+        #expect(crowded.filter { $0.hasPrefix("Fixture.app · ") }.count == AttemptDetailView.shownFailures && crowded.contains("+5")
+                && AttemptDetailView.failures(crowd, failed.receipt).count == 13, "\(crowded)")
+        // A refusal ran no tests: it is refused and why, with no count and no failure invented for it.
+        let turnedAway = Reader.elements(hosted(AttemptDetailView(report: refused.report))).map(\.text)
+        #expect(turnedAway.contains("Order refused") && turnedAway.contains("Simulator UI tests are not enabled"), "\(turnedAway)")
+        #expect(!turnedAway.contains { $0.contains("run") || $0.contains("failed") || $0.contains("passed") } && AttemptDetailView.summary(refused.report, language: "en") == nil, "\(turnedAway)")
+        var early = failed.report
+        early.beforeAnyTest = true
+        #expect(AttemptDetailView.summary(early, language: "en") == nil && AttemptDetailView.summary(ExecutionReport(), language: "en") == nil)
+        // A finished run with no tests says so, as a count of none, and claims nothing passed.
+        let none = try UnitExecutionFixture.run("inconclusive", scratch: root)
+        #expect(AttemptDetailView.summary(none.report, language: "en") == "0 tests run")
+    }
+    @Test func deliveryStaysDistinctAndNoReceiptClaimsAGate() throws {
+        let root = URL(fileURLWithPath: scratch.root)
+        let delivered = try ReceiptFixture.run("delivered", scratch: root), interrupted = try ReceiptFixture.run("interrupted", scratch: root)
+        let late = try RecoveryFixture.run("late-success", scratch: root)
+        let receipt = delivered.receipt
+        func delivery(_ upload: UploadReport?) -> String { AttemptDetailView.evidence(receipt, upload, language: "en")[1].text }
+        // Received, still sending, withheld, and no word at all: four different lines.
+        let said = [delivery(delivered.upload), delivery(UploadReport(stage: .sending)), delivery(try #require(late.uploads.last)), delivery(nil)]
+        #expect(said == ["Studio holds the receipt", "Sending receipt", "Receipt withheld — attempt no longer current", "Receipt not sent"] && Set(said).count == 4, "\(said)")
+        #expect(Set(UploadStage.allCases.map(\.label)).count == UploadStage.allCases.count && delivery(interrupted.upload) == UploadStage.interrupted.label)
+        // The Studio's word, never this Mac's: a passing receipt the Studio holds is pending, an unsent one unknown.
+        let claims = ["Gate passed", "Landed", "Accepted"]
+        for (name, report, receipt, upload) in [("delivered", delivered.report, delivered.receipt, delivered.upload),
+                                                ("interrupted", interrupted.report, interrupted.receipt, interrupted.upload),
+                                                ("late-success", late.report, try #require(late.receipt), late.uploads.last)] {
+            let lines = (AttemptDetailView.outcome(report, receipt, language: "en") + AttemptDetailView.evidence(receipt, upload, language: "en")
+                         + AttemptDetailView.details(report, receipt, upload, language: "en")).map(\.text)
+            #expect(!lines.contains { claims.contains($0) }, "\(name): \(lines)")
+            #expect(receipt.fullGateProof == false)
+        }
+        #expect(AttemptDetailView.evidence(receipt, delivered.upload, language: "en").suffix(3).map(\.text) == ["Gate pending", "Landing pending", "Acceptance pending"])
+        #expect(AttemptDetailView.evidence(receipt, interrupted.upload, language: "en").suffix(3).map(\.text) == ["Gate status unknown", "Landing status unknown", "Acceptance status unknown"])
+        // With no receipt there is no delivery and no gate line at all.
+        let passed = try UnitExecutionFixture.run("passed", scratch: root)
+        let alone = Reader.elements(hosted(AttemptDetailView(report: passed.report))).map(\.text)
+        #expect(!alone.contains { $0.hasPrefix("Gate") || $0.hasPrefix("Landing") || $0.hasPrefix("Acceptance") || $0.contains("Receipt") }, "\(alone)")
+    }
+    @Test func fencingLeadsAndOutstandingCleanupSurvivesAPass() async throws {
+        let root = URL(fileURLWithPath: scratch.root)
+        // A quarantined attempt whose tests passed: why it cannot count comes first, then its one test summary, beside the
+        // receipt and the cleanup.
+        let quarantined = try await draw(state("recovery-quarantined"), in: scratch)
+        let texts = quarantined.texts
+        let start = try #require(texts.firstIndex(of: "Unit partition attempt"), "\(texts)")
+        #expect(Array(texts[(start + 1)...].prefix(4)) == ["Attempt fenced: Authorization expired", "Its result cannot count toward a gate", "Unable to verify",
+                                                         "Checks not met: cleanup, authority"], "\(texts)")
+        #expect(quarantined.has("4 tests run · 3 passed · 1 skipped") && quarantined.has("Cleanup not confirmed")
+                && quarantined.has("Receipt withheld — attempt no longer current") && quarantined.has("Evidence complete"), "\(texts)")
+        // The same order for every replay that fences its attempt, collapsed.
+        for stem in ["recovery-disconnect", "recovery-late-success", "drain-stop-current"] {
+            let drawn = try await draw(state(stem), in: scratch)
+            let at = try #require(drawn.texts.firstIndex(of: "Unit partition attempt"), "\(stem): \(drawn.texts)")
+            #expect(drawn.texts[at + 1].hasPrefix("Attempt fenced: ") && drawn.texts[at + 2] == "Its result cannot count toward a gate", "\(stem): \(drawn.texts)")
+            #expect(drawn.texts.contains { $0.contains("tests run") }, "\(stem): \(drawn.texts)")
+        }
+        // A pass with its cleanup outstanding keeps saying so.
+        var pass = try UnitExecutionFixture.run("passed", scratch: root).report
+        pass.cleanupConfirmed = false
+        let outstanding = AttemptDetailView.outcome(pass, nil, language: "en").map(\.text)
+        #expect(outstanding.first == "Tests passed" && outstanding.last == "Cleanup not confirmed", "\(outstanding)")
+        #expect(AttemptDetailView.eligibility(pass, language: "en").isEmpty)
+        // Recovery names the fence before the attempt it fenced.
+        let recovery = try RecoveryFixture.run("quarantined", scratch: root).recovery
+        let lines = RecoveryView.lines(recovery, language: "en").map(\.text)
+        let fence = try #require(lines.firstIndex(of: "Attempt fenced: Authorization expired")), which = try #require(lines.firstIndex { $0.hasPrefix("unit-residual · ") })
+        #expect(lines.first == "Capacity quarantined — cleanup not confirmed" && fence < which && lines.contains("Cleanup not confirmed"), "\(lines)")
+    }
+    @Test func detailsOpenOnTheRecordedFactsWithoutRepeatingThem() async throws {
+        let root = URL(fileURLWithPath: scratch.root)
+        for stem in ["receipt-failed", "recovery-quarantined", "receipt-delivered"] {
+            // The replay as the export records it, and the same replay drawn, closed and then opened.
+            let drawn = try await draw(state(stem), in: scratch)
+            #expect(drawn.button("Details")?.value == "Collapsed", "\(stem): \(drawn.elements)")
+            let report: ExecutionReport, receipt: EvidenceReceipt, upload: UploadReport?
+            if stem.hasPrefix("receipt-") {
+                let replay = try JSONDecoder().decode(ReceiptFixture.Replay.self, from: drawn.record); report = replay.report; receipt = replay.receipt; upload = replay.upload
+            } else {
+                let replay = try JSONDecoder().decode(RecoveryFixture.Replay.self, from: drawn.record)
+                report = replay.report; receipt = try #require(replay.receipt); upload = replay.uploads.last
+            }
+            let (before, after) = try await opened(AttemptDetailView(report: report, receipt: receipt, upload: upload))
+            #expect(before.map(\.text) == Array(drawn.texts.drop { $0 != "Unit partition attempt" }.prefix(before.count)), "\(stem): \(before) \(drawn.texts)")
+            let disclosed = Array(after.map(\.text).dropFirst(before.count))
+            #expect(after.first { $0.text == "Details" }?.value == "Expanded" && disclosed == AttemptDetailView.details(report, receipt, upload, language: "en").map(\.text), "\(stem): \(disclosed)")
+            // Nothing opened is said above it, and everything recorded is there: each file with its size and checksum,
+            // the identifiers and the transfer.
+            #expect(Set(disclosed).isDisjoint(with: before.map(\.text)), "\(stem)")
+            for item in receipt.items {
+                #expect(disclosed.contains { $0.hasPrefix(item.path + " · ") } && disclosed.contains("SHA-256: " + item.sha256), "\(stem): \(item.path)")
+            }
+            let attempt = try #require(report.attempt)
+            for line in ["Partition: " + attempt.partitionID, "Attempt generation: " + String(attempt.generation), "Exit code: " + String(try #require(report.exitCode)),
+                         "Candidate: " + (try #require(report.candidateTree)), "Manifest hash: " + (try #require(report.manifestDigest))] {
+                #expect(disclosed.contains(line), "\(stem) lacks \(line): \(disclosed)")
+            }
+            #expect(disclosed.contains { $0.hasPrefix("Receipt reference: ") } == (upload?.reference != nil), "\(stem)")
+            #expect(disclosed.contains { $0.contains("sent · ") } == (upload.map { $0.stage != .notSent && $0.stage != .withheld } ?? false), "\(stem)")
+            // A long checksum is drawn in groups of eight and spoken whole.
+            let sum = try #require(AttemptDetailView.details(report, receipt, upload, language: "en").first { $0.text.hasPrefix("SHA-256: ") })
+            #expect(sum.drawn == "SHA-256: " + PairingView.grouped(String(sum.text.dropFirst(9))) && !(sum.drawn ?? "").dropFirst(9).contains("-"))
+            // Drawn closed and open, kept with the test's results for the record.
+            let closed = try NativePairingCapture.render(AttemptDetailView(report: report, receipt: receipt, upload: upload).padding(20).frame(width: 440, alignment: .leading)
+                .foregroundStyle(Palette.text.color).background(Palette.surface.color))
+            let open = try NativePairingCapture.render(AttemptDetailView(report: report, receipt: receipt, upload: upload, expanded: true).padding(20).frame(width: 440, alignment: .leading)
+                .foregroundStyle(Palette.text.color).background(Palette.surface.color))
+            #expect(try #require(NSBitmapImageRep(data: open)).pixelsHigh > (try #require(NSBitmapImageRep(data: closed))).pixelsHigh + 200, "\(stem)")
+            Attachment.record(closed, named: stem + "-collapsed.png")
+            Attachment.record(open, named: stem + "-expanded.png")
+        }
+        // Missing details stay absent: nothing to open for an attempt that recorded none, only the code for a refusal.
+        #expect(AttemptDetailView.details(ExecutionReport(), nil, nil, language: "en").isEmpty)
+        #expect(!Reader.elements(hosted(AttemptDetailView(report: ExecutionReport()))).contains { $0.role == "AXButton" })
+        let refused = try UnitExecutionFixture.run("refused", scratch: root).report
+        let code = AttemptDetailView.details(refused, nil, nil, language: "en").map(\.text)
+        #expect(code.allSatisfy { !$0.hasPrefix("Exit code") && !$0.hasPrefix("SHA-256") && !$0.hasPrefix("Receipt reference") } && code.contains("simulatorUI"), "\(code)")
+    }
+    @Test func resultWordsAreSpokenInEveryLanguageWithItsOwnPlurals() async throws {
+        let root = URL(fileURLWithPath: scratch.root)
+        let failed = try ReceiptFixture.run("failed", scratch: root)
+        let shape = { (text: String, n: Int) in text.replacingOccurrences(of: String(n), with: "#") }
+        for language in WorkerStrings.languages {
+            for key in ["%lld tests run", "%lld passed", "%lld failed", "%lld skipped", "%lld items sent"] {
+                let one = AttemptDetailView.count(key, 1, language), two = AttemptDetailView.count(key, 2, language), five = AttemptDetailView.count(key, 5, language)
+                #expect(one.contains("1") && two.contains("2") && !one.contains("%") && !one.contains("lld") && shape(two, 2) == shape(five, 5), "\(language): \(key)")
+                if language != "en" { #expect(shape(two, 2) != shape(AttemptDetailView.count(key, 2, "en"), 2), "\(language) falls back to English for \(key)") }
+                // Japanese keeps one form for every count; English, Spanish, French and German count nouns in two.
+                if language == "ja" || (language == "de" && key != "%lld tests run" && key != "%lld items sent") || (language == "en" && !["%lld tests run", "%lld items sent"].contains(key)) {
+                    #expect(shape(one, 1) == shape(two, 2), "\(language): \(key)")
+                } else {
+                    #expect(shape(one, 1) != shape(two, 2), "\(language): \(key)")
+                }
+            }
+            // Drawn and read as VoiceOver reads it, in the language: the summary, then Details closed.
+            let summary = try #require(AttemptDetailView.summary(failed.report, language: language))
+            let (before, after) = try await opened(AttemptDetailView(report: failed.report, language: language, receipt: failed.receipt, upload: failed.upload), language: language)
+            #expect(before.contains { $0.text == summary } && before.last?.value == WorkerStrings.text("Collapsed", language) && before.last?.text == WorkerStrings.text("Details", language),
+                    "\(language): \(before)")
+            #expect(after.count > before.count + 5 && after.contains { $0.value == WorkerStrings.text("Expanded", language) }, "\(language): \(after)")
+        }
+        #expect(AttemptDetailView.summary(failed.report, language: "ja") == "実行 3 件 · 成功 2 件 · 失敗 1 件")
+        #expect(AttemptDetailView.summary(failed.report, language: "fr") == "3 tests exécutés · 2 réussis · 1 échoué")
+        #expect(AttemptDetailView.summary(failed.report, language: "de") == "3 Tests ausgeführt · 2 bestanden · 1 fehlgeschlagen")
+        #expect(AttemptDetailView.summary(failed.report, language: "es") == "3 pruebas ejecutadas · 2 superadas · 1 fallida")
+        #expect(AttemptDetailView.count("%lld tests run", 0, "fr") == "0 test exécuté" && AttemptDetailView.count("%lld tests run", 1, "en") == "1 test run")
     }
 }
