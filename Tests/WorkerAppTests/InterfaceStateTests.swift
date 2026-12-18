@@ -500,7 +500,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let drawn = try await draw(state("service-" + name), language: language, in: scratch)
                 let record = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: drawn.record)
                 let bar = try #require(record.menuBarStatus)
-                #expect(drawn.all("AXImage").contains { $0.label == bar.spoken(language) }, "\(name) \(language): \(drawn.elements)")
+                // Since S-48 the label adds what the menu says beside the status, in the same language.
+                #expect(drawn.all("AXImage").contains { $0.label.hasPrefix(bar.spoken(language)) }, "\(name) \(language): \(drawn.elements)")
+                if language == "en" { #expect(drawn.all("AXImage").contains { $0.label == record.menuBarSpoken }, "\(name): \(drawn.elements)") }
             }
         }
     }
@@ -748,7 +750,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
             // Late and lost contact: the one line naming its age is drawn in stale (S-23), as the menu's Out of contact is.
-            for (stem, words) in [("readiness-stale", "Last heard 35 s ago"), ("readiness-unavailable", "Last heard 65 s ago"), ("service-connected-stale", "Last heard 35 s ago")] {
+            for (stem, words) in [("readiness-stale", "Last heard 35 s ago"), ("readiness-unavailable", "Last heard 65 s ago"), ("service-connected-stale", "Last known 35 s ago")] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let late = lines(drawn, words)
                 #expect(late.count == 1, "\(stem): \(drawn.texts)")
@@ -1241,7 +1243,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // Stale: Out of contact, then exactly one line naming the older contact's age (drawn in stale, which
             // theStatesThatStopWorkWearTheirColoursAndResultsStayNeutral holds); the status does not say it a second time.
             let stale = try await draw(state("service-connected-stale"), dark: dark, in: scratch)
-            #expect(ages(stale.elements) == ["Last heard 35 s ago"], "\(look): \(stale.texts)")
+            // Since S-48 the place carries it: old capacity is muted as Last known with that age, said once.
+            #expect(ages(stale.elements) == ["Last known 35 s ago"], "\(look): \(stale.texts)")
             let out = try #require(lines(stale, "Out of contact").first, "\(look): \(stale.texts)")
             #expect(out.help.isEmpty, "\(look): \(out.help)")
         }
@@ -1273,8 +1276,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(ReadinessView.heard(0, "fr") == "Dernier signal il y a 0 seconde" && ReadinessView.heard(35_000_000_000, "ja") == "最終応答は35秒前")
         for language in WorkerStrings.languages.dropFirst() {
             let drawn = try await draw(state("service-connected-stale"), language: language, in: scratch)
-            let words = ReadinessView.heard(ServiceMenuFixture.staleContactNanoseconds, language)
-            #expect(words != "Last heard 35 s ago" && words.contains("35") && drawn.has(words) && !drawn.has("Last heard 35 s ago"), "\(language): \(drawn.texts)")
+            // Since S-48 the stale menu says the age once, as the place's Last known line.
+            let words = AttemptDetailView.count("Last known %lld s ago", Int(ServiceMenuFixture.staleContactNanoseconds / 1_000_000_000), language)
+            #expect(words != "Last known 35 s ago" && words.contains("35") && drawn.has(words) && !drawn.has("Last known 35 s ago"), "\(language): \(drawn.texts)")
         }
     }
 

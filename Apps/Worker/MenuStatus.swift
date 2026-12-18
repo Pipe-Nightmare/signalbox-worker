@@ -36,8 +36,7 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         // An occupied place always raises `capacityOccupied`; that is Working, not a reason work cannot be taken.
         if report.blockers.contains(where: { $0 != .capacityOccupied }) { return .cannotTakeWork }
         // Eligible is a claim that the place is free now, so it needs a current observation to stand on.
-        let current = !readiness.source.snapshotRequired && (readiness.source.status == .current || readiness.source.status == .empty)
-        if report.lease == .available && current { return .eligible }
+        if report.lease == .available && current(readiness) { return .eligible }
         return .unconfirmed
     }
     /// The status of the menu's own connection, as it stands.
@@ -46,6 +45,12 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
                pairing: connection.pairing, readiness: connection.readiness)
         if base == .eligible, let mode = connection.session?.mode, mode != .accepting { return .cannotTakeWork }
         return base
+    }
+    /// Whether a contact's values are current (S-48): a current or empty observation owed no reconciliation, in
+    /// contact on both sides, with both ages known. A missing age is never taken for a fresh one.
+    static func current(_ contact: NativeReadinessContact) -> Bool {
+        !contact.source.snapshotRequired && (contact.source.status == .current || contact.source.status == .empty)
+            && !outOfContact(contact) && contact.source.ageNanoseconds != nil && contact.controllerAgeNanoseconds != nil
     }
     /// Contact is stale or lost on either side: the observation this Mac reports, or its last word from the Studio.
     /// Contact nobody has heard of is unknown, not stale.
@@ -218,8 +223,7 @@ enum AdmissionReading: Equatable {
         // The place's own blocker is the place's to show.
         let blockers = report.blockers.filter { $0 != .capacityOccupied }
         if !blockers.isEmpty { return .blocked(blockers) }
-        let current = !contact.source.snapshotRequired && (contact.source.status == .current || contact.source.status == .empty)
-        if !current || MenuStatus.outOfContact(contact) { return .blocked([]) }
+        if !MenuStatus.current(contact) { return .blocked([]) }
         let known = Self.permission(permission)
         return session.mode == .accepting ? .taking(known) : .permission(known)
     }
@@ -259,8 +263,13 @@ struct AdmissionLine: View {
             switch reading {
             case .mode(let phase):
                 PausedStatus(language: language, recorded: recorded, phase: phase)
-                ForEach(holds, id: \.self) { hold in
-                    Text(WorkerStrings.text(hold.label, language)).font(.caption).fixedSize(horizontal: false, vertical: true)
+                // A pending stop says what it still waits for, as the service reported it, and nothing it did not.
+                if !holds.isEmpty {
+                    Text(WorkerStrings.text("Not stopped yet", language)).font(.caption.weight(.semibold))
+                    ForEach(holds, id: \.self) { hold in
+                        Label(WorkerStrings.text(hold.label, language), systemImage: "circle.dotted").font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             case .blocked(let blockers):
                 BlockerList(blockers: blockers, expanded: blockersExpanded, language: language, allowBattery: allowBattery)

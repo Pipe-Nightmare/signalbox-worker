@@ -14,23 +14,34 @@ struct SimulatorPlace: Equatable, Sendable {
     /// Whether the observation the place is drawn from is current. Work from one that is not reads Last known.
     let current: Bool
     var studioStale = false
+    /// The older of the two contact ages when the place is not current, so old capacity carries its age (S-48).
+    var age: UInt64? = nil
 
     /// The place as a readiness contact shows it. No contact, or no report, is a place nothing confirms.
     static func of(_ contact: NativeReadinessContact?) -> SimulatorPlace {
         guard let contact else { return .init(lease: .unknown, title: nil, current: false) }
-        let current = !contact.source.snapshotRequired && (contact.source.status == .current || contact.source.status == .empty)
+        let current = MenuStatus.current(contact)
         let resources = contact.source.values.resources
         let title = resources.keys.sorted().lazy.compactMap { key in
             resources[key].flatMap { $0.identity.poolKind == "simulator" ? $0.jobKey : nil }
         }.first
-        return .init(lease: contact.report?.lease ?? .unknown, title: title, current: current, studioStale: MenuStatus.outOfContact(contact))
+        return .init(lease: contact.report?.lease ?? .unknown, title: title, current: current, studioStale: MenuStatus.outOfContact(contact),
+                     age: current ? nil : ReadinessView.lastHeard(contact))
     }
 
     /// The place without its work line, where the menu already leads with the job in hand (S-47), so the project
     /// is said once.
     func withoutWork() -> SimulatorPlace {
-        var place = SimulatorPlace(lease: lease, title: nil, current: current); place.studioStale = studioStale
+        var place = SimulatorPlace(lease: lease, title: nil, current: current); place.studioStale = studioStale; place.age = age
         return place
+    }
+
+    /// The line that mutes a held or free place no current observation confirms: Last known, with the older age
+    /// where one is known. Nil for a current place, and for one that already says Unknown.
+    func ageLine(_ language: String) -> String? {
+        guard !current, lease == .occupied || lease == .available else { return nil }
+        guard let age else { return WorkerStrings.text("Last known", language) }
+        return AttemptDetailView.count("Last known %lld s ago", Int(age / 1_000_000_000), language)
     }
 
     /// The catalogue key of the one word inside the place.
@@ -102,6 +113,11 @@ struct SimulatorPlaceView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(text("Simulator")).font(.caption).foregroundStyle(Palette.placeCaption(ink).color)
                 Text(text(place.key)).font(.title3.weight(.semibold)).foregroundStyle(Palette.placeSymbol(ink).color)
+                if let old = place.ageLine(language) {
+                    Text(old).font(.callout.weight(.medium))
+                        .foregroundStyle((ink == .occupied ? Palette.placeWork(ink) : Palette.contact(stale: true)).color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let line = place.workLine(language) {
                     Text(line).font(.callout).foregroundStyle(Palette.placeWork(ink).color)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).spoken(line)
