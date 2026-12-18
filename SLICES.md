@@ -77,6 +77,16 @@ Read [LANES.md](LANES.md) before claiming a row. Each slice has one lane and eac
 
 <!-- tracker-records: docs/slices/v1.0.0/S-*.md bodies -->
 
+## v1.0.1 — Work visibility and interface refinement
+
+[Slice records](docs/slices/v1.0.1/). Each slice carries its status, lane and dependencies.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+<!-- tracker-records: docs/slices/v1.0.1/S-*.md rows -->
+
+<!-- tracker-records: docs/slices/v1.0.1/S-*.md bodies -->
+
 ## Parked
 
 [Parked records](docs/slices/parked/). Parked 2026-12-15 by Greg's MVP ruling ([D-12](DECISIONS.md)): S-11 (simulator UI), S-13 (signed hosts drain and recover) and S-40, S-41 and S-42, the whole of v1.1.0 (verification observations). Each keeps its ID, brief and dependencies; move its record back into a version folder to schedule it again.
