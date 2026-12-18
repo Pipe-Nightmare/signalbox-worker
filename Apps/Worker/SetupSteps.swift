@@ -40,7 +40,7 @@ struct SetupSteps: Equatable, Sendable {
     /// What the current step's one button does. Each is an action the menu already had, except opening Login
     /// Items, which is the system's own and asks the service for nothing.
     enum Action: String, Sendable {
-        case install, openLoginItems, createIdentity, pair
+        case install, openLoginItems, createIdentity, pair, approve
         /// The button's catalogue key. Where it is the step's own title, the title is drawn as the button.
         var key: String {
             switch self {
@@ -48,6 +48,7 @@ struct SetupSteps: Equatable, Sendable {
             case .openLoginItems: "Open Login Items"
             case .createIdentity: SetupStep.identity.key
             case .pair: "Request pairing"
+            case .approve: "Codes match — approve controller"
             }
         }
     }
@@ -62,7 +63,9 @@ struct SetupSteps: Equatable, Sendable {
     /// The steps for the menu's own state, the first unfinished one current. Registration `unavailable` is a
     /// service problem, not a step. A service that has not answered says nothing about pairing, because the menu's
     /// pairing is then the placeholder it keeps while disconnected, so no step is claimed from it. A paired Mac has
-    /// no steps. The identity step is current exactly when the pairing view would offer to create the identity.
+    /// no steps. The identity step is current exactly when the pairing view would offer to create the identity. In
+    /// the pairing step the one next action is approving a code still to compare, and otherwise requesting pairing,
+    /// which is also how a refused request is tried again (S-50).
     static func derive(registration: ServiceRegistration, session: ServiceSessionSnapshot?, pairing: PairingSnapshot) -> SetupSteps? {
         switch registration {
         case .missing: return .init(current: .install, action: .install)
@@ -72,7 +75,7 @@ struct SetupSteps: Equatable, Sendable {
         }
         guard session != nil, pairing.controller == nil else { return nil }
         if PairingView.offersIdentityAction(pairing) { return .init(current: .identity, action: .createIdentity) }
-        return .init(current: .pair, action: .pair)
+        return .init(current: .pair, action: PairingView.comparable(pairing) != nil ? .approve : .pair)
     }
     /// The steps of the menu's own connection, as it stands.
     @MainActor static func of(_ connection: ServiceConnection) -> SetupSteps? {

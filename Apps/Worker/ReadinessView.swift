@@ -83,7 +83,7 @@ struct ReadinessView: View {
                             .foregroundStyle(Palette.admission(blocked: false).color).fixedSize(horizontal: false, vertical: true)
                     } else if showsAdmission {
                         // One line that opens on what would clear each reason, in place of a line per blocker (S-21).
-                        BlockerList(blockers: report.blockers, expanded: blockersExpanded, language: language,
+                        BlockerList(blockers: report.blockers, expanded: blockersExpanded, language: language, headline: true,
                                     allowBattery: setBattery.map { set in { set(true) } })
                     }
                     if showsDetails, let capabilities = report.capabilities {
@@ -107,47 +107,64 @@ struct ReadinessView: View {
         }.accessibilityElement(children: .contain)
     }
 }
-/// Why this Mac cannot take work, folded into one line (S-21): Can't take work and its count of issues, in the
-/// attention colour with a symbol. Opened, it lists each blocker with the one sentence saying what would clear it, and
-/// beside the power blocker the one action a blocker has, Allow work on battery.
+/// Why this Mac cannot take work (S-21, S-50): the one remedy to try first, with what would clear it and the one
+/// action a blocker has (Allow work on battery beside the power blocker), then the other causes counted on one line
+/// that opens on each of them. The lead is never listed again under it. A held simulator alone is normal occupancy:
+/// it is said in the text colour and asks for no repair. A readiness picture heads the list with Can't take work;
+/// the real menu's own status already says it.
 struct BlockerList: View {
     let blockers: [ReadinessBlocker]
     let language: String
     /// The menu's battery preference, set to allow; nil where nothing may be changed, as in a readiness picture.
     let allowBattery: (() -> Void)?
+    /// Whether Can't take work heads the list. With no blocker to list it is always said: it is then the only line.
+    let headline: Bool
     @State private var open: Bool
-    init(blockers: [ReadinessBlocker], expanded: Bool = false, language: String = "en", allowBattery: (() -> Void)? = nil) {
-        self.blockers = blockers; self.language = language; self.allowBattery = allowBattery
+    init(blockers: [ReadinessBlocker], expanded: Bool = false, language: String = "en", headline: Bool = false, allowBattery: (() -> Void)? = nil) {
+        self.blockers = blockers; self.language = language; self.headline = headline; self.allowBattery = allowBattery
         _open = State(initialValue: expanded)
     }
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
-        let summary = BlockerAdvice.summary(blockers, language)
+        let reading = BlockerAdvice.reading(blockers)
         VStack(alignment: .leading, spacing: 8) {
-            if blockers.isEmpty {
-                // Nothing to list: new work is stopped because contact is not current.
-                Label(summary, systemImage: "exclamationmark.octagon").foregroundStyle(Palette.admission(blocked: true).color)
-            } else {
-                Button { open.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Label(summary, systemImage: "exclamationmark.octagon").fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(Palette.admission(blocked: true).color)
-                    .accessibilityLabel(summary).accessibilityValue(text(open ? "Expanded" : "Collapsed"))
-                if open {
-                    ForEach(blockers, id: \.self) { blocker in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Label(text(blocker.label), systemImage: "exclamationmark.octagon").fixedSize(horizontal: false, vertical: true)
-                                .foregroundStyle(Palette.blocker(blocker).color)
-                            Text(text(BlockerAdvice.remedy(blocker))).font(.caption).fixedSize(horizontal: false, vertical: true)
-                                .foregroundStyle(Palette.secondaryText.color).padding(.leading, 26)
-                            if let action = BlockerAdvice.action(blocker), let allowBattery {
-                                Button(text(action.key), action: allowBattery).padding(.leading, 26)
-                            }
+            if blockers.isEmpty || (headline && !reading.occupancyOnly) {
+                // With nothing to list, new work is stopped because contact is not current.
+                Label(text("Can't take work"), systemImage: "exclamationmark.octagon").foregroundStyle(Palette.admission(blocked: true).color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if reading.occupancyOnly {
+                ForEach(reading.rest, id: \.self) { blocker in
+                    cause(blocker, symbol: ReadinessView.occupancySymbol(.occupied), colour: .text)
+                }
+            } else if let lead = reading.lead {
+                cause(lead, symbol: "exclamationmark.octagon", colour: Palette.blocker(lead))
+                if let more = BlockerAdvice.more(reading.rest.count, language) {
+                    Button { open.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Text(more).fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold))
+                        }.padding(.leading, 26).contentShape(Rectangle())
+                    }.buttonStyle(.plain).font(.callout).foregroundStyle(Palette.secondaryText.color)
+                        .accessibilityLabel(more).accessibilityValue(text(open ? "Expanded" : "Collapsed"))
+                    if open {
+                        ForEach(reading.rest, id: \.self) { blocker in
+                            cause(blocker, symbol: "exclamationmark.octagon", colour: Palette.blocker(blocker))
                         }
                     }
                 }
+            }
+        }
+    }
+    /// One cause in its own words, the one sentence saying what would clear it, and its action where it has one.
+    @ViewBuilder private func cause(_ blocker: ReadinessBlocker, symbol: String, colour: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(text(blocker.label), systemImage: symbol).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(colour.color)
+            Text(text(BlockerAdvice.remedy(blocker))).font(.caption).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Palette.secondaryText.color).padding(.leading, 26)
+            if let action = BlockerAdvice.action(blocker), let allowBattery {
+                Button(text(action.key), action: allowBattery).padding(.leading, 26)
             }
         }
     }

@@ -36,9 +36,37 @@ enum BlockerAdvice {
     }
     /// The action shown beside `blocker`, if it has one.
     static func action(_ blocker: ReadinessBlocker) -> Action? { blocker == .externalPowerRequired ? .allowBattery : nil }
-    /// The one line a blocked menu shows: Can't take work, with its count of issues when there are any.
-    static func summary(_ blockers: [ReadinessBlocker], _ language: String) -> String {
-        let words = WorkerStrings.text("Can't take work", language)
-        return blockers.isEmpty ? words : words + " · " + AttemptDetailView.count("%lld issues", blockers.count, language)
+    /// Whether a person at this Mac, or its owner, can do something to clear `blocker`. The others clear on their own,
+    /// or when something this Mac cannot change is sent or read (S-50). Exhaustive, as `remedy` is.
+    static func actionable(_ blocker: ReadinessBlocker) -> Bool {
+        switch blocker {
+        case .environmentMismatch, .toolsUnavailable, .storageLow, .leaseUnavailable, .externalPowerRequired, .sleeping,
+             .executionUserUnavailable, .paused, .draining: true
+        case .requirementsUnknown, .capabilitiesUnavailable, .runtimeInventoryIncomplete, .storageUnavailable, .capacityOccupied,
+             .pressure, .pressureUnknown, .powerUnknown, .presenceUnknown: false
+        }
+    }
+    /// The blockers as a blocked menu shows them (S-50): one leading remedy, then the rest, counted. The lead is the
+    /// first blocker with an action in this app, else the first a person can clear, else the first other cause. A held
+    /// simulator is normal occupancy, never a repair: it never leads, and alone it leads nothing.
+    struct Reading: Equatable {
+        let lead: ReadinessBlocker?
+        let rest: [ReadinessBlocker]
+        /// Only the held simulator: the place is in use, which is not a reason to repair anything.
+        var occupancyOnly: Bool { lead == nil && !rest.isEmpty }
+    }
+    static func reading(_ blockers: [ReadinessBlocker]) -> Reading {
+        func rank(_ blocker: ReadinessBlocker) -> Int {
+            blocker == .capacityOccupied ? -1 : action(blocker) != nil ? 2 : actionable(blocker) ? 1 : 0
+        }
+        guard let top = blockers.map(rank).max(), top >= 0, let lead = blockers.first(where: { rank($0) == top }) else {
+            return .init(lead: nil, rest: blockers)
+        }
+        var rest = blockers; rest.remove(at: rest.firstIndex(of: lead)!)
+        return .init(lead: lead, rest: rest)
+    }
+    /// The disclosure under the leading remedy: 2 more issues, in the language's own plural. Nil with nothing more.
+    static func more(_ count: Int, _ language: String) -> String? {
+        count > 0 ? AttemptDetailView.count("%lld more issues", count, language) : nil
     }
 }

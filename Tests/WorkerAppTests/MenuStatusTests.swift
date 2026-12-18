@@ -414,7 +414,9 @@ extension MenuStatusTests {
         guard case .blocked(let blockers) = reading else { Issue.record("\(reading)"); return }
         #expect(blockers == blocked.readiness?.report?.blockers.filter { $0 != .capacityOccupied } && !blockers.isEmpty)
         let said = try spoken(blocked)
-        #expect(said.contains(BlockerAdvice.summary(blockers, "en")), "\(said)")
+        // Since S-50 the first remedy leads and the rest are counted.
+        let first = try #require(BlockerAdvice.reading(blockers).lead)
+        #expect(said.contains(first.label) && said.contains(BlockerAdvice.remedy(first)) && said.contains(BlockerAdvice.more(blockers.count - 1, "en")!), "\(said)")
         // A pause or drain is said with whether a restart keeps it; a stopping service's holds stay listed.
         var draining = session; draining.mode = .draining
         #expect(AdmissionReading.of(session: draining, contact: contact(lease: .available, blockers: [.draining])) == .mode(.draining))
@@ -436,7 +438,7 @@ extension MenuStatusTests {
         }
         // A count of blockers takes each language's plural; Japanese has one form.
         for language in WorkerStrings.languages {
-            let one = BlockerAdvice.summary([.storageLow], language), two = BlockerAdvice.summary([.storageLow, .externalPowerRequired], language)
+            let one = BlockerAdvice.more(1, language)!, two = BlockerAdvice.more(2, language)!
             #expect(one.contains("1") && two.contains("2") && one != two, "\(language): \(one) / \(two)")
             let shape = { (text: String) in text.replacingOccurrences(of: "1", with: "#").replacingOccurrences(of: "2", with: "#") }
             #expect((shape(one) == shape(two)) == (language == "ja"), "\(language): \(one) / \(two)")

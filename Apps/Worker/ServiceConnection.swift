@@ -349,7 +349,7 @@ struct WorkerServiceMenu: View {
         case .install: Task { await connection.install() }
         case .openLoginItems: SMAppService.openSystemSettingsLoginItems()
         case .createIdentity: Task { await connection.pair("createIdentity") }
-        case .pair: break
+        case .pair, .approve: break
         }
     }
     var body: some View {
@@ -393,20 +393,22 @@ struct WorkerServiceMenu: View {
                         if !SetupSteps.titleSays(connection.pairing.status) {
                             Label(text(connection.pairing.status), systemImage: "link.badge.plus")
                         }
-                    case .pair:
+                    case .pair, .approve:
                         pairingView(inSetupStep: true)
                     case .install:
                         EmptyView()
                     }
                 }
-            } else if connection.session != nil, connection.pairing.candidate != nil {
+            } else if connection.session != nil, PairingView.comparable(connection.pairing) != nil {
                 // A code to compare is still shown; a paired Mac's controller, and Not paired, are the footer's (S-24).
                 pairingView(inSetupStep: false)
             }
             // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines. This
             // Mac's facts, its session and key, the battery switch and Stop idle service are in Settings (S-22).
             // Readiness keeps only what the lines above do not say: contact that is late, lost or unknown.
-            if ReadinessView.hasMenuLines(connection.readiness, showsAge: !ageInPlace) {
+            // Before the service is installed or allowed nothing has been observed, so setup shows its progress with
+            // no readiness to say is unknown (S-50).
+            if steps == nil || connection.session != nil, ReadinessView.hasMenuLines(connection.readiness, showsAge: !ageInPlace) {
                 ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
                     showsDetails: false, showsAge: !ageInPlace, showsAdmission: false,
                     setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })

@@ -45,30 +45,25 @@ private func words(_ key: String, _ language: String) -> String? {
         }
     }
 
-    @Test func theSummaryCountsIssuesInEachLanguagesOwnRule() {
+    @Test func theCountOfTheRestFollowsEachLanguagesOwnRule() {
+        // Since S-50 a blocked menu leads with one remedy and counts the rest: 1 more issue, 3 more issues.
         func shape(_ value: Int, _ language: String) -> String {
-            AttemptDetailView.count("%lld issues", value, language).replacingOccurrences(of: String(value), with: "#")
+            (BlockerAdvice.more(value, language) ?? "").replacingOccurrences(of: String(value), with: "#")
         }
         // English has one form for one and another for several.
-        #expect(AttemptDetailView.count("%lld issues", 1, "en") == "1 issue" && AttemptDetailView.count("%lld issues", 3, "en") == "3 issues")
+        #expect(BlockerAdvice.more(1, "en") == "1 more issue" && BlockerAdvice.more(3, "en") == "3 more issues")
         #expect(shape(2, "en") == shape(5, "en") && shape(1, "en") != shape(2, "en"))
         for language in WorkerStrings.languages {
-            for value in [0, 1, 2, 5, 21] {
-                #expect(AttemptDetailView.count("%lld issues", value, language).contains(String(value)), "\(language) \(value)")
+            // Nothing more to count draws no line.
+            #expect(BlockerAdvice.more(0, language) == nil)
+            for value in [1, 2, 5, 21] {
+                #expect(BlockerAdvice.more(value, language)?.contains(String(value)) == true, "\(language) \(value)")
             }
-            #expect(language == "en" || shape(2, language) != "# issues", "\(language) falls back to English")
+            #expect(language == "en" || shape(2, language) != "# more issues", "\(language) falls back to English")
         }
         // Japanese has no plural, and none is made up for it.
-        #expect(Set([0, 1, 2, 5, 21].map { shape($0, "ja") }).count == 1)
-
-        // The one line: Can't take work, then its count; with nothing to count, the words alone.
-        #expect(BlockerAdvice.summary([.leaseUnavailable, .externalPowerRequired, .requirementsUnknown], "en") == "Can't take work · 3 issues")
-        #expect(BlockerAdvice.summary([.paused], "en") == "Can't take work · 1 issue")
-        #expect(BlockerAdvice.summary([], "en") == "Can't take work")
-        let german = BlockerAdvice.summary([.paused, .sleeping], "de")
-        #expect(german.hasPrefix(WorkerStrings.text("Can't take work", "de")) && german.hasSuffix(AttemptDetailView.count("%lld issues", 2, "de")) && german != BlockerAdvice.summary([.paused, .sleeping], "en"))
+        #expect(Set([1, 2, 5, 21].map { shape($0, "ja") }).count == 1)
     }
-
     @Test func theListsOpenAndClosedWordsAreInAllFiveLanguages() {
         for key in ["Expanded", "Collapsed"] {
             #expect(WorkerStrings.text(key, "en") == key)
