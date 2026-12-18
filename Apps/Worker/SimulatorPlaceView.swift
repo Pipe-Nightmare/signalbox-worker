@@ -26,6 +26,13 @@ struct SimulatorPlace: Equatable, Sendable {
         return .init(lease: contact.report?.lease ?? .unknown, title: title, current: current, studioStale: MenuStatus.outOfContact(contact))
     }
 
+    /// The place without its work line, where the menu already leads with the job in hand (S-47), so the project
+    /// is said once.
+    func withoutWork() -> SimulatorPlace {
+        var place = SimulatorPlace(lease: lease, title: nil, current: current); place.studioStale = studioStale
+        return place
+    }
+
     /// The catalogue key of the one word inside the place.
     var key: String {
         switch lease {

@@ -286,3 +286,151 @@ private final class WaitingControl: ServiceTransport {
     func stopIfIdle() async throws -> Bool { false }
     func close() {}
 }
+
+/// What the drawn real menu says to VoiceOver, in order: each heading, line and button by its label or value.
+@MainActor private func spoken(_ connection: ServiceConnection, language: String = "en") throws -> [String] {
+    func string(_ object: NSObject, _ key: String) -> String {
+        guard object.responds(to: NSSelectorFromString(key)), let value = object.value(forKey: key) else { return "" }
+        return (value as? String) ?? "\(value)"
+    }
+    func walk(_ root: Any) -> [String] {
+        guard let object = root as? NSObject else { return [] }
+        var found: [String] = []
+        let role = string(object, "accessibilityRole")
+        if !role.isEmpty, role != "AXGroup", role != "AXImage" {
+            let label = string(object, "accessibilityLabel")
+            found.append(label.isEmpty ? string(object, "accessibilityValue") : label)
+        }
+        let children = object.responds(to: NSSelectorFromString("accessibilityChildren")) ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
+        for child in children { found += walk(child) }
+        return found
+    }
+    _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    var said: [String] = []
+    NativePairingCapture.inspector = { view in said = walk(view) }
+    defer { NativePairingCapture.inspector = nil }
+    _ = try NativeServiceMenuCapture.png(connection: connection, language: language, dark: false)
+    // The capture's own fixture heading, bar icon and fixture caption are not the menu's.
+    return Array(said.drop { $0 != WorkerStrings.text("Execution disabled", language) }.dropFirst())
+}
+
+// S-47: the menu leads with the job in hand, then the one simulator place, then one admission line.
+extension MenuStatusTests {
+    @Test func aTransferOrTestOutranksASampledEligibleReport() async throws {
+        let eligible = contact(lease: .available)
+        for stage in [ServiceWork.Stage.transfer, .testing] {
+            let work = ServiceWork(partition: "unit-a", title: nil, stage: stage)
+            #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: paired, readiness: eligible, work: work) == .working, "\(stage)")
+            // Work in hand does not hide lost contact, a problem or setup.
+            #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: paired,
+                                      readiness: contact(lease: .available, age: 35_000_000_000), work: work) == .outOfContact)
+            #expect(MenuStatus.derive(registration: .enabled, issue: "Service stop failed", session: session, pairing: paired, readiness: eligible, work: work) == .serviceProblem)
+            #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: noController, readiness: eligible, work: work) == .setup)
+            // The service's word is enough before any readiness has been observed.
+            #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: paired, readiness: nil, work: work) == .working)
+        }
+        // A finished result is not work in hand.
+        let result = ServiceWork(partition: "unit-a", title: nil, stage: .result, verdict: .testsPassed)
+        #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: paired, readiness: eligible, work: result) == .eligible)
+        // The real menu's transfer fixture is sampled eligible and free, and opens on Working.
+        let transfer = try await ServiceMenuFixture.connection("work-transfer")
+        #expect(transfer.readiness?.report?.lease == .available && MenuStatus.of(transfer) == .working)
+        #expect(try await MenuStatus.of(ServiceMenuFixture.connection("work-result")) == .eligible)
+    }
+
+    @Test func theJobLeadsAndTheProjectStageAdmissionAndPlaceAreEachSaidOnce() async throws {
+        let title = ServiceMenuFixture.busyWork
+        for (name, stage, admission) in [("work-transfer", "Receiving artifact", "Taking new work · Permission unknown"),
+                                         ("work-testing", "Testing", "Taking new work · Permission unknown"),
+                                         ("work-paused", "Testing", "New work paused")] {
+            let menu = try await ServiceMenuFixture.connection(name)
+            let said = try spoken(menu)
+            let status = WorkerStrings.text(MenuStatus.working.key, "en")
+            // The name and status, then the project and its stage, then the place, then the admission line.
+            let order = [status, title, stage, "Simulator", admission]
+            let found = order.map { said.firstIndex(of: $0) }
+            #expect(found.allSatisfy { $0 != nil } && found.compactMap { $0 } == found.compactMap { $0 }.sorted(), "\(name): \(said)")
+            for line in order { #expect(said.filter { $0 == line }.count == 1, "\(name) says \(line) \(said.filter { $0 == line }.count) times: \(said)") }
+            // Pausing is said by the admission line alone; the place's own blocker is not a reason work cannot be taken.
+            #expect(!said.contains { $0.hasPrefix("Can't take work") }, "\(name): \(said)")
+        }
+    }
+
+    @Test func anAbsentTitleFallsBackToItsPartitionAndAnonymousOccupancyInventsNothing() async throws {
+        let untitled = ServiceWork(partition: "unit-b", title: nil, stage: .testing)
+        for language in WorkerStrings.languages {
+            #expect(ActiveJobView.title(untitled, language: language) == WorkerStrings.text("Partition", language) + " · unit-b")
+        }
+        #expect(ActiveJobView.title(ServiceWork(partition: "unit-b", title: "Supplied", stage: .testing), language: "en") == "Supplied")
+        #expect(ActiveJobView.stageLine(untitled, current: false, language: "en") == "Last known: Testing")
+        // A place held by no reported job: Working, held, with no job named, no failure and no reason it cannot work.
+        let menu = try await ServiceMenuFixture.connection("connected-busy")
+        let held = contact(lease: .occupied, blockers: [.capacityOccupied])
+        var session = self.session; session.mode = .accepting
+        #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: session, pairing: paired, readiness: held) == .working)
+        #expect(AdmissionReading.of(session: session, contact: held) == .taking(.unknown))
+        let place = SimulatorPlace(lease: .occupied, title: nil, current: true)
+        #expect(place.workLine("en") == nil && place.key == "Held")
+        let said = try spoken(menu)
+        #expect(menu.lastWork == nil && !said.contains { $0.hasPrefix("Can't take work") || $0.contains("Partition") || $0.contains("failed") }, "\(said)")
+        // Where the menu leads with the job, the place does not name it again.
+        let named = SimulatorPlace(lease: .occupied, title: "Supplied", current: true)
+        #expect(named.workLine("en") == "Supplied" && named.withoutWork().workLine("en") == nil && named.withoutWork().key == named.key)
+    }
+
+    @Test func aFreePlaceGrantsNoPermission() throws {
+        var accepting = session; accepting.mode = .accepting
+        let free = contact(lease: .available)
+        #expect(AdmissionReading.of(session: accepting, contact: free) == .taking(.unknown))
+        #expect(AdmissionReading.of(session: session, contact: free) == .permission(.unknown))
+        // Only a ready grant the service reports is one job; anything spent, expired or absent is none.
+        #expect(AdmissionReading.of(session: accepting, contact: free, permission: .init(state: .ready, grant: UUID())) == .taking(.oneJob))
+        #expect(AdmissionReading.permission(.init(state: .ready)) == .unknown)
+        for state in [PermissionReport.State.none, .consumed, .expired] { #expect(AdmissionReading.permission(.init(state: state)) == .none, "\(state)") }
+        #expect(AdmissionReading.of(session: nil, contact: free) == nil && AdmissionReading.of(session: accepting, contact: nil) == nil)
+        // A held place and a ready grant still say only what the grant says.
+        #expect(AdmissionReading.of(session: accepting, contact: contact(lease: .occupied, blockers: [.capacityOccupied]), permission: .init(state: .ready, grant: UUID())) == .taking(.oneJob))
+        #expect(Set([AdmissionReading.taking(.unknown), .taking(.oneJob), .taking(.none)].map(\.symbol)).count == 3)
+    }
+
+    @Test func noUnconditionalDisabledClaimAndAnActualBlockerKeepsItsNextStep() async throws {
+        for name in ["connected", "work-testing", "connected-busy"] {
+            let said = try spoken(try await ServiceMenuFixture.connection(name))
+            #expect(!said.contains("Execution disabled") && !said.contains("Environment eligible — execution disabled"), "\(name): \(said)")
+        }
+        // The blocked Mac keeps its reasons, each with what would clear it, as the admission line.
+        let blocked = try await ServiceMenuFixture.connection("connected-blocked")
+        let reading = try #require(AdmissionReading.of(session: blocked.session, contact: blocked.readiness))
+        guard case .blocked(let blockers) = reading else { Issue.record("\(reading)"); return }
+        #expect(blockers == blocked.readiness?.report?.blockers.filter { $0 != .capacityOccupied } && !blockers.isEmpty)
+        let said = try spoken(blocked)
+        #expect(said.contains(BlockerAdvice.summary(blockers, "en")), "\(said)")
+        // A pause or drain is said with whether a restart keeps it; a stopping service's holds stay listed.
+        var draining = session; draining.mode = .draining
+        #expect(AdmissionReading.of(session: draining, contact: contact(lease: .available, blockers: [.draining])) == .mode(.draining))
+        // Late contact stops new work without inventing a reason.
+        var accepting = session; accepting.mode = .accepting
+        #expect(AdmissionReading.of(session: accepting, contact: contact(lease: .available, controller: 31_000_000_000)) == .blocked([]))
+    }
+
+    @Test func theAdmissionWordingIsTranslatedWithPluralCounts() throws {
+        for reading in [AdmissionReading.taking(.unknown), .taking(.oneJob), .taking(.none), .permission(.unknown), .mode(.paused)] {
+            let english = try #require(reading.words("en"))
+            var words: Set<String> = [english]
+            for language in WorkerStrings.languages.dropFirst() {
+                let word = try #require(reading.words(language))
+                #expect(word != english, "\(reading) has no \(language) words")
+                words.insert(word)
+            }
+            #expect(words.count == WorkerStrings.languages.count, "\(reading): \(words)")
+        }
+        // A count of blockers takes each language's plural; Japanese has one form.
+        for language in WorkerStrings.languages {
+            let one = BlockerAdvice.summary([.storageLow], language), two = BlockerAdvice.summary([.storageLow, .externalPowerRequired], language)
+            #expect(one.contains("1") && two.contains("2") && one != two, "\(language): \(one) / \(two)")
+            let shape = { (text: String) in text.replacingOccurrences(of: "1", with: "#").replacingOccurrences(of: "2", with: "#") }
+            #expect((shape(one) == shape(two)) == (language == "ja"), "\(language): \(one) / \(two)")
+        }
+        #expect(AdmissionReading.taking(.unknown).words("ja") == "新しい作業を受け付け中 · 許可は不明")
+    }
+}
