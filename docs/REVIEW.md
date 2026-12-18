@@ -493,6 +493,21 @@ service and the Quitting caption keep their keys because the service lifecycle t
 
 No state was added; every `service-*` picture and the four fixture-menu pictures are drawn at the new width.
 
+## The active job leads (S-47)
+A paired Mac's real menu now reads, top to bottom: this Mac's name and its one status; the **job in hand**, its
+supplied title (or **Partition · unit-a** when none was supplied) in the headline weight with its stage under it;
+the one simulator place; then **one admission line** saying whether new work may start; then the actions. A transfer
+or test is **Working** whatever a sampled readiness report says of the place, so a transfer onto a free place no
+longer opens on Eligible. The place does not repeat a job the menu already leads with, and a place held by no reported
+job names none.
+The admission line is the mode the signed service acknowledged (**New work paused**, **Stopping after current work**,
+with whether a restart keeps it and what a stop still waits for), the blockers with what would clear each, or
+**Taking new work · Permission unknown**. A free place grants no permission: only the service's own permission report
+could say **One job permitted** or **No job permitted**, and the menu asks for none. The caption **Execution disabled**
+under the header and the line **Environment eligible — execution disabled** are gone from the real menu; the
+pictures carry **Execution disabled** as the fixture's own caption under Fixture preview, outside the menu. A held
+place's own blocker is no longer counted as Can't take work · 1 issue. The menu's Readiness section is drawn only for
+contact that is late, lost or unknown, or when nothing has been observed.
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and

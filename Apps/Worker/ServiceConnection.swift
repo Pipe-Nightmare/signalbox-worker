@@ -306,13 +306,24 @@ struct WorkerServiceMenu: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // This Mac's name and its one status lead (S-18); "Execution disabled" is the caption under them.
+            // This Mac's name and its one status lead (S-18), then the job in hand, the one simulator place and
+            // whether new work may start, each said once (S-47).
             MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language,
                              heard: ReadinessView.currentHeard(connection.readiness, language))
             let steps = SetupSteps.of(connection)
-            // A paired Mac's one simulator place, the largest thing in its menu, straight under the status (S-20).
+            let active = connection.lastWork.map { $0.stage != .result } == true
+            if let work = connection.lastWork {
+                ActiveJobView(work: work, current: ActiveJobView.current(connection), language: language)
+            }
+            // A paired Mac's one simulator place, the largest thing in its menu (S-20).
             if steps == nil && connection.session != nil {
-                SimulatorPlaceView(place: .of(connection.readiness), language: language)
+                let place = SimulatorPlace.of(connection.readiness)
+                SimulatorPlaceView(place: active ? place.withoutWork() : place, language: language)
+            }
+            if steps == nil, let reading = AdmissionReading.of(session: connection.session, contact: connection.readiness) {
+                AdmissionLine(reading: reading, recorded: connection.session?.recorded == true, holds: connection.session?.holds ?? [],
+                              language: language, blockersExpanded: blockersExpanded,
+                              allowBattery: { Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(true)) ?? Data()) } })
             }
             LiveWorkerControls(connection: connection, language: language)
             // What is wrong with the service, when something is; a connected service is the status's to say, and a
@@ -343,9 +354,12 @@ struct WorkerServiceMenu: View {
             }
             // The place carries occupancy and the last-known work, so readiness no longer repeats them as lines. This
             // Mac's facts, its session and key, the battery switch and Stop idle service are in Settings (S-22).
-            ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
-                showsDetails: false,
-                setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
+            // Readiness keeps only what the lines above do not say: contact that is late, lost or unknown.
+            if ReadinessView.hasMenuLines(connection.readiness) {
+                ReadinessView(contact: connection.readiness, language: language, showsPlace: false, blockersExpanded: blockersExpanded,
+                    showsDetails: false, showsAdmission: false,
+                    setBattery: { value in Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(value)) ?? Data()) } })
+            }
             // A missing service is installed from step 1; a configuration the app cannot find has no step.
             if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }

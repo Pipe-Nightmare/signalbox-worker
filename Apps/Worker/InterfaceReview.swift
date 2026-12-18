@@ -97,7 +97,7 @@ enum InterfaceReview {
 
     static let states: [ReviewState] = [
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
-        .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible with execution disabled."),
+        .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible, its permission unknown."),
         .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac: its name, key and Studio with Unpair controller; the service and its session with Copy and Stop idle service; Allow work on battery; and this Mac's architecture, macOS, Xcode, simulator runtime, free storage and three folder paths, including a long evidence location."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
@@ -438,6 +438,9 @@ enum SettingsFixture {
                 Spacer()
                 MenuBarStatus.of(connection, simulateEnabled: simulateEnabled).icon(language).font(.system(size: 16))
             }.padding(.horizontal, 20).padding(.top, 20)
+            // The fixture's own standing, outside the menu: the menu itself claims nothing about execution (S-47).
+            Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised").font(.caption)
+                .foregroundStyle(Palette.secondaryText.color).padding(.horizontal, 20).padding(.top, 4)
             if simulateEnabled {
                 Text(WorkerStrings.text("Simulated execution enabled", language)).font(.caption).padding(.horizontal, 20)
             }
