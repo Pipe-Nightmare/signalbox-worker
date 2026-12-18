@@ -112,7 +112,8 @@ private func sections(_ kind: ReviewKind) -> [String] {
     switch kind {
     case .menu: ["Signalbox Worker"]
     // Since S-18 the real menu opens on this Mac's name, or the app's own before the service has said it.
-    case .service, .place: ["Readiness"]
+    // Since S-47 its readiness section is drawn only for contact that is late, lost or unknown.
+    case .service, .place: []
     // The Settings window's four sections, in order (S-22).
     case .settings: WorkerSettingsView.sections
     case .pairing: []
@@ -207,6 +208,18 @@ private func rows(_ element: Element, in drawn: Drawn) -> Range<Int> {
 }
 /// Every line that says exactly these words.
 private func lines(_ drawn: Drawn, _ words: String) -> [Element] { drawn.elements.filter { $0.text == words } }
+/// The pixel row under the real menu's header: its one status word and the mark beside it, with a margin for the
+/// mark, which is taller than the word. Since S-47 the menu has no caption under the header to measure from.
+@MainActor private func belowStatus(_ drawn: Drawn) throws -> Int {
+    let words = Set(MenuStatus.allCases.map(\.key))
+    let status = try #require(drawn.elements.first { words.contains($0.text) }, "\(drawn.texts)")
+    return rows(status, in: drawn).upperBound + 12
+}
+/// Where the real menu's one status word is in what it says.
+private func statusIndex(_ said: [String]) throws -> Int {
+    let words = Set(MenuStatus.allCases.map(\.key))
+    return try #require(said.firstIndex { words.contains($0) }, "\(said)")
+}
 /// How many pixels in a line's rows are drawn in a role, words found by their tint as captions are.
 private func inked(_ drawn: Drawn, _ line: Element, _ role: Palette, dark: Bool) throws -> Int {
     let band = rows(line, in: drawn)
@@ -331,7 +344,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller"),
             ("connected-ready", .enabled, "Service connected", .eligible, "Paired controller"),
             ("connected-paused", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
-            ("work-transfer", .enabled, "Service connected", .eligible, "Paired controller"),
+            // Since S-47 a transfer is work in hand, whatever the sampled report says of the place.
+            ("work-transfer", .enabled, "Service connected", .working, "Paired controller"),
             ("work-testing", .enabled, "Service connected", .working, "Paired controller"),
             ("work-paused", .enabled, "Service connected", .working, "Paired controller"),
             ("work-resumed", .enabled, "Service connected", .working, "Paired controller"),
@@ -452,7 +466,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(lost.buttons == ["Install service", "Settings…", "Quit menu"] && lost.has("Service configuration unavailable") && lost.has("Not paired") && !lost.has("Unpaired"), "\(lost.elements)")
         #expect(!approval.has("Service approval required") && approval.buttons == ["Open Login Items", "Settings…", "Quit menu"], "\(approval.elements)")
         // Since S-18 a connected service is the status's to say, not a line of its own.
-        #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
+        // Since S-47 a free place grants no permission: the admission line says what is known, and claims nothing else.
+        #expect(!connected.has("Service connected") && connected.has("Eligible") && connected.has("Paired controller") && connected.has("Permission unknown")
+                && !connected.has("Environment eligible — execution disabled"), "\(connected.texts)")
         // Since S-22 Unpair controller, Stop idle service, the battery switch and the session are in Settings.
         #expect(connected.buttons == ["Settings…", "Quit menu"] && connected.all("AXCheckBox").isEmpty, "\(connected.elements)")
         #expect(!connected.mentions("Service session") && !connected.mentions(PreviewServiceTransport.session.sessionID.uuidString), "\(connected.texts)")
@@ -484,7 +500,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let drawn = try await draw(state("service-" + name), language: language, in: scratch)
                 let record = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: drawn.record)
                 let bar = try #require(record.menuBarStatus)
-                #expect(drawn.all("AXImage").contains { $0.label == bar.spoken(language) }, "\(name) \(language): \(drawn.elements)")
+                // Since S-48 the label adds what the menu says beside the status, in the same language.
+                #expect(drawn.all("AXImage").contains { $0.label.hasPrefix(bar.spoken(language)) }, "\(name) \(language): \(drawn.elements)")
+                if language == "en" { #expect(drawn.all("AXImage").contains { $0.label == record.menuBarSpoken }, "\(name): \(drawn.elements)") }
             }
         }
     }
@@ -732,7 +750,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
             // Late and lost contact: the one line naming its age is drawn in stale (S-23), as the menu's Out of contact is.
-            for (stem, words) in [("readiness-stale", "Last heard 35 s ago"), ("readiness-unavailable", "Last heard 65 s ago"), ("service-connected-stale", "Last heard 35 s ago")] {
+            for (stem, words) in [("readiness-stale", "Last heard 35 s ago"), ("readiness-unavailable", "Last heard 65 s ago"), ("service-connected-stale", "Last known 35 s ago")] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let late = lines(drawn, words)
                 #expect(late.count == 1, "\(stem): \(drawn.texts)")
@@ -774,7 +792,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // caption that this build runs nothing; the old status line and the identity sentence are gone.
             let setup = try await draw(state("service-connected-no-identity"), dark: dark, in: scratch)
             let said = setup.elements.filter { $0.role != "AXImage" }.map(\.text)
-            #expect(Array(said.prefix(4)) == ["Fixture preview", line, "Setup", "Execution disabled"], "\(look): \(said)")
+            // Since S-47 Execution disabled is the fixture's own caption above the menu, not the menu's claim.
+            #expect(Array(said.prefix(4)) == ["Fixture preview", "Execution disabled", line, "Setup"], "\(look): \(said)")
             #expect(!setup.has("Service connected") && !setup.mentions("A local TLS identity is required before pairing"), "\(look): \(setup.texts)")
             #expect(setup.texts.filter { $0.contains(name) }.count == 1 && setup.texts.filter { $0 == "Execution disabled" }.count == 1, "\(look): \(setup.texts)")
             // Since S-19 the identity step's title is its button, so the status it already says is not repeated.
@@ -786,7 +805,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // Paired and eligible: the name, then Eligible, drawn as a free place.
             let connected = try await draw(state("service-connected"), dark: dark, in: scratch)
             let shown = connected.elements.filter { $0.role != "AXImage" }.map(\.text)
-            #expect(Array(shown.prefix(4)) == ["Fixture preview", line, "Eligible", "Execution disabled"], "\(look): \(shown)")
+            #expect(Array(shown.prefix(4)) == ["Fixture preview", "Execution disabled", line, "Eligible"], "\(look): \(shown)")
             #expect(try inked(connected, try #require(lines(connected, "Eligible").first), .attention, dark: dark) == 0, "\(look)")
 
             // With no service the name is not known yet: the app's own name stands in. A service still to install or
@@ -795,7 +814,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                                         ("service-unavailable", "Service problem", "Service configuration unavailable")] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let order = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
-                #expect(Array(order.prefix(5)) == ["Fixture preview", "Signalbox Worker", shown, "Execution disabled", next], "\(stem) \(look): \(order)")
+                #expect(Array(order.prefix(5)) == ["Fixture preview", "Execution disabled", "Signalbox Worker", shown, next], "\(stem) \(look): \(order)")
                 #expect(try inked(drawn, try #require(lines(drawn, shown).first), .attention, dark: dark) >= 20, "\(stem) \(look)")
             }
         }
@@ -816,7 +835,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             for (stem, after, button, standings) in cases {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let said = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
-                let caption = try #require(said.firstIndex(of: "Execution disabled"), "\(stem): \(said)")
+                let caption = try statusIndex(said)
                 #expect(Array(said.dropFirst(caption + 1).prefix(after.count)) == after, "\(stem) \(look): \(said)")
                 #expect(drawn.buttons.subtracting(menu) == [button], "\(stem) \(look): \(drawn.buttons)")
                 for (title, standing) in zip(titles, standings) {
@@ -884,7 +903,7 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let frame = try await draw(state("place-" + sample.rawValue), dark: dark, in: scratch)
                 let record = try JSONDecoder().decode(ServiceMenuFixture.Record.self, from: frame.record)
                 #expect(record.placeFill == sample.fill && record.placeFraction == sample.progress)
-                let header = rows(try #require(lines(frame, "Execution disabled").first), in: frame).upperBound
+                let header = try belowStatus(frame)
                 let fill = try pixels(frame.image, of: .held, dark: dark).filter { $0.y >= header }
                 counts.append(fill.count)
                 if sample.fill == 0.5 {
@@ -930,10 +949,10 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
                 let drawn = try await draw(state(stem), dark: dark, in: scratch)
                 let word = SimulatorPlace(lease: lease, title: nil, current: true).key
                 let said = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
-                let caption = try #require(said.firstIndex(of: "Execution disabled"), "\(stem): \(said)")
+                let caption = try statusIndex(said)
                 #expect(Array(said.dropFirst(caption + 1).prefix(2)) == ["Simulator", word], "\(stem) \(look): \(said)")
                 // The place is found by its own colour below the status, whose small mark is drawn in the same roles.
-                let header = rows(try #require(lines(drawn, "Execution disabled").first), in: drawn).upperBound
+                let header = try belowStatus(drawn)
                 let found = try pixels(drawn.image, of: Palette.place(lease), dark: dark).filter { $0.y >= header }
                 let place = try #require(Box(found), "\(stem) \(look): no place drawn in \(Palette.place(lease))")
                 #expect(place.height >= Int(SimulatorPlaceView.minimumHeight * 2) - 2 && place.width >= Int((MenuFooter.width - 40) * 2) - 10, "\(stem) \(look): \(place.width)x\(place.height)")
@@ -1026,7 +1045,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         }
         // Every other real menu draws its list as the menu starts it, closed; a held place's blocker is counted, not listed.
         let busy = try await draw(state("service-connected-busy"), in: scratch), unknown = try await draw(state("service-connected-lease-unknown"), in: scratch)
-        #expect(busy.has("Can't take work · 1 issue") && !busy.has(ReadinessBlocker.capacityOccupied.label), "\(busy.texts)")
+        // Since S-47 a held place's own blocker is the place's to show, never a reason this Mac cannot take work.
+        #expect(!busy.mentions("Can't take work") && !busy.has(ReadinessBlocker.capacityOccupied.label), "\(busy.texts)")
         #expect(unknown.has("Can't take work · 1 issue") && !unknown.has(ReadinessBlocker.leaseUnavailable.label), "\(unknown.texts)")
         #expect(ServiceMenuFixture.names.filter(ServiceMenuFixture.drawnOpen) == ["connected-blocked"])
         // A readiness picture lists its blockers open, each with what would clear it, and offers nothing to press.
@@ -1223,7 +1243,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // Stale: Out of contact, then exactly one line naming the older contact's age (drawn in stale, which
             // theStatesThatStopWorkWearTheirColoursAndResultsStayNeutral holds); the status does not say it a second time.
             let stale = try await draw(state("service-connected-stale"), dark: dark, in: scratch)
-            #expect(ages(stale.elements) == ["Last heard 35 s ago"], "\(look): \(stale.texts)")
+            // Since S-48 the place carries it: old capacity is muted as Last known with that age, said once.
+            #expect(ages(stale.elements) == ["Last known 35 s ago"], "\(look): \(stale.texts)")
             let out = try #require(lines(stale, "Out of contact").first, "\(look): \(stale.texts)")
             #expect(out.help.isEmpty, "\(look): \(out.help)")
         }
@@ -1255,8 +1276,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         #expect(ReadinessView.heard(0, "fr") == "Dernier signal il y a 0 seconde" && ReadinessView.heard(35_000_000_000, "ja") == "最終応答は35秒前")
         for language in WorkerStrings.languages.dropFirst() {
             let drawn = try await draw(state("service-connected-stale"), language: language, in: scratch)
-            let words = ReadinessView.heard(ServiceMenuFixture.staleContactNanoseconds, language)
-            #expect(words != "Last heard 35 s ago" && words.contains("35") && drawn.has(words) && !drawn.has("Last heard 35 s ago"), "\(language): \(drawn.texts)")
+            // Since S-48 the stale menu says the age once, as the place's Last known line.
+            let words = AttemptDetailView.count("Last known %lld s ago", Int(ServiceMenuFixture.staleContactNanoseconds / 1_000_000_000), language)
+            #expect(words != "Last known 35 s ago" && words.contains("35") && drawn.has(words) && !drawn.has("Last known 35 s ago"), "\(language): \(drawn.texts)")
         }
     }
 

@@ -131,27 +131,9 @@ struct LiveWorkerControls: View {
     }
 
     var body: some View {
-        if let work = connection.lastWork {
-            VStack(alignment: .leading, spacing: 4) {
-                let title = work.title ?? (text("Partition") + " · " + work.partition)
-                Text(verbatim: title).textSelection(.enabled).spoken(title)
-                    .fixedSize(horizontal: false, vertical: true)
-                let current = connection.session != nil && connection.readiness.map {
-                    !MenuStatus.outOfContact($0) && !$0.source.snapshotRequired &&
-                    ($0.source.status == .current || $0.source.status == .empty)
-                } == true
-                Text(verbatim: (current ? "" : text("Last known") + ": ") + Self.stage(work, language: language))
-                    .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        if let shown = connection.session, let phase = shown.mode {
+        // The job in hand and the admission line lead the menu (S-47); only the actions are drawn here.
+        if let shown = connection.session, !connection.controls.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                if phase != .accepting {
-                    PausedStatus(language: language, recorded: shown.recorded == true, phase: phase)
-                    ForEach(shown.holds ?? [], id: \.self) { reason in
-                        Text(text(reason.label)).font(.caption)
-                    }
-                }
                 ForEach(connection.controls, id: \.self) { action in
                     Button {
                         Task { await connection.request(action, shown: shown) }
@@ -173,6 +155,34 @@ struct LiveWorkerControls: View {
         case .pause, .resume: .init("p", modifiers: [.command, .shift])
         case .stopAfterCurrentWork: .init("d", modifiers: [.command, .shift])
         case .stopCurrentWork: .init(".", modifiers: [.command, .shift])
+        }
+    }
+}
+
+/// The job in hand, first under the status (S-47): one project, its supplied title or else its partition, and under
+/// it the stage. Work read from an observation that is not current says Last known. Nothing is invented for a place
+/// held by no reported job.
+struct ActiveJobView: View {
+    let work: ServiceWork
+    let current: Bool
+    var language = "en"
+    static func title(_ work: ServiceWork, language: String) -> String {
+        work.title ?? (WorkerStrings.text("Partition", language) + " · " + work.partition)
+    }
+    static func stageLine(_ work: ServiceWork, current: Bool, language: String) -> String {
+        (current ? "" : WorkerStrings.text("Last known", language) + ": ") + LiveWorkerControls.stage(work, language: language)
+    }
+    /// Whether the menu's work is current: a connected service whose observation is current and in contact.
+    @MainActor static func current(_ connection: ServiceConnection) -> Bool {
+        connection.session != nil && connection.readiness.map(MenuStatus.current) == true
+    }
+    var body: some View {
+        let title = Self.title(work, language: language)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title).font(.headline).textSelection(.enabled).spoken(title)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: Self.stageLine(work, current: current, language: language))
+                .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

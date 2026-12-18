@@ -493,6 +493,35 @@ service and the Quitting caption keep their keys because the service lifecycle t
 
 No state was added; every `service-*` picture and the four fixture-menu pictures are drawn at the new width.
 
+## The active job leads (S-47)
+A paired Mac's real menu now reads, top to bottom: this Mac's name and its one status; the **job in hand**, its
+supplied title (or **Partition · unit-a** when none was supplied) in the headline weight with its stage under it;
+the one simulator place; then **one admission line** saying whether new work may start; then the actions. A transfer
+or test is **Working** whatever a sampled readiness report says of the place, so a transfer onto a free place no
+longer opens on Eligible. The place does not repeat a job the menu already leads with, and a place held by no reported
+job names none.
+The admission line is the mode the signed service acknowledged (**New work paused**, **Stopping after current work**,
+with whether a restart keeps it and what a stop still waits for), the blockers with what would clear each, or
+**Taking new work · Permission unknown**. A free place grants no permission: only the service's own permission report
+could say **One job permitted** or **No job permitted**, and the menu asks for none. The caption **Execution disabled**
+under the header and the line **Environment eligible — execution disabled** are gone from the real menu; the
+pictures carry **Execution disabled** as the fixture's own caption under Fixture preview, outside the menu. A held
+place's own blocker is no longer counted as Can't take work · 1 issue. The menu's Readiness section is drawn only for
+contact that is late, lost or unknown, or when nothing has been observed.
+## The menu bar matches the menu (S-48)
+The menu bar keeps its four symbols, Ready, Busy, Paused and Unavailable, and is now one reading of the same local
+evidence as the open menu. Active work is **Busy** even while new work is paused or the service is stopping after it;
+the pause or drain is said beside it. VoiceOver hears the status and then what the menu says next to it, for example
+**Signalbox Worker — Busy · New work paused**, **Signalbox Worker — Busy · Stopping after current work · Tests still
+running · Simulator place not yet released**, or **Signalbox Worker — Unavailable · Out of contact**. An idle pause is
+Paused; a finished result alone is not Busy. Ready still needs enabled execution and a current eligible observation.
+A value is current only with a current observation, contact on both sides and **both ages known**: a missing age is
+never taken for a fresh one, so it never yields Eligible, a current Free or Ready. A held or free place no current
+observation confirms is muted with **Last known 35 s ago**, the older of the two ages, in the stale colour (or in the
+held text on a held fill), and the menu then says that age once, in the place, instead of in a Readiness line. The work
+it last knew stays on screen as Last known. A fresh report clears the wording. A pending stop lists **Not stopped
+yet** and each hold the service reported; a service that names no cause leaves it unspecified, and nothing says a queue
+position, an estimate or a wait. Each picture's state record now carries `menuBarSpoken`, the English label.
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and

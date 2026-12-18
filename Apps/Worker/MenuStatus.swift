@@ -6,7 +6,7 @@ import SignalboxCore
 // word and one symbol for what this Mac is doing, and the lines under it give the detail.
 
 /// What this Mac is doing, in one word. The first that matches wins, in the order the cases are declared. There
-/// is no "Ready": execution is disabled in this build, and the menu says so under the status.
+/// is no "Ready": a free place grants no permission, and the admission line says what is known about it (S-47).
 enum MenuStatus: String, CaseIterable, Codable, Sendable {
     case serviceProblem, setup, outOfContact, working, cannotTakeWork, eligible, unconfirmed
 
@@ -15,6 +15,12 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
 
     static func derive(registration: ServiceRegistration, issue: String?, session: ServiceSessionSnapshot?,
                        pairing: PairingSnapshot, readiness: NativeReadinessContact?) -> MenuStatus {
+        derive(registration: registration, issue: issue, session: session, pairing: pairing, readiness: readiness, work: session?.work)
+    }
+    /// `work` is the service's own report of the job in hand. A transfer or test is Working whatever a sampled
+    /// readiness report says about the place (S-47); a finished result is not work in hand.
+    static func derive(registration: ServiceRegistration, issue: String?, session: ServiceSessionSnapshot?,
+                       pairing: PairingSnapshot, readiness: NativeReadinessContact?, work: ServiceWork?) -> MenuStatus {
         // A configuration the app cannot find is a problem; a service still to install or allow is setup step 1 (S-19).
         if registration == .unavailable || issue != nil { return .serviceProblem }
         if registration != .enabled { return .setup }
@@ -22,15 +28,15 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         // keeps while disconnected, so this is never taken for Setup.
         guard session != nil else { return .unconfirmed }
         if pairing.identityFingerprint == nil || pairing.controller == nil { return .setup }
+        if let readiness, outOfContact(readiness) { return .outOfContact }
+        if let work, work.stage != .result { return .working }
         guard let readiness else { return .unconfirmed }
-        if outOfContact(readiness) { return .outOfContact }
         guard let report = readiness.report else { return .unconfirmed }
         if report.lease == .occupied { return .working }
         // An occupied place always raises `capacityOccupied`; that is Working, not a reason work cannot be taken.
         if report.blockers.contains(where: { $0 != .capacityOccupied }) { return .cannotTakeWork }
         // Eligible is a claim that the place is free now, so it needs a current observation to stand on.
-        let current = !readiness.source.snapshotRequired && (readiness.source.status == .current || readiness.source.status == .empty)
-        if report.lease == .available && current { return .eligible }
+        if report.lease == .available && current(readiness) { return .eligible }
         return .unconfirmed
     }
     /// The status of the menu's own connection, as it stands.
@@ -39,6 +45,12 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
                pairing: connection.pairing, readiness: connection.readiness)
         if base == .eligible, let mode = connection.session?.mode, mode != .accepting { return .cannotTakeWork }
         return base
+    }
+    /// Whether a contact's values are current (S-48): a current or empty observation owed no reconciliation, in
+    /// contact on both sides, with both ages known. A missing age is never taken for a fresh one.
+    static func current(_ contact: NativeReadinessContact) -> Bool {
+        !contact.source.snapshotRequired && (contact.source.status == .current || contact.source.status == .empty)
+            && !outOfContact(contact) && contact.source.ageNanoseconds != nil && contact.controllerAgeNanoseconds != nil
     }
     /// Contact is stale or lost on either side: the observation this Mac reports, or its last word from the Studio.
     /// Contact nobody has heard of is unknown, not stale.
@@ -84,8 +96,9 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// The top of the real menu: this Mac's name beside its one status, and under them the caption that says this
-/// build runs nothing. Before the service has said the name, the app's own name stands in for it.
+/// The top of the real menu: this Mac's name beside its one status. Whether new work may start is the admission
+/// line's to say, never an unconditional caption (S-47). Before the service has said the name, the app's own name
+/// stands in for it.
 struct MenuStatusHeader: View {
     let status: MenuStatus
     /// The menu's pairing, which carries the eight characters the Studio shows for this Mac once the service has
@@ -97,7 +110,7 @@ struct MenuStatusHeader: View {
     var heard: String? = nil
     private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             // At the menu's 290 points (S-24) the name and the status share a row when both fit whole; when they do
             // not, as in German and French, the status goes under the name, so neither is broken inside a word.
             ViewThatFits(in: .horizontal) {
@@ -115,8 +128,6 @@ struct MenuStatusHeader: View {
                     statusWord.fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Label(text("Execution disabled"), systemImage: "hand.raised").font(.caption)
-                .foregroundStyle(Palette.secondaryText.color)
         }
     }
     private var logo: some View {
@@ -168,6 +179,105 @@ struct PausedStatus: View {
         if !recorded {
             Text(WorkerStrings.text("Not recorded — a restart forgets it", language)).font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Whether this Mac may take new work, as one line kept apart from the job in hand and the simulator place (S-47).
+/// A free place is not permission: without the service's own permission evidence the line says it is unknown.
+enum AdmissionReading: Equatable {
+    /// New work is paused, stopping after current work, or the service was stopped, as the signed service said.
+    case mode(DrainPhase)
+    /// What a readiness report says stops new work, each with what would clear it. Empty: contact is not current.
+    case blocked([ReadinessBlocker])
+    /// The service takes new work, and this is what is known of the permission to run it.
+    case taking(Permission)
+    /// The service has not said whether it takes new work (it reported no mode); only the permission is said.
+    case permission(Permission)
+
+    enum Permission: String, Equatable { case unknown, oneJob, none
+        var key: String {
+            switch self {
+            case .unknown: "Permission unknown"
+            case .oneJob: "One job permitted"
+            case .none: "No job permitted"
+            }
+        }
+    }
+
+    /// A permission report is evidence only of what it says: one ready grant is one job; a spent, expired or absent
+    /// one is none; no report is unknown.
+    static func permission(_ report: PermissionReport?) -> Permission {
+        guard let report else { return .unknown }
+        switch report.state {
+        case .ready: return report.grant == nil ? .unknown : .oneJob
+        case .none, .consumed, .expired: return .none
+        }
+    }
+
+    /// Nil when no service has answered, or nothing has been observed; the status already says so.
+    static func of(session: ServiceSessionSnapshot?, contact: NativeReadinessContact?, permission: PermissionReport? = nil) -> AdmissionReading? {
+        guard let session else { return nil }
+        if let mode = session.mode, mode != .accepting { return .mode(mode) }
+        guard let contact, let report = contact.report else { return nil }
+        // The place's own blocker is the place's to show.
+        let blockers = report.blockers.filter { $0 != .capacityOccupied }
+        if !blockers.isEmpty { return .blocked(blockers) }
+        if !MenuStatus.current(contact) { return .blocked([]) }
+        let known = Self.permission(permission)
+        return session.mode == .accepting ? .taking(known) : .permission(known)
+    }
+
+    /// The line's symbol: the accepting tray where one job is permitted, a question mark where permission is
+    /// unknown, a raised hand where none is.
+    var symbol: String {
+        switch self {
+        case .taking(.oneJob), .permission(.oneJob): WorkerControlsView.symbol(DrainPhase.accepting)
+        case .taking(.none), .permission(.none): "hand.raised"
+        case .mode(let phase): WorkerControlsView.symbol(phase)
+        default: "questionmark.circle"
+        }
+    }
+    /// The words of a line that is not a blocker list, as one sentence for sight and VoiceOver alike.
+    func words(_ language: String) -> String? {
+        switch self {
+        case .mode(let phase): WorkerStrings.text(phase.label, language)
+        case .taking(let permission): WorkerStrings.text(DrainPhase.accepting.label, language) + " · " + WorkerStrings.text(permission.key, language)
+        case .permission(let permission): WorkerStrings.text(permission.key, language)
+        case .blocked: nil
+        }
+    }
+}
+
+/// The admission line as the menu draws it: the mode the service acknowledged, with whether a restart keeps it and
+/// anything a pending stop still waits for; the blockers and their remedies; or taking work and the permission known.
+struct AdmissionLine: View {
+    let reading: AdmissionReading
+    var recorded = true
+    var holds: [DrainHold] = []
+    var language = "en"
+    var blockersExpanded = false
+    var allowBattery: (() -> Void)? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch reading {
+            case .mode(let phase):
+                PausedStatus(language: language, recorded: recorded, phase: phase)
+                // A pending stop says what it still waits for, as the service reported it, and nothing it did not.
+                if !holds.isEmpty {
+                    Text(WorkerStrings.text("Not stopped yet", language)).font(.caption.weight(.semibold))
+                    ForEach(holds, id: \.self) { hold in
+                        Label(WorkerStrings.text(hold.label, language), systemImage: "circle.dotted").font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            case .blocked(let blockers):
+                BlockerList(blockers: blockers, expanded: blockersExpanded, language: language, allowBattery: allowBattery)
+            case .taking, .permission:
+                let words = reading.words(language) ?? ""
+                Label(words, systemImage: reading.symbol).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .ignore).accessibilityLabel(words)
+            }
         }
     }
 }
