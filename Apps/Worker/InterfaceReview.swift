@@ -48,9 +48,9 @@ enum ReviewKind: String, CaseIterable, Sendable {
     var names: [String] {
         switch self {
         case .menu: ["active", "idle", "unknown", "long-title"]
-        case .service: ServiceMenuFixture.names
+        case .service: ServiceMenuFixture.names + ServiceMenuFixture.shortNames
         case .place: PlaceSample.allCases.map { String($0.rawValue) }
-        case .settings: SettingsFixture.names
+        case .settings: SettingsFixture.names + SettingsFixture.shortNames
         case .pairing: PairingFixture.modes
         case .readiness: ReadinessFixture.names
         case .admission: AdmissionFixture.names
@@ -99,6 +99,9 @@ enum InterfaceReview {
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
         .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible, its permission unknown."),
         .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac, everyday choices first: its name, Paired controller and the Studio's short name; Allow work on battery; the service's state. Then Details: this Mac's key, the Studio's identifier and the service session, each with Copy, this Mac's architecture, macOS, Xcode, simulator runtime and free storage, and three folder paths with Copy, including a long evidence location. Unpair controller and Stop idle service end the window."),
+        .init(family: .idle, kind: .service, fixture: "short-connected", shows: "The idle menu held to a 480-point display: it fits, so it keeps its own height with no gap and does not scroll."),
+        .init(family: .idle, kind: .settings, fixture: "short-connected", shows: "The same Settings window on a display 480 points high: its top, Pairing, Work and Service, then Details running under the window's edge to scroll."),
+        .init(family: .idle, kind: .settings, fixture: "short-connected-end", shows: "That short Settings window scrolled to its end: the folders, then Unpair controller and Stop idle service, the window's last actions, whole."),
         .init(family: .idle, kind: .menu, fixture: "idle", shows: "The fixture menu with no work: Idle and No fixture jobs, with contact and occupancy still unknown."),
         .init(family: .idle, kind: .readiness, fixture: "capabilities", shows: "Readiness with everything in order: a current observation, the Xcode and simulator runtime found, eligible, execution still disabled."),
         .init(family: .idle, kind: .admission, fixture: "unknown", shows: "Simulator admission with nothing reserved and nothing waiting."),
@@ -112,7 +115,10 @@ enum InterfaceReview {
         .init(family: .busy, kind: .place, fixture: "reduce-release", shows: "Reduce Motion halfway through release. Already hollow."),
         .init(family: .busy, kind: .service, fixture: "work-transfer", shows: "A labelled product arriving before tests begin."),
         .init(family: .busy, kind: .service, fixture: "work-testing", shows: "The same title during testing, with Pause new work and one Stop menu holding both stops."),
+        .init(family: .busy, kind: .service, fixture: "short-work-testing", shows: "The testing menu held to a 480-point display: it fits, so it keeps its own height, with Pause new work, the Stop menu and the footer whole."),
         .init(family: .busy, kind: .service, fixture: "work-confirm-stop", shows: "Stop current work now asked from the Stop menu: the job, what happens to it, Cancel and Stop now. Pause new work stays. Nothing is sent yet."),
+        .init(family: .busy, kind: .service, fixture: "short-work-confirm-stop", shows: "Stop current work now asked on a 480-point display: the job and the place at the top, the question running under the footer to scroll, and the footer with the Studio, Settings… and Quit menu still in view."),
+        .init(family: .busy, kind: .service, fixture: "short-work-confirm-stop-end", shows: "The same short menu scrolled to its end: the job named, what happens to it, Cancel and Stop now whole above the footer."),
         .init(family: .busy, kind: .service, fixture: "work-stop-changed", shows: "The attempt was replaced while its stop waited for confirmation: the confirmation is withdrawn, nothing was stopped and the menu says so."),
         .init(family: .busy, kind: .service, fixture: "connected-busy", shows: "The real menu of a paired Mac whose one simulator is held: Working, and the place filled yellow with the job holding it, the largest thing in the menu."),
         .init(family: .busy, kind: .menu, fixture: "active", shows: "The fixture menu with one supplied job at the testing stage, its repository and title as supplied."),
@@ -142,6 +148,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, the place hatched and reading Unknown, never drawn as free, and the lease's remedy."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-blocked", shows: "The real menu of a paired Mac with three blockers, drawn open: the power blocker leads with what would clear it and Allow work on battery, then 2 more issues opened on the other two, each with its sentence."),
+        .init(family: .setupFailure, kind: .service, fixture: "short-connected-blocked-end", shows: "The tallest menu, three blockers drawn open, held to a 480-point display and scrolled to its end: the last blocker's sentence whole above the footer."),
         .init(family: .setupFailure, kind: .settings, fixture: "not-installed", shows: "The Settings window on a Mac with no service: Unpaired, the battery choice and this Mac's facts unknown, the service's own words, no session, no folder locations, and nothing to unpair or stop."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
         .init(family: .setupFailure, kind: .readiness, fixture: "missing-runtime", shows: "The required simulator runtime is absent: Can't take work, Environment mismatch and what would clear it."),
@@ -324,8 +331,14 @@ enum ServiceMenuFixture {
         default: nil
         }
     }
+    /// The short-display review states (S-53): the idle and testing menus, which fit and keep their height, the stop
+    /// confirmation at its top and at its end, and the tallest menu, three blockers drawn open, at its end. Each is its
+    /// fixture at the review budget.
+    static let shortNames = ["short-connected", "short-work-testing", "short-work-confirm-stop", "short-work-confirm-stop-end", "short-connected-blocked-end"]
+    static func accepts(_ name: String) -> Bool { names.contains(name) || shortNames.contains(name) }
     /// The menu's own connection after it has asked once, exactly as the menu asks when it is opened.
     @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
+        let name = ShortDisplay.fixture(name).base
         guard let registration = registration(name) else { throw WorkerOptions.Invalid.arguments }
         var answer = try PairingFixture.record(mode: pairing(name)).snapshot
         // The service's answer when approving failed: its status says so, and the refused request is still in its store.
@@ -440,8 +453,11 @@ enum SettingsFixture {
         default: nil
         }
     }
+    /// The Settings window of a paired Mac at the review budget, at its top and at its end (S-53).
+    static let shortNames = ["short-connected", "short-connected-end"]
+    static func accepts(_ name: String) -> Bool { names.contains(name) || shortNames.contains(name) }
     @MainActor static func connection(_ name: String) async throws -> ServiceConnection {
-        guard let service = service(name) else { throw WorkerOptions.Invalid.arguments }
+        guard let service = service(ShortDisplay.fixture(name).base) else { throw WorkerOptions.Invalid.arguments }
         return try await ServiceMenuFixture.connection(service)
     }
     @MainActor static func record(_ name: String, _ connection: ServiceConnection) -> ServiceMenuFixture.Record {
@@ -451,7 +467,8 @@ enum SettingsFixture {
     }
 }
 @MainActor enum NativeServiceMenuCapture {
-    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false, simulateEnabled: Bool = false, sample: PlaceSample? = nil) throws -> Data {
+    static func png(connection: ServiceConnection, language: String, dark: Bool, blockersExpanded: Bool = false, simulateEnabled: Bool = false, sample: PlaceSample? = nil,
+                    height: ShortDisplay = .unlimited, end: Bool = false) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
@@ -466,6 +483,8 @@ enum SettingsFixture {
             }
             WorkerServiceMenu(connection: connection, language: language, blockersExpanded: blockersExpanded)
                 .environment(\.sampledPlaceFill, sample?.fill)
+                // The whole menu unless a short-display state names the budget it is held to (S-53).
+                .environment(\.shortDisplay, height).environment(\.scrolledToEnd, end)
         }.frame(width: MenuFooter.width, alignment: .leading)
             .foregroundStyle(Palette.text.color).background(Palette.surface.color)
             .environment(\.locale, Locale(identifier: language))

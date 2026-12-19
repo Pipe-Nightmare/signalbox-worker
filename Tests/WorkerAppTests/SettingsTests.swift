@@ -30,7 +30,9 @@ private struct Said: Equatable, CustomStringConvertible {
     static func read(_ root: Any) -> [Said] {
         guard let object = root as? NSObject else { return [] }
         let role = string(object, "accessibilityRole")
-        let own = role.isEmpty || role == "AXGroup" || role == "AXImage" ? [] : [Said(role: role, label: string(object, "accessibilityLabel"),
+        // The window's content scrolls on a short display (S-53); the scroll area and its bar say no words.
+        if role == "AXScrollBar" { return [] }
+        let own = role.isEmpty || role == "AXGroup" || role == "AXImage" || role == "AXScrollArea" ? [] : [Said(role: role, label: string(object, "accessibilityLabel"),
                                                                                       value: string(object, "accessibilityValue"), help: string(object, "accessibilityHelp"),
                                                                                       frame: object.responds(to: NSSelectorFromString("accessibilityFrame")) ? (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero : .zero)]
         return own + children(object).flatMap(read)

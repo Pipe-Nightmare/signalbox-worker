@@ -398,6 +398,22 @@ Pending:
 - [ ] The Mac is restarted while paused. After login the menu still reads **New work
       paused**.
 
+## Short-display menu (S-53)
+S-53 holds the menu and Settings to the display's height and scrolls what does not fit, keeping the menu's footer
+in view. Its proof is app-hosted tests and headless captures at a 480-point budget
+([review](REVIEW.md#every-menu-action-stays-reachable-s-53)); none of the following has been observed. Issue B-31
+stays open until they are.
+- [ ] On a real short display (a 768-point-high screen, or a scaled resolution that leaves less than the tallest
+      menu), the open menu ends inside the screen with Settings… and Quit menu visible, and scrolls to its last
+      action, for an idle, a testing, a stop-confirmation and a blocked menu.
+- [ ] The same display: Settings opens inside the screen and scrolls to Stop idle service.
+- [ ] Real key traversal: with Full Keyboard Access on, Tab moves through the menu in its drawn order into the
+      scrolled part, which scrolls to show the focused control, and Cancel in the stop confirmation returns focus to
+      Stop….
+- [ ] VoiceOver reads the scrolled menu in order, reaches its last action and the footer, and says nothing extra
+      for the scroll area.
+- [ ] Long German and Japanese labels on that display: nothing is cut short.
+- [ ] Greg's visual approval of the short-display pictures, in his own words in docs/REVIEW.md.
 ## Other sections
 
 Lifecycle, the rest of pairing, readiness, simulator UI and visual

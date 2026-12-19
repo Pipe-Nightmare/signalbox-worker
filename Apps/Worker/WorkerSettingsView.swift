@@ -33,6 +33,15 @@ struct WorkerSettingsView: View {
         Text(text(key)).font(.headline).accessibilityAddTraits(.isHeader)
     }
     var body: some View {
+        // On a short display the window's content scrolls to its last action instead of running off the screen (S-53).
+        ShortDisplayColumn(chrome: ShortDisplay.windowChrome) {
+            content.padding(20)
+        } footer: {
+            EmptyView()
+        }.frame(width: 440, alignment: .leading)
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
+    }
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             pairing
             Hairline()
@@ -45,8 +54,7 @@ struct WorkerSettingsView: View {
                 Hairline()
                 ending
             }
-        }.padding(20).frame(width: 440, alignment: .leading)
-            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
+        }
     }
     /// A caption over a value a person can select and copy whole. VoiceOver hears the label with the value, then Copy
     /// with the label, so each Copy in the window is told apart. `drawn` is what is shown when it differs from the
@@ -200,11 +208,12 @@ struct OpenSettingsButton: View {
 /// The Settings window as a picture, from the same connection a menu capture asks: the window's own view, never a
 /// window on screen, under the words that say it is a fixture.
 @MainActor enum NativeSettingsCapture {
-    static func png(connection: ServiceConnection, language: String, dark: Bool) throws -> Data {
+    static func png(connection: ServiceConnection, language: String, dark: Bool, height: ShortDisplay = .unlimited, end: Bool = false) throws -> Data {
         let view = VStack(alignment: .leading, spacing: 0) {
             Text(WorkerStrings.text("Fixture preview", language)).font(.headline).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 20).padding(.top, 20)
             WorkerSettingsView(connection: connection, language: language)
+                .environment(\.shortDisplay, height).environment(\.scrolledToEnd, end)
             Label(WorkerStrings.text("Execution disabled", language), systemImage: "hand.raised")
                 .padding(.horizontal, 20).padding(.bottom, 20)
         }.frame(width: 440, alignment: .leading)

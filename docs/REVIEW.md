@@ -591,6 +591,28 @@ is left out, and with none there is nothing to open. Recovery names an attempt's
 state was added; every `execution-*`, `receipt-*`, `recovery-*` and `drain-*` picture changes and is drawn closed.
 Not in any picture: Details opened (a test opens it as VoiceOver does and keeps both drawings with its results);
 a real upload or recovery; the menu, which shows no result history; and Greg's visual approval.
+## Every menu action stays reachable (S-53)
+On a display too short for the open menu, the menu used to run past the screen's edge and take its last actions,
+Settings… and Quit menu among them, with it. Now the menu is held to the room under the menu bar, less a 12-point
+margin. When its content is taller, everything above the footer scrolls and the footer stays whole at the bottom,
+with the Studio, **Settings…** and **Quit menu (service keeps running)**. A menu that fits keeps its natural height
+with no space added, and does not scroll. The Settings window is held the same way, less its title bar, and
+scrolls to **Unpair controller** and **Stop idle service**. The body is always in the scroll area on a real Mac, so
+nothing typed or opened is reset when the menu starts or stops needing to scroll. Keyboard and VoiceOver order are
+unchanged, the body and then the footer, and every shortcut answers while its control is scrolled out of view.
+The pictures of the other states are drawn whole, as before. Six new states are drawn at a 480-point budget:
+`service-short-connected` and `service-short-work-testing` (they fit, so they match their ordinary pictures),
+`service-short-work-confirm-stop` at its top and `-end` scrolled to Cancel and Stop now,
+`service-short-connected-blocked-end` (the tallest menu, scrolled to its last blocker), and
+`settings-short-connected` at its top and `-end`. Each is drawn in both appearances and all five languages. No
+string was added. Every other state's picture is unchanged from the S-52 export except for the keys and pairing
+tokens each run makes afresh. An agent looking at the short pictures noticed that a scrolled edge cuts a line with
+no fade or rule, and in a capture that edge sits right against the fixture's own lines; this is left for Greg. In
+English the stop confirmation only just passes 480 points, so its two pictures differ by a few points; the German
+and blocked pictures show the scrolling plainly.
+Not in any picture: the menu on a real short display, scrolling with a trackpad or the keyboard, Tab and Full
+Keyboard Access moving focus into scrolled content, VoiceOver reading it, and Greg's visual approval. These are
+listed in [acceptance](ACCEPTANCE.md#short-display-menu-s-53).
 ## What the tests hold
 
 `Tests/WorkerAppTests/InterfaceStateTests.swift` draws each state through the launcher's own arguments and
