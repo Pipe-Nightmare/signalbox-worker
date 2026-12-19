@@ -46,6 +46,8 @@ private struct Element: Equatable, CustomStringConvertible {
         guard let object = root as? NSObject else { return [] }
         var found: [Element] = []
         let role = string(object, "accessibilityRole")
+        // A short-display scroll bar and its arrows and pages are the system's own, unnamed by design (S-53).
+        if role == "AXScrollBar" { return [] }
         if !role.isEmpty, role != "AXGroup" {
             let enabled = object.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? (object.value(forKey: "isAccessibilityEnabled") as? Bool) ?? true : true
             let frame = object.responds(to: NSSelectorFromString("accessibilityFrame")) ? (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero : .zero
@@ -84,9 +86,19 @@ private struct Drawn {
     var headings: [String] { all("AXHeading").map(\.text) }
     var buttons: Set<String> { Set(all("AXButton").map(\.label)) }
     func button(_ label: String) -> Element? { all("AXButton").first { $0.label == label } }
-    /// Nothing drawn reaches past the panel's edge.
+    /// Nothing drawn reaches past the panel's edge. In a short-display picture (S-53) a line the scroll area cuts off
+    /// may run past it, but only inside the scroll area: never over the footer, the heading or the edge.
     var fits: Bool {
-        elements.allSatisfy { $0.frame.minX >= -0.5 && $0.frame.maxX <= size.width + 0.5 && $0.frame.minY >= -0.5 && $0.frame.maxY <= size.height + 0.5 }
+        let panel = NSRect(origin: .zero, size: size).insetBy(dx: -0.5, dy: -0.5)
+        let area = elements.first { $0.role == "AXScrollArea" }?.frame.insetBy(dx: -0.5, dy: -0.5)
+        return elements.allSatisfy { element in
+            let frame = element.frame
+            guard frame.minX >= panel.minX && frame.maxX <= panel.maxX else { return false }
+            if frame.minY >= panel.minY && frame.maxY <= panel.maxY { return true }
+            // Past the panel's top or bottom only as scrolled content: within the scroll area's width and cut by its edge.
+            guard let area else { return false }
+            return frame.minX >= area.minX && frame.maxX <= area.maxX && (frame.minY < area.minY || frame.maxY > area.maxY)
+        }
     }
 }
 
@@ -1257,7 +1269,8 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
 
     @Test func theMenuIs290PointsWideAndEndsInOneFooter() async throws {
         #expect(MenuFooter.width == 290)
-        let menus = InterfaceReview.states.filter { [.menu, .service].contains($0.kind) }
+        // The short-display states hold this footer too; their scrolling is tested on its own (S-53).
+        let menus = InterfaceReview.states.filter { [.menu, .service].contains($0.kind) && !$0.fixture.hasPrefix(ShortDisplay.prefix) }
         #expect(menus.count == ReviewKind.menu.names.count + ServiceMenuFixture.names.count)
         for state in menus {
             // What the footer must say of the Studio: the fixture menu has no service, so it is never paired.
@@ -1744,5 +1757,181 @@ extension InterfaceStateTests {
         #expect(AttemptDetailView.summary(failed.report, language: "de") == "3 Tests ausgeführt · 2 bestanden · 1 fehlgeschlagen")
         #expect(AttemptDetailView.summary(failed.report, language: "es") == "3 pruebas ejecutadas · 2 superadas · 1 fallida")
         #expect(AttemptDetailView.count("%lld tests run", 0, "fr") == "0 test exécuté" && AttemptDetailView.count("%lld tests run", 1, "en") == "1 test run")
+    }
+}
+
+/// A menu or Settings window hosted in its own offscreen window at the height it asks for, read as an assistive client
+/// reads it (S-53). Nothing is ordered on screen and the pointer is never moved.
+@MainActor private final class ShortHost {
+    let hosting: NSHostingView<AnyView>
+    let window: NSWindow
+    init<V: View>(_ view: V, width: CGFloat) {
+        hosting = NSHostingView(rootView: AnyView(view))
+        let height = ceil(hosting.fittingSize.height)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        hosting.layoutSubtreeIfNeeded()
+    }
+    func close() { window.contentView = nil; window.close() }
+    var size: NSSize { hosting.frame.size }
+    /// What it says, without the scroll area and its bars, which carry no words.
+    var said: [Element] { Reader.elements(hosting).filter { !["AXScrollArea", "AXScrollBar", "AXImage", "AXValueIndicator"].contains($0.role) } }
+    var scrollArea: Element? { Reader.elements(hosting).first { $0.role == "AXScrollArea" } }
+    private func scrollViews(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews) }
+    var scrollView: NSScrollView? { scrollViews(hosting).first }
+    /// Scrolls the body to its end, as a person does with the wheel or the scroll bar.
+    func scrollToEnd() async throws {
+        let scroll = try #require(scrollView)
+        let document = try #require(scroll.documentView)
+        let bottom = document.isFlipped ? max(0, document.frame.height - scroll.contentView.bounds.height) : 0
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom)); scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle()
+    }
+    func settle() async throws { await Task.yield(); try await Task.sleep(for: .milliseconds(60)); hosting.layoutSubtreeIfNeeded() }
+    /// Inside the window, with half a point for rounding.
+    func inside(_ frame: NSRect) -> Bool { frame.minX >= -0.5 && frame.maxX <= size.width + 0.5 && frame.minY >= -0.5 && frame.maxY <= size.height + 0.5 }
+}
+
+extension InterfaceStateTests {
+    /// The menu states S-53 holds to a short display: idle, blocked, transfer, testing, paused testing, draining, stale,
+    /// offline, unpaired and setup, and the replay outcomes the menu shows.
+    @MainActor private func shortMenus() async throws -> [(String, ServiceConnection)] {
+        var menus: [(String, ServiceConnection)] = []
+        for name in ["connected", "connected-blocked", "work-transfer", "work-testing", "work-paused", "work-draining", "connected-stale", "connected-unpaired",
+                     "not-installed", "work-result", "work-stopped", "work-restarted", "work-confirm-stop"] {
+            menus.append((name, try await ServiceMenuFixture.connection(name)))
+        }
+        // Offline: the Studio last heard from this Mac 65 seconds ago, past stale.
+        let base = ReadinessFixture.publication("capabilities")
+        let offline = PreviewServiceTransport(pairing: try PairingFixture.record(mode: "approved").snapshot,
+                                              readiness: .init(report: base.report, event: base.event, controllerContactAgeNanoseconds: 65_000_000_000))
+        let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: .enabled), transport: offline)
+        await connection.refresh()
+        menus.append(("offline", connection))
+        return menus
+    }
+
+    @Test func aShortDisplayScrollsTheMenuToItsLastActionAndKeepsItsFooter() async throws {
+        Reader.switchOn()
+        let budget = ShortDisplay.reviewBudget
+        #expect(MenuFooter.width == 290 && budget == 480)
+        var scrolled: Set<String> = []
+        for language in WorkerStrings.languages {
+            for (name, connection) in try await shortMenus() {
+                let look = "\(name) \(language)"
+                let whole = ShortHost(WorkerServiceMenu(connection: connection, language: language, blockersExpanded: name == "connected-blocked")
+                    .environment(\.shortDisplay, .unlimited), width: MenuFooter.width)
+                let short = ShortHost(WorkerServiceMenu(connection: connection, language: language, blockersExpanded: name == "connected-blocked")
+                    .environment(\.shortDisplay, .budget(budget)), width: MenuFooter.width)
+                defer { whole.close(); short.close() }
+                // A menu that fits keeps its own height, with no space added; one that does not is the budget, never more.
+                if whole.size.height <= budget {
+                    #expect(abs(short.size.height - whole.size.height) <= 1, "\(look): \(short.size.height) for \(whole.size.height)")
+                } else {
+                    #expect(abs(short.size.height - budget) <= 0.5, "\(look): \(short.size.height)")
+                    scrolled.insert(name)
+                }
+                // The same words in the same order: keyboard and VoiceOver order do not change when the body scrolls.
+                let words = whole.said.map(\.description)
+                #expect(!words.isEmpty && short.said.map(\.description) == words, "\(look): \(short.said) against \(whole.said)")
+                // The footer is whole and last: the Studio, Settings… and Quit menu, inside the window at every scroll.
+                let footer = Array(short.said.suffix(3))
+                #expect(footer.map(\.text).suffix(2) == [WorkerStrings.text("Settings…", language), WorkerStrings.text(MenuFooter.quitKey, language)], "\(look): \(footer)")
+                for element in footer { #expect(short.inside(element.frame) && element.frame.height > 4, "\(look): \(element) \(element.frame) in \(short.size)") }
+                guard whole.size.height > budget else { continue }
+                // Scrolled to its end, the body's last line or action is whole above the footer and inside the scroll area.
+                try await short.scrollToEnd()
+                let area = try #require(short.scrollArea?.frame, "\(look): no scroll area")
+                let ended = short.said
+                let last = try #require(ended.dropLast(3).last, "\(look)")
+                #expect(last.text == whole.said.dropLast(3).last?.text, "\(look): \(last)")
+                #expect(last.frame.minY >= area.minY - 0.5 && last.frame.maxY <= area.maxY + 0.5 && last.frame.minY >= ended.suffix(3).map(\.frame.maxY).max()! - 0.5,
+                        "\(look): \(last) \(last.frame) in \(area)")
+                for element in ended.suffix(3) { #expect(short.inside(element.frame), "\(look): \(element) after scrolling") }
+            }
+        }
+        // The short display has to be needed: the tall states scroll in every language, including long German and Japanese.
+        #expect(scrolled.isSuperset(of: ["connected-blocked", "work-confirm-stop"]), "\(scrolled)")
+        #expect(!scrolled.contains("connected"), "the idle menu scrolled")
+    }
+
+    @Test func shortcutsAndFocusWorkWhileTheMenuScrolls() async throws {
+        Reader.switchOn()
+        for language in ["de", "ja"] {
+            let menu = try await ServiceMenuFixture.connection("work-testing")
+            // The testing menu fits 480 points, so it is held to 300 here to make it scroll.
+            let short = ShortHost(WorkerServiceMenu(connection: menu, language: language).environment(\.shortDisplay, .budget(300)), width: MenuFooter.width)
+            defer { short.close() }
+            #expect(short.scrollView != nil && abs(short.size.height - 300) <= 0.5, "\(language): \(short.size)")
+            func key(_ character: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [.command, .shift]) throws -> NSEvent {
+                try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: short.window.windowNumber,
+                                              context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code))
+            }
+            // At the top of the body, Pause new work answers its shortcut though it is scrolled out of view.
+            try #require(short.window.performKeyEquivalent(with: try key("p", 35)), "\(language) pause")
+            for _ in 0..<20 where menu.preview?.replies.isEmpty == true { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(menu.preview?.replies.last?.action == "pause", "\(language)")
+            try await short.settle()
+            // Stop current work now asks, naming the job, and Cancel withdraws it without sending anything.
+            try #require(short.window.performKeyEquivalent(with: try key(".", 47)), "\(language) stop")
+            try await short.settle()
+            #expect(menu.stopConfirmation?.work.title == ServiceMenuFixture.busyWork && menu.preview?.replies.count == 1, "\(language)")
+            let asked = short.said
+            #expect(asked.contains { $0.text == WorkerStrings.text("Cancel", language) } && asked.contains { $0.text.hasPrefix(WorkerStrings.text("Stop now", language)) }, "\(language): \(asked)")
+            try #require(short.window.performKeyEquivalent(with: try key("\u{1b}", 53, [])), "\(language) cancel")
+            try await short.settle()
+            #expect(menu.stopConfirmation == nil && menu.preview?.replies.count == 1, "\(language)")
+            // Back to the Stop menu, in the order it had, and the footer still whole.
+            let after = short.said
+            #expect(after.contains { $0.role == "AXMenuButton" && $0.text == WorkerStrings.text("Stop…", language) && $0.enabled }, "\(language): \(after)")
+            for element in after.suffix(3) { #expect(short.inside(element.frame), "\(language): \(element)") }
+        }
+    }
+
+    @Test func shortSettingsScrollsToItsLastActionsAndTheIdleMenuKeepsItsSize() async throws {
+        Reader.switchOn()
+        let budget = ShortDisplay.reviewBudget
+        for language in WorkerStrings.languages {
+            for name in ["connected", "unpaired", "not-installed"] {
+                let connection = try await SettingsFixture.connection(name)
+                let whole = ShortHost(WorkerSettingsView(connection: connection, language: language).environment(\.shortDisplay, .unlimited), width: 440)
+                let short = ShortHost(WorkerSettingsView(connection: connection, language: language).environment(\.shortDisplay, .budget(budget)), width: 440)
+                defer { whole.close(); short.close() }
+                let look = "settings \(name) \(language)"
+                #expect(short.said.map(\.description) == whole.said.map(\.description), "\(look)")
+                #expect(abs(short.size.height - min(budget, whole.size.height)) <= 1, "\(look): \(short.size.height) for \(whole.size.height)")
+                guard whole.size.height > budget else { continue }
+                try await short.scrollToEnd()
+                // Its last action, Stop idle service, is whole inside the window once scrolled.
+                let last = try #require(short.said.last, "\(look)")
+                #expect(last.role == "AXButton" && last.text == WorkerStrings.text("Stop idle service", language) && short.inside(last.frame), "\(look): \(last) \(last.frame)")
+            }
+        }
+        // The real app's budget is the screen's room under the menu bar, never under the floor.
+        #expect(ShortDisplay.fit(900) == 888 && ShortDisplay.fit(900, chrome: ShortDisplay.windowChrome) == 848 && ShortDisplay.fit(100) == ShortDisplay.minimum)
+        #expect(ShortDisplay.unlimited.points() == nil && ShortDisplay.budget(480).points(chrome: 40) == 480)
+        // The review names: short-<fixture> at the review budget, -end scrolled to the end; anything else is itself.
+        #expect(ShortDisplay.fixture("short-work-testing-end") == ("work-testing", .budget(480), true) as (String, ShortDisplay, Bool))
+        #expect(ShortDisplay.fixture("short-connected").base == "connected" && ShortDisplay.fixture("short-connected").end == false)
+        #expect(ShortDisplay.fixture("work-testing").height == .unlimited)
+        #expect(ServiceMenuFixture.shortNames.allSatisfy { ServiceMenuFixture.names.contains(ShortDisplay.fixture($0).base) && ServiceMenuFixture.accepts($0) })
+        #expect(SettingsFixture.shortNames.allSatisfy { SettingsFixture.names.contains(ShortDisplay.fixture($0).base) && SettingsFixture.accepts($0) })
+        #expect(!ServiceMenuFixture.accepts("short-nothing") && !SettingsFixture.accepts("short-"))
+        // Drawn by the launcher: the idle menu at the budget is the same picture size as without one; the tall menu
+        // and Settings are held to the budget under their fixture heading.
+        let idle = try await draw(state("service-connected"), in: scratch), shortIdle = try await draw(state("service-short-connected"), in: scratch)
+        #expect(idle.size == shortIdle.size && idle.texts == shortIdle.texts.filter { !$0.isEmpty }, "\(idle.size) \(shortIdle.size)")
+        for stem in ["service-short-work-testing", "service-short-work-confirm-stop", "service-short-work-confirm-stop-end", "service-short-connected-blocked-end",
+                     "settings-short-connected", "settings-short-connected-end"] {
+            for language in ["en", "de", "ja"] {
+                let drawn = try await draw(state(stem), language: language, in: scratch)
+                // The testing menu fits and keeps its size; the others are held to the budget under the fixture's own lines.
+                let held = stem != "service-short-work-testing"
+                #expect(drawn.size.height <= budget + 80 && (!held || drawn.size.height >= budget) && drawn.fits, "\(stem) \(language): \(drawn.size)")
+                #expect(drawn.texts.contains(WorkerStrings.text(stem.hasPrefix("settings") ? "Stop idle service" : MenuFooter.quitKey, language)), "\(stem) \(language)")
+            }
+        }
     }
 }

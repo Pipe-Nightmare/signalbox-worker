@@ -353,6 +353,18 @@ struct WorkerServiceMenu: View {
         }
     }
     var body: some View {
+        // On a short display everything above the footer scrolls and the footer stays (S-53).
+        ShortDisplayColumn {
+            menuBody.padding([.horizontal, .top], 20).padding(.bottom, 12)
+        } footer: {
+            // No Refresh service: the menu bar asks every five seconds. The footer names the paired Studio, then
+            // Settings… and Quit menu, which says the service keeps running (S-24, S-51).
+            MenuFooter(studio: MenuFooter.studio(connection.pairing, language: language), language: language)
+                .padding([.horizontal, .bottom], 20)
+        }.frame(width: MenuFooter.width, alignment: .leading)
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
+    }
+    private var menuBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             // This Mac's name and its one status lead (S-18), then the job in hand, the one simulator place and
             // whether new work may start, each said once (S-47).
@@ -417,10 +429,6 @@ struct WorkerServiceMenu: View {
             if connection.registration == .unavailable {
                 Button(text("Install service")) { Task { await connection.install() } }
             }
-            // No Refresh service: the menu bar asks every five seconds. The footer names the paired Studio, then
-            // Settings… and Quit menu, which says the service keeps running (S-24, S-51).
-            MenuFooter(studio: MenuFooter.studio(connection.pairing, language: language), language: language)
-        }.padding(20).frame(width: MenuFooter.width, alignment: .leading)
-            .foregroundStyle(Palette.text.color).background(Palette.surface.color)
+        }
     }
 }

@@ -57,8 +57,8 @@ struct WorkerOptions: Equatable {
                     throw Invalid.arguments
                 }
                 result.placeSample = sample
-            case "--service-fixture": guard ServiceMenuFixture.names.contains(value) else { throw Invalid.arguments }; result.serviceFixture = value
-            case "--settings-fixture": guard SettingsFixture.names.contains(value) else { throw Invalid.arguments }; result.settingsFixture = value
+            case "--service-fixture": guard ServiceMenuFixture.accepts(value) else { throw Invalid.arguments }; result.serviceFixture = value
+            case "--settings-fixture": guard SettingsFixture.accepts(value) else { throw Invalid.arguments }; result.settingsFixture = value
             case "--review-plan": guard value == "tsv" else { throw Invalid.arguments }; result.reviewPlan = true
             case "--pairing-fixture": guard PairingFixture.modes.contains(value) else { throw Invalid.arguments }; result.pairingFixture = value
             case "--fixture": guard ReviewKind.menu.names.contains(value) else { throw Invalid.arguments }; result.fixture = value
@@ -206,7 +206,8 @@ struct WorkerOptions: Equatable {
     @MainActor func exportAll() async throws {
         if let capture, let name = settingsFixture {
             let connection = try await SettingsFixture.connection(name)
-            try NativeSettingsCapture.png(connection: connection, language: language, dark: dark).write(to: URL(fileURLWithPath: capture))
+            let short = ShortDisplay.fixture(name)
+            try NativeSettingsCapture.png(connection: connection, language: language, dark: dark, height: short.height, end: short.end).write(to: URL(fileURLWithPath: capture))
             if let stateOutput {
                 let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 try encoder.encode(SettingsFixture.record(name, connection)).write(to: URL(fileURLWithPath: stateOutput))
@@ -215,7 +216,10 @@ struct WorkerOptions: Equatable {
         }
         guard let capture, let name = serviceFixture else { try export(); return }
         let connection = try await ServiceMenuFixture.connection(name)
-        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(name), simulateEnabled: name == "connected-ready", sample: placeSample)
+        // A short-display review state draws its fixture held to the review budget (S-53).
+        let short = ShortDisplay.fixture(name)
+        try NativeServiceMenuCapture.png(connection: connection, language: language, dark: dark, blockersExpanded: ServiceMenuFixture.drawnOpen(short.base),
+                                         simulateEnabled: short.base == "connected-ready", sample: placeSample, height: short.height, end: short.end)
             .write(to: URL(fileURLWithPath: capture))
         if let stateOutput {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

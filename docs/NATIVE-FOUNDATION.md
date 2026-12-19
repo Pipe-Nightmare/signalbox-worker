@@ -278,3 +278,12 @@ The signed snapshot includes the active attempt and drain holds. The two
 service owns its final stop. Admission and evidence settle before that stop
 can succeed. The existing Settings action still stops an idle service.
 No project membership, signing, entitlement, pin or opt-in changed.
+## S-53 short-display handoff
+W3 held W0 serially at `7351cb1cef4da0f1cf3e9be65ce069516bddf527`, the only worker live in the repository.
+The shared paths touched are `Apps/Worker/WorkerApp.swift` (the fixture options accept the short-display
+review names and the export passes their height), `WorkerServiceMenu` in `Apps/Worker/ServiceConnection.swift`,
+`Apps/Worker/WorkerMenu.swift` (the new `ShortDisplay` budget and `ShortDisplayColumn` beside `MenuFooter`),
+`Apps/Worker/InterfaceReview.swift` (`NativeServiceMenuCapture`, the short names and their review states),
+`docs/REVIEW.md` and `docs/ACCEPTANCE.md`. W3's own `Apps/Worker/WorkerSettingsView.swift` and
+`Tests/WorkerAppTests/InterfaceStateTests.swift` and `SettingsTests.swift` (its reader skips the scroll area) change too. No Swift file, string, colour set, exporter,
+launcher, signing, entitlement, pin or project membership changed. The Core pin is unchanged.
