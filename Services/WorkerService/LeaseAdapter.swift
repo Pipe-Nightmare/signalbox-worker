@@ -550,20 +550,10 @@ struct OwnerEnrolment: Sendable {
         return data + Data([10])
     }
 
-    /// Whole or not at all: a private temporary file beside the record, synced, then renamed over it.
-    /// A stopped write leaves only its own uniquely named temporary file.
-    static func put(_ directory: Int32, _ name: String, _ data: Data) throws {
-        let temporary = "." + name + "." + UUID().uuidString + ".new"
-        let fd = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw Refusal.storage }
-        let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, data.count) }
-        let synced = fchmod(fd, 0o600) == 0 && fsync(fd) == 0
-        close(fd)
-        guard written == data.count, synced, renameat(directory, temporary, directory, name) == 0 else {
-            unlinkat(directory, temporary, 0)
-            throw Refusal.storage
-        }
-        _ = fsync(directory)
+    /// Whole or not at all: a private temporary file beside the record, flushed through to the drive, renamed
+    /// over it, then the folder flushed (B-38). A stopped write leaves only its own uniquely named temporary file.
+    static func put(_ directory: Int32, _ name: String, _ data: Data, durable: DurableFile = .system) throws {
+        guard durable.replace(in: directory, name, temporary: "." + name + "." + UUID().uuidString + ".new", with: data) else { throw Refusal.storage }
     }
 }
 

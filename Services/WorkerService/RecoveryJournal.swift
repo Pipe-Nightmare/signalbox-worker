@@ -125,15 +125,17 @@ final class RecoveryJournal: @unchecked Sendable {
     private let lock = NSLock()
     /// Held on the lock file for this instance's lifetime, and let go with it.
     private let ownership: LifetimeLock
+    private let durable: DurableFile
 
     /// `directory` must already be a canonical, private directory of this user. Throws `storage` when it is
     /// not, or when another lifetime of this service still holds it.
-    init(directory: URL, attemptLimit: Int = RecoveryJournal.attemptLimit, receiptBytes: Int = EvidenceLimits().headerBytes) throws {
+    init(directory: URL, attemptLimit: Int = RecoveryJournal.attemptLimit, receiptBytes: Int = EvidenceLimits().headerBytes,
+         durable: DurableFile = .system) throws {
         let path = directory.path
         var info = stat()
         guard ArtifactTree.canonical(path) == path, ArtifactTree.isOwnedDirectory(path), lstat(path, &info) == 0, info.st_mode & 0o077 == 0
         else { throw JournalFailure.storage }
-        self.directory = path; self.attemptLimit = attemptLimit; self.receiptBytes = receiptBytes
+        self.directory = path; self.attemptLimit = attemptLimit; self.receiptBytes = receiptBytes; self.durable = durable
         guard let held = try? LifetimeLock(path + "/" + Self.lockName, O_RDWR | O_CREAT) else { throw JournalFailure.storage }
         ownership = held
     }
@@ -166,23 +168,15 @@ final class RecoveryJournal: @unchecked Sendable {
         guard let bytes = try? encoder.encode(record) else { throw JournalFailure.storage }
         guard bytes.count <= Self.maximumBytes else { throw JournalFailure.full }
         lock.lock(); defer { lock.unlock() }
-        let temporary = directory + "/." + Self.fileName + "." + UUID().uuidString
-        guard Self.create(temporary, bytes) else { unlink(temporary); throw JournalFailure.storage }
-        guard rename(temporary, directory + "/" + Self.fileName) == 0 else { unlink(temporary); throw JournalFailure.storage }
+        guard replace(Self.fileName, temporary: "." + Self.fileName + "." + UUID().uuidString, with: bytes) else { throw JournalFailure.storage }
     }
 
-    private static func create(_ path: String, _ bytes: Data) -> Bool {
-        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { return false }
-        defer { close(descriptor) }
-        var offset = 0
-        while offset < bytes.count {
-            let count = bytes.withUnsafeBytes { write(descriptor, $0.baseAddress! + offset, bytes.count - offset) }
-            if count < 0, errno == EINTR { continue }
-            guard count > 0 else { return false }
-            offset += count
-        }
-        return fsync(descriptor) == 0
+    /// Whole and flushed through to the drive, its folder too, or not at all (B-38).
+    private func replace(_ name: String, temporary: String, with bytes: Data) -> Bool {
+        let folder = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard folder >= 0 else { return false }
+        defer { close(folder) }
+        return durable.replace(in: folder, name, temporary: temporary, with: bytes)
     }
 
     private func receiptPath(_ reference: String) -> String? {
@@ -199,8 +193,7 @@ final class RecoveryJournal: @unchecked Sendable {
             guard isPrivateFile(path), (try? ArtifactTree.bytes(path, limit: receiptBytes)) == header else { throw JournalFailure.storage }
             return
         }
-        let temporary = directory + "/.receipt." + UUID().uuidString
-        guard Self.create(temporary, header), rename(temporary, path) == 0 else { unlink(temporary); throw JournalFailure.storage }
+        guard replace((path as NSString).lastPathComponent, temporary: ".receipt." + UUID().uuidString, with: header) else { throw JournalFailure.storage }
     }
 
     /// A kept receipt's bytes, only when they still hash to the name they were kept under.
