@@ -20,24 +20,16 @@ struct WorkerStorage: Sendable {
         .init(cache: cache?.path, arena: arena?.path, evidence: evidence?.path)
     }
 
-    /// The working folder's name beneath the internal arena root.
     static let arenaName = "signalbox-worker"
-    /// Where the verifier's execution adapter accepts a working folder, relative to the home folder
-    /// (claude-config `UnitExecutionHost.swift`, `ownedUnitDirectory(_:internalArena:)`): canonical, private,
-    /// strictly beneath this root and on the home folder's own volume. The pinned adapter refuses any other
-    /// folder as `roots` before a test starts, whatever its permissions (B-22).
-    static let internalArenaRoot = ["Build.noindex", "DerivedData", "adhoc"]
 
-    /// `home` is the folder the adapter measures from: always the real one, except in tests.
-    init(buildDrive: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive"),
-         home: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        arena = Self.arena(home: home)
+    init(buildDrive: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive")) {
         guard let path = ArtifactTree.canonical(buildDrive.path), path != "/",
               ArtifactTree.isOwnedDirectory(path) else {
-            cache = nil; journal = nil; evidence = nil
+            arena = nil; cache = nil; journal = nil; evidence = nil
             return
         }
         let drive = URL(fileURLWithPath: path, isDirectory: true)
+        arena = Self.arena(drive: drive)
         let service = Self.child("SignalboxWorker", under: drive, role: "service")
         cache = Self.child("cache", under: service, role: "cache")
         journal = Self.child("journal", under: service, role: "journal")
@@ -45,16 +37,15 @@ struct WorkerStorage: Sendable {
         evidence = Self.child("SignalboxWorker", under: shared, role: "evidence")
     }
 
-    /// The working folder: `signalbox-worker` beneath the internal arena root, created private. Each level
-    /// is reached without following a link and must be this user's, and the folder must be on the home
-    /// folder's volume, so the path handed to the adapter is the canonical one it checks. A missing level is
-    /// made as an ordinary folder of this user; an existing one is never changed. Nil when any of that fails.
-    static func arena(home: URL, name: String = WorkerStorage.arenaName) -> URL? {
-        guard let path = ArtifactTree.canonical(home.path), path != "/", path == home.standardizedFileURL.path else { return nil }
-        var homeInfo = stat()
-        guard stat(path, &homeInfo) == 0 else { return nil }
+    /// The pinned executor accepts only canonical children of BuildDrive/DerivedData/adhoc
+    /// on that volume. Resolve the drive link once in init, never follow links below it.
+    static func arena(drive: URL, name: String = WorkerStorage.arenaName) -> URL? {
+        let path = drive.path
+        guard path != "/", ArtifactTree.canonical(path) == path, ArtifactTree.isOwnedDirectory(path) else { return nil }
+        var driveInfo = stat()
+        guard stat(path, &driveInfo) == 0 else { return nil }
         var parent = URL(fileURLWithPath: path, isDirectory: true)
-        for level in internalArenaRoot {
+        for level in ["DerivedData", "adhoc"] {
             let base = open(parent.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
             guard base >= 0 else { return nil }
             defer { close(base) }
@@ -63,12 +54,12 @@ struct WorkerStorage: Sendable {
             guard fd >= 0 else { return nil }
             defer { close(fd) }
             var info = stat()
-            guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_dev == homeInfo.st_dev else { return nil }
+            guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_dev == driveInfo.st_dev else { return nil }
             parent.appendPathComponent(level, isDirectory: true)
         }
         guard let arena = child(name, under: parent, role: "arena") else { return nil }
         var info = stat()
-        guard lstat(arena.path, &info) == 0, info.st_dev == homeInfo.st_dev, ArtifactTree.canonical(arena.path) == arena.path else { return nil }
+        guard lstat(arena.path, &info) == 0, info.st_dev == driveInfo.st_dev, ArtifactTree.canonical(arena.path) == arena.path else { return nil }
         return arena
     }
 

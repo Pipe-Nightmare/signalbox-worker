@@ -174,7 +174,7 @@ Dependency identities for this checklist:
 | Dependency | Identity |
 |---|---|
 | Core attempt, result and artifact contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` |
-| Execution adapter | `claude-config` `8980eb8986f345fbf4f10a272e82b7bc41b8f12e`, `scripts/worker-unit-executor.py`, SHA-256 `9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910` (contract `verifier-unit-executor-v3` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
+| Execution adapter | `claude-config` `1266f525ac03089b3f5751babb68ba95ff7216d3`, `scripts/worker-unit-executor.py`, SHA-256 `86b5ef67d0de9f4af084f33ca43cf075ef742b7251c151c32d1b8f44ac2ec0e4` (contract `verifier-unit-executor-v3` over `UnitExecutor`, result `verifier-unit-execution-v1`). Not linked into the Worker: started as a child process pinned by that digest (D-05). |
 | Adapter binding | Constructed, never run against the real adapter. `UnitExecutorChild` conforms to the execution seam and is tested with the adapter's own recorded dialogues and a stand-in child. Nothing in the service constructs it. |
 | Adapter on the host | Not created. The pinned script is not in the active tooling checkout on any host, and no host has run its `prepare` step, so on a real Mac today the adapter is unavailable. |
 | Order contract | S-35 still needs to wire the authenticated order. The paired route refuses `executePartition`. |
