@@ -95,10 +95,8 @@ private struct PermissionBench {
 }
 
 extension WorkerStorage {
-    /// Storage for a test: the drive itself stands in for the home folder, so the working folder is made
-    /// beneath it and no test writes into this Mac's own arena root.
     static func scratch(_ drive: URL) -> WorkerStorage {
-        WorkerStorage(buildDrive: drive, home: ArtifactTree.canonical(drive.path).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? drive)
+        WorkerStorage(buildDrive: drive)
     }
 }
 
@@ -181,6 +179,7 @@ struct ServiceLifecycleTests {
         let roots = [storage.cache, storage.arena, storage.evidence, storage.journal].compactMap { $0?.path }
         #expect(Set(roots).count == 4)
         #expect(roots.allSatisfy { $0.hasPrefix(scratch.drive.path + "/") })
+        #expect(storage.arena?.path == scratch.drive.path + "/DerivedData/adhoc/signalbox-worker")
         let journal = try #require(storage.journal)
         let recovery = try RecoveryJournal(directory: journal)
         #expect(try recovery.load() == nil)
@@ -230,6 +229,11 @@ struct ServiceLifecycleTests {
         #expect(refused.cache == nil && refused.evidence == nil && refused.journal == nil && refused.arena != nil)
         #expect(try fm.contentsOfDirectory(atPath: foreign.path).isEmpty)
 
+        let redirected = scratch.root.appendingPathComponent("redirected")
+        try fm.createDirectory(at: redirected, withIntermediateDirectories: false)
+        try fm.createSymbolicLink(at: redirected.appendingPathComponent("DerivedData"), withDestinationURL: sibling)
+        #expect(WorkerStorage.scratch(redirected).arena == nil)
+
         let other = scratch.root.appendingPathComponent("another")
         try fm.createDirectory(at: other, withIntermediateDirectories: false)
         let owned = WorkerStorage.scratch(other)
@@ -252,11 +256,11 @@ struct ServiceLifecycleTests {
     /// asked. The folder `WorkerStorage.arena` now selects passes that check, and the adapter goes on to ask
     /// the owner for the run, which this owner declines.
     @Test(.enabled(if: PinnedAdapter.installed)) @MainActor func theWorkingFolderIsOneThePinnedAdapterAccepts() throws {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let path = try #require(ArtifactTree.canonical(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("BuildDrive").path))
         let name = "signalbox-worker-test-" + UUID().uuidString.lowercased()
-        let arena = try #require(WorkerStorage.arena(home: home, name: name), "no internal arena root on this Mac")
+        let arena = try #require(WorkerStorage.arena(drive: URL(fileURLWithPath: path), name: name), "no BuildDrive arena root on this Mac")
         defer { ArtifactTree.remove(arena.path) }
-        #expect(arena.path == home.path + "/Build.noindex/DerivedData/adhoc/" + name)
+        #expect(arena.path == path + "/DerivedData/adhoc/" + name)
         var info = stat()
         #expect(lstat(arena.path, &info) == 0 && info.st_mode & 0o777 == 0o700 && info.st_uid == getuid())
         let scratch = try StorageScratch()

@@ -148,13 +148,16 @@ changes nothing it reported: a failed test stays failed.
 | | |
 |---|---|
 | File | `claude-config` `scripts/worker-unit-executor.py` |
-| SHA-256 | `9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910` |
-| Revision | `8980eb8986f345fbf4f10a272e82b7bc41b8f12e` |
+| SHA-256 | `86b5ef67d0de9f4af084f33ca43cf075ef742b7251c151c32d1b8f44ac2ec0e4` |
+| Revision | `1266f525ac03089b3f5751babb68ba95ff7216d3` |
 | Contract | `verifier-unit-executor-v3`, in that repository's `scripts/PreparedArtifacts/README.md`, "Command-line front for a pinned child process" |
 
 The reviewed 12-file closure at this revision has SHA-256
-`ef5bd1d14b2996b03c5393c992901c21ea4e9b280f4a95706250606f73de0c9e`.
-The pin moved again on 2026-12-17 (B-29) from `6f032aeb…` (revision `9ac17a2`, closure
+`04a387811e0b28473101556a4bc2512ff402643ea91ee89a3ae7a986ec5211a7`.
+On 2026-12-20 (B-39) the pin moved from `9b10a65a…` (revision `8980eb8`, closure
+`ef5bd1d1…`). Only `UnitExecutionHost.swift` changed in the closure. It now checks
+the resolved BuildDrive and its volume. All seven recorded dialogues are byte-identical.
+The pin previously moved on 2026-12-17 (B-29) from `6f032aeb…` (revision `9ac17a2`, closure
 `c70fa34a…`), when `claude-config` B-124 made the adapter ask the lease one question at a time and,
 while the test runs, only a full second after the last answer. Only `UnitExecution.swift` changed.
 The Worker's 30 s limit on one lease answer (`LeaseChild.exchangeLimit`) is unchanged.

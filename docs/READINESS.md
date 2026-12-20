@@ -54,8 +54,8 @@ The production Control counterpart, real two-host authentication/source binding 
 After the canonical native gate, use a new absolute PNG/JSON path:
 
 ```sh
-SIGNALBOX_WORKER_ARENA="$HOME/Build.noindex/DerivedData/adhoc/signalbox-worker-s04-resume1" ./tools/run-worker.sh --built --readiness-fixture power-loss --capture "$HOME/BuildDrive/evidence/new-power.png" --state "$HOME/BuildDrive/evidence/new-power.json"
-SIGNALBOX_WORKER_ARENA="$HOME/Build.noindex/DerivedData/adhoc/signalbox-worker-s04-resume1" ./tools/run-worker.sh --built --readiness-observation local --capture "$HOME/BuildDrive/evidence/new-local.png" --state "$HOME/BuildDrive/evidence/new-local.json"
+SIGNALBOX_WORKER_ARENA="$HOME/BuildDrive/DerivedData/adhoc/signalbox-worker-s04-resume1" ./tools/run-worker.sh --built --readiness-fixture power-loss --capture "$HOME/BuildDrive/evidence/new-power.png" --state "$HOME/BuildDrive/evidence/new-power.json"
+SIGNALBOX_WORKER_ARENA="$HOME/BuildDrive/DerivedData/adhoc/signalbox-worker-s04-resume1" ./tools/run-worker.sh --built --readiness-observation local --capture "$HOME/BuildDrive/evidence/new-local.png" --state "$HOME/BuildDrive/evidence/new-local.json"
 ```
 
 For development against the exact landed owned tooling checkout, local observation alone accepts `--readiness-tool-root /absolute/owned/tooling/root`. This explicit seam does not activate the default backend. It is refused outside local observation. Default/injected output must remain separately labelled in evidence.
