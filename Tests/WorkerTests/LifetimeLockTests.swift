@@ -121,17 +121,17 @@ private final class HalfMadeChild: @unchecked Sendable {
         try child.hold()
         // Still one owner at a time, whatever a child is doing.
         #expect(first != nil)
-        #expect(throws: JournalFailure.storage) { try RecoveryJournal(directory: directory) }
+        #expect(throws: JournalFailure.locked) { try RecoveryJournal(directory: directory) }
         first = nil
         // The owner has gone and the child has not. The next lifetime gets the journal, not "held by another".
         let again = try? RecoveryJournal(directory: directory)
         #expect(again != nil, "the journal's lock outlived its owner while a child was being started")
         #expect(!child.hasLeft, "the child was not half made when the journal was reopened, so this showed nothing")
         // And it is the new owner's alone.
-        #expect(throws: JournalFailure.storage) { try RecoveryJournal(directory: directory) }
+        #expect(throws: JournalFailure.locked) { try RecoveryJournal(directory: directory) }
         child.release()
         #expect(child.hasLeft)
-        #expect(throws: JournalFailure.storage) { try RecoveryJournal(directory: directory) }
+        #expect(throws: JournalFailure.locked) { try RecoveryJournal(directory: directory) }
     }
 
     @Test func anArtifactCacheClosedWhileAChildIsStillBeingStartedIsOpenedAgainAtOnce() throws {
@@ -171,7 +171,7 @@ private final class HalfMadeChild: @unchecked Sendable {
         // At least four hundred reopenings, and no fewer than two hundred children started beside them.
         while cycles < 400 || started.value < 200, Date() < until {
             do { _ = try RecoveryJournal(directory: directory) }
-            catch JournalFailure.storage { refused += 1 }
+            catch JournalFailure.locked { refused += 1 }
             catch { other += 1 }
             cycles += 1
         }

@@ -882,7 +882,7 @@ private final class LifetimeBackend: LeaseBackend, @unchecked Sendable {
         do {
             let first = try supervisor(fresh)
             #expect(first.journalState == .current && names(fresh) == ["recovery.json", "recovery.lock"])
-            #expect(throws: JournalFailure.storage) { try RecoveryJournal(directory: url(fresh)) }
+            #expect(throws: JournalFailure.locked) { try RecoveryJournal(directory: url(fresh)) }
             #expect(first.begin(attempt, binding: binding, manifestDigest: digest) == nil)
             first.note(Fixture.recordedProcess, for: attempt); first.note(Fixture.recordedProcess, for: attempt)
             #expect(first.journaled.first?.processes == [Fixture.recordedProcess])

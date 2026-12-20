@@ -170,6 +170,10 @@ enum InterfaceReview {
         .init(family: .failedAttempt, kind: .recovery, fixture: "quarantined", shows: "A test process would not stop: the fence and that the result cannot count come first, then one count line, the receipt withheld and cleanup not confirmed; capacity quarantined, the reservation held and a new order refused."),
         .init(family: .longTitles, kind: .menu, fixture: "long-title", shows: "A very long supplied title, shown in full on several lines."),
         .init(family: .storagePermission, kind: .service, fixture: "approval-required", shows: "The real menu while macOS still needs the person to allow the background service: Setup, the first step current and its Open Login Items button."),
+        .init(family: .storagePermission, kind: .service, fixture: "connected-recovery-folder", shows: "A paired Mac whose service could not start recovery because the recovery record's folder is missing or not private: Service problem, Recovery could not start, the reason, and that no new work starts until the folder is this user's own and the service restarts. No button."),
+        .init(family: .storagePermission, kind: .service, fixture: "connected-recovery-locked", shows: "The same when another copy of the service holds the recovery record: the reason, and to log out and back in or restart this Mac so one copy starts alone. No button."),
+        .init(family: .storagePermission, kind: .service, fixture: "connected-recovery-unreadable", shows: "The same when the recovery record is there but cannot be read: the reason, and that it does not clear by itself, its owner can set it aside and start fresh at the cost of what it recorded, and the recovery guide says how. No button."),
+        .init(family: .storagePermission, kind: .service, fixture: "connected-recovery-unknown", shows: "The same when the service gives a reason this menu does not know: Recovery could not start, that, and to restart the service. No button."),
         .init(family: .storagePermission, kind: .artifact, fixture: "corrupt", shows: "An artifact refused because its content does not match what was declared; nothing is cached."),
         .init(family: .storagePermission, kind: .artifact, fixture: "escape", shows: "An artifact refused because a link points outside the package; the refused path is named."),
         .init(family: .storagePermission, kind: .artifact, fixture: "toolchain", shows: "An artifact refused because it was built with a different Xcode."),
@@ -299,6 +303,7 @@ enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
                         "connected-pending", "connected-refused", "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused",
                         "connected-awaiting", "connected-awaiting-blocked",
+                        "connected-recovery-folder", "connected-recovery-locked", "connected-recovery-unreadable", "connected-recovery-unknown",
                         "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
                         "work-confirm-stop", "work-stop-changed"]
     struct Record: Codable {
@@ -329,6 +334,7 @@ enum ServiceMenuFixture {
         case "connected", "connected-no-identity", "connected-unpaired", "connected-pending", "connected-refused",
              "connected-busy", "connected-lease-unknown", "connected-blocked",
              "connected-stale", "connected-ready", "connected-paused", "connected-awaiting", "connected-awaiting-blocked",
+             "connected-recovery-folder", "connected-recovery-locked", "connected-recovery-unreadable", "connected-recovery-unknown",
              "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
              "work-confirm-stop", "work-stop-changed": .enabled
         default: nil
@@ -362,6 +368,9 @@ enum ServiceMenuFixture {
         }
         // A linked service that says it takes new work, before the Studio has sent job requirements (S-54).
         if name.hasPrefix("connected-awaiting") { preview.value.mode = .accepting; preview.value.recorded = true }
+        // A service whose recovery could not start (B-37): no authority, so it reports no mode, no attempt and no work,
+        // only why. Its readiness is the eligible fixture's, as a service with no recovery still observes this Mac.
+        if let problem = recoveryProblem(name) { preview.value.recoveryProblem = problem }
         let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration), transport: preview)
         await connection.refresh()
         if name == "work-draining" { await connection.request(.stopAfterCurrentWork) }
@@ -389,6 +398,11 @@ enum ServiceMenuFixture {
         case "connected-pending", "connected-refused": "pending"
         default: "approved"
         }
+    }
+    /// The reason a recovery fixture's service gives, named by the fixture's last word.
+    static func recoveryProblem(_ name: String) -> RecoveryProblem? {
+        guard name.hasPrefix("connected-recovery-") else { return nil }
+        return RecoveryProblem(rawValue: String(name.dropFirst("connected-recovery-".count)))
     }
     /// The job the busy menu's simulator is held by, as a service would report it (S-20). A supplied title, never translated.
     static let busyWork = "Supplied job — unit partition 1 of 2"

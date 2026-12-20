@@ -164,6 +164,72 @@ The journal fails closed. New work is refused, and the reason shown, when:
 
 Nothing is removed from the journal and nothing rewrites an unreadable one.
 
+## When recovery cannot start
+
+The service opens its journal once, when it starts. If that fails it runs with no
+recovery at all: it takes no work (the Studio is told "Worker recovery unavailable"),
+fences and reconciles nothing, and does not try again until it is restarted. The menu
+shows **Service problem**, then **Recovery could not start** and one of these reasons
+(B-37):
+
+| The menu says | What it means | What to do |
+|---|---|---|
+| The recovery record's folder is missing, or is not private to this user. | `~/BuildDrive`, or `SignalboxWorker/journal` in it, is missing, linked, not this user's, open to others, or a `journal` folder the service did not make (it marks its own). | Make `~/BuildDrive/SignalboxWorker` this user's own folder with no access for others, then restart the service. |
+| Another copy of the Worker service holds the recovery record. | Another lifetime of the service holds the journal's lock. | Log out and back in, or restart the Mac, so one copy starts alone. |
+| The recovery record is there but cannot be read: it is damaged or was written by another version. | `recovery.json` is not a private, single-name regular file of this user, or is not a journal this version wrote. | It does not clear by itself. Set it aside and start fresh, below. |
+| The service did not give a reason this menu knows. | Anything else, such as a reason from a newer service build than this menu. | Restart the service. If it stays, check the folder as in the first row. |
+
+To restart the service, log out and back in, or run
+`launchctl kickstart -k "gui/$(id -u)/com.signalbox.worker.service"`, which ends the
+running service and starts it again. A service with no recovery runs no attempt, but
+an artifact transfer in progress would be cut off.
+
+The app never moves, deletes or rewrites the journal.
+
+### Setting an unreadable journal aside
+
+Do this only when the menu says the record cannot be read. The journal is the folder
+`~/BuildDrive/SignalboxWorker/journal`. It holds `recovery.json`, its lock file
+`recovery.lock`, and one `receipt-<hash>.json` for each receipt kept for the Studio.
+Move the whole folder, so that the receipts stay with the record that lists them, and
+keep it:
+
+```sh
+mv ~/BuildDrive/SignalboxWorker/journal ~/BuildDrive/SignalboxWorker/journal-set-aside-$(date +%Y%m%d-%H%M%S)
+```
+
+A service whose journal could not be read no longer holds its lock, so the move is safe
+while it runs. Then restart the service. It makes a new, empty private `journal` folder
+and starts as a first installation does: it waits for the paired Studio to identify
+itself before it writes a record. Nothing reads the folder you moved.
+
+Starting fresh gives up everything the old journal held:
+
+- **Attempts it recorded are no longer fenced or reconciled.** They are not rebuilt into
+  Core's authority, so none is marked **Worker service restarted**. Their recorded test
+  processes are not looked up or stopped. No release is asked of the lease backend for
+  their reservations, so a reservation an earlier lifetime held is left to the backend
+  alone. Their packages are not referenced again for them in the cache.
+- **Repeats are not recognised.** The new journal knows none of those attempts, so it
+  cannot refuse a repeated order or a second receipt for one of them as a repeat.
+- **Unsent receipts are not sent.** Kept receipts the Studio was not known to hold stay
+  in the moved folder and are never offered again. The evidence they describe stays
+  where it was.
+- **A pause or stop is forgotten.** If new work was paused, or the service was stopping
+  after its current work, the fresh service takes work again.
+
+Check these by hand before the Mac takes work again:
+
+1. No test process from an earlier attempt is still running for this user, for example
+   an `xcodebuild` started by the service (Activity Monitor, or `pgrep -lf xcodebuild`).
+2. No simulator is still booted for an earlier attempt (`xcrun simctl list devices booted`).
+3. The menu's simulator place reads **Free**. If it reads **Held** with no work in hand,
+   the lease backend still holds a reservation, an earlier attempt's or local use, and
+   its owner has to clear it there; this Worker no longer will.
+4. The Studio holds every receipt in the moved folder that it should. Anything it lacks
+   will not arrive from this Mac.
+5. If new work should stay paused, pause it again from the menu.
+
 ## After a restart
 
 Starting again rebuilds Core's authority from the journal at one instant. Durations are

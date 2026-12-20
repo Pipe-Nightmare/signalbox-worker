@@ -27,6 +27,8 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         // A service that has not answered yet says nothing about pairing: the menu's pairing is the placeholder it
         // keeps while disconnected, so this is never taken for Setup.
         guard session != nil else { return .unconfirmed }
+        // A service whose recovery could not start takes no work whatever readiness says (B-37).
+        if session?.recoveryProblem != nil { return .serviceProblem }
         if pairing.identityFingerprint == nil || pairing.controller == nil { return .setup }
         if let readiness, outOfContact(readiness) { return .outOfContact }
         if let work, work.stage != .result { return .working }
@@ -243,7 +245,8 @@ enum AdmissionReading: Equatable {
     /// caller has it, is the menu's own: the wait for requirements is said only beside Connected — awaiting work.
     static func of(session: ServiceSessionSnapshot?, contact: NativeReadinessContact?, permission: PermissionReport? = nil,
                    status: MenuStatus? = nil) -> AdmissionReading? {
-        guard let session else { return nil }
+        // A service whose recovery could not start says so, and that no new work starts, in its own lines (B-37).
+        guard let session, session.recoveryProblem == nil else { return nil }
         if let mode = session.mode, mode != .accepting { return .mode(mode) }
         guard let contact, let report = contact.report else { return nil }
         if (status ?? .awaitingWork) == .awaitingWork, MenuStatus.awaitingWork(session: session, contact: contact, work: session.work) {
@@ -310,6 +313,47 @@ struct AdmissionLine: View {
                 Label(words, systemImage: reading.symbol).font(.callout)
                     .fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .ignore).accessibilityLabel(words)
             }
+        }
+    }
+}
+
+/// What the menu says of a service whose recovery could not start (B-37): that it did not, why, and what would let it.
+/// It is the service's problem, not one this menu can clear: no button is offered, and the app never moves or removes
+/// the journal itself.
+extension RecoveryProblem {
+    static let titleKey = "Recovery could not start"
+    /// The catalogue key of why.
+    var reasonKey: String {
+        switch self {
+        case .folder: "The recovery record's folder is missing, or is not private to this user."
+        case .locked: "Another copy of the Worker service holds the recovery record."
+        case .unreadable: "The recovery record is there but cannot be read: it is damaged or was written by another version."
+        case .unknown: "The service did not give a reason this menu knows."
+        }
+    }
+    /// The catalogue key of what would let recovery start. Each says first that no new work starts.
+    var remedyKey: String {
+        switch self {
+        case .folder: "No new work starts. Make sure ~/BuildDrive/SignalboxWorker is this user's own private folder, then log out and back in to restart the service."
+        case .locked: "No new work starts. Log out and back in, or restart this Mac, so that one copy of the service starts alone."
+        case .unreadable: "No new work starts, and this does not clear by itself. Its owner can set the record aside and start fresh, giving up what it recorded; the recovery guide says how."
+        case .unknown: "No new work starts. Log out and back in to restart the service; if this stays, the recovery guide says what to check."
+        }
+    }
+}
+struct RecoveryProblemView: View {
+    let problem: RecoveryProblem
+    var language = "en"
+    private func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(text(RecoveryProblem.titleKey), systemImage: "externaldrive.badge.exclamationmark").font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore).accessibilityLabel(text(RecoveryProblem.titleKey))
+            Text(text(problem.reasonKey)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(text(problem.reasonKey))
+            Text(text(problem.remedyKey)).font(.caption)
+                .fixedSize(horizontal: false, vertical: true).accessibilityLabel(text(problem.remedyKey))
         }
     }
 }

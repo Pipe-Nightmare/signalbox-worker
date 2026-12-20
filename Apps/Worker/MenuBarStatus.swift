@@ -61,8 +61,12 @@ struct MenuBarReading: Equatable {
         // A Mac awaiting its first job requirements is never Ready (S-54): it keeps the symbol of a connected idle Mac
         // that may not run work, as an eligible one without permission does, and says the menu's own status beside it.
         if state == .awaitingWork { return .init(status: .unavailable, details: [state.key]) }
-        // Out of contact, setup, a service problem and nothing confirmed are the menu's status alone, as there.
-        guard [.working, .eligible, .cannotTakeWork].contains(state) else { return .init(status: .unavailable, details: [state.key]) }
+        // Out of contact, setup, a service problem and nothing confirmed are the menu's status alone, as there; a service
+        // whose recovery could not start adds that it did not, the menu's first line under the status (B-37).
+        guard [.working, .eligible, .cannotTakeWork].contains(state) else {
+            let recovery = state == .serviceProblem && session?.recoveryProblem != nil ? [RecoveryProblem.titleKey] : []
+            return .init(status: .unavailable, details: [state.key] + recovery)
+        }
         if mode == .stopped { return .init(status: .unavailable, details: phase) }
         if state == .working { return .init(status: .busy, details: mode == .paused || mode == .draining ? phase + waiting : []) }
         if mode == .paused || mode == .draining {

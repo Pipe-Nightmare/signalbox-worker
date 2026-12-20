@@ -26,6 +26,33 @@ struct ServiceWork: Codable, Equatable, Sendable {
     var adapterDetail: String? = nil
 }
 
+/// Why this service has no recovery at all (B-37): it never got a journal it could use, so it admits no attempt and
+/// fences or reconciles nothing. Said to the menu only; the Studio is told "Worker recovery unavailable", as before.
+enum RecoveryProblem: String, Codable, CaseIterable, Sendable {
+    /// No journal folder could be used: the build storage, or the service's folder in it, is missing, linked, or not
+    /// this user's private folder.
+    case folder
+    /// Another lifetime of this service holds the journal.
+    case locked
+    /// Something is there in the journal's place and it is not a journal this version wrote.
+    case unreadable
+    /// Anything else, and any reason a newer service gives that this menu does not know.
+    case unknown
+    /// The menu and the running service can be different builds: an update replaces the app while the old service
+    /// keeps running until it restarts. A reason added later decodes as `unknown`, so the snapshot still decodes and the
+    /// menu still says recovery did not start, rather than losing the whole snapshot to one value.
+    init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+    static func of(_ error: any Error) -> Self {
+        switch error as? JournalFailure {
+        case .storage: .folder
+        case .locked: .locked
+        case .unreadable: .unreadable
+        case .full, nil: .unknown
+        }
+    }
+}
 struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     let sessionID: UUID
     let processID: Int32
@@ -37,6 +64,9 @@ struct ServiceSessionSnapshot: Codable, Equatable, Sendable {
     var recorded: Bool?
     var activeAttempt: AttemptIdentity?
     var holds: [DrainHold]?
+    /// Set only when recovery could not start (B-37). Absent from an older service's snapshot, which reads as nil, and
+    /// ignored by an older menu, which decodes the rest as it did.
+    var recoveryProblem: RecoveryProblem?
 }
 @objc protocol WorkerServiceRPC {
     func localControl(action: String, session: String, reply: @escaping (Data) -> Void)
@@ -83,6 +113,8 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
     // Installed only by the helper. The listener checks both uid and code identity
     // before exporting this object. No paired frame is forwarded to this entry.
     @MainActor weak var authority: ServiceAuthority?
+    /// Why there is no authority, when there is none: kept from the one start, never retried here.
+    @MainActor var recoveryProblem: RecoveryProblem?
     func localControl(action: String, session: String, reply: @escaping (Data) -> Void) {
         Task { @MainActor in
             guard session == sessionID.uuidString, let status = authority?.localControl(action) else { reply(Data()); return }
@@ -115,6 +147,7 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
             value.recorded = status?.recorded
             value.activeAttempt = status?.activeAttempt
             value.holds = status?.holds
+            value.recoveryProblem = recoveryProblem
             reply((try? JSONEncoder().encode(value)) ?? Data())
         }
     }
@@ -509,6 +542,15 @@ struct PermissionReport: Codable, Equatable, Sendable {
                      startNanoseconds: process.startMicroseconds * 1000)
     }
 
+    /// The service's one start of recovery: the authority, or why there is none (B-37). The reason is kept rather than
+    /// thrown away; what is refused and why is unchanged. An owner identity this process cannot read is not a journal
+    /// problem, so it is `unknown`, never `folder`.
+    static func start(storage: WorkerStorage, owner: () throws -> QualifiedProcessIdentity,
+                      permissions: UnitPermissionStore? = nil) -> (authority: ServiceAuthority?, problem: RecoveryProblem?) {
+        guard let owner = try? owner() else { return (nil, .unknown) }
+        do { return (try ServiceAuthority(storage: storage, owner: owner, permissions: permissions), nil) }
+        catch { return (nil, RecoveryProblem.of(error)) }
+    }
     init(storage: WorkerStorage, owner: QualifiedProcessIdentity,
          clock: any MonotonicClock = SleepCountingClock(),
          processes: any OwnedProcessInspecting = OwnedProcessInspector(),
@@ -725,8 +767,9 @@ struct PermissionReport: Codable, Equatable, Sendable {
             let machine = ReadinessService.installationSource().machine
             let admission = AdmissionService.production(machine: machine, holdService: { supervisor.setActiveWork($0) })
             let cache = storage.cache.flatMap { try? ArtifactCache(root: $0) }
-            let authority = try? ServiceAuthority(storage: storage, owner: ServiceAuthority.localOwner(machine),
-                                                  permissions: .production(installation: machine.installationID))
+            let (authority, problem) = ServiceAuthority.start(storage: storage, owner: { try ServiceAuthority.localOwner(machine) },
+                                                              permissions: .production(installation: machine.installationID))
+            supervisor.recoveryProblem = problem
             await authority?.recover(cache: cache, admission: admission.coordinator)
             PairingService.shared.artifactCache = cache
             ServiceAuthority.connect(.shared, authority: authority, admission: admission, local: supervisor, readiness: .shared)
