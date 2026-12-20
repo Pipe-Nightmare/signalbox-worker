@@ -232,19 +232,19 @@ struct LinkIdentityTests {
         let keychain = MemoryLinkIdentityKeychain()
         let service = try owner(keychain); defer { service.shutdown() }
         let supervisor = ServiceSupervisor(pairingAction: { action, payload in await service.perform(action, payload: payload) }) {}
-        let delegate = WorkerServiceListener(supervisor: supervisor)
+        let delegate = WorkerServiceListener(supervisor: supervisor, clientRequirement: RoutePeer.requirement(WorkerServiceIdentity.client))
         // This listener admits only the helper's signature, which this process does not have.
         let closed = NSXPCListener.anonymous()
-        closed.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.helper))
+        closed.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.helper))
         closed.delegate = delegate; closed.resume()
-        let stranger = XPCServiceTransport(serverIdentifier: WorkerServiceIdentity.client, timeout: 2) { NSXPCConnection(listenerEndpoint: closed.endpoint) }
+        let stranger = XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: 2) { NSXPCConnection(listenerEndpoint: closed.endpoint) }
         do { _ = try await stranger.pairing(action: "createIdentity", payload: Data()); Issue.record("An unidentified client created an identity") } catch { }
         stranger.close(); closed.invalidate()
         #expect(keychain.keysMade == 0 && keychain.certificatesStored == 0)
         let listener = NSXPCListener.anonymous()
-        listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.client))
         listener.delegate = delegate; listener.resume(); defer { listener.invalidate() }
-        let client = XPCServiceTransport(serverIdentifier: WorkerServiceIdentity.client, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+        let client = XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: RoutePeer.timeout) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         defer { client.close() }
         let before = try await client.pairing(action: "snapshot", payload: Data())
         #expect(before.status == "Worker identity required" && before.identityFingerprint == nil)

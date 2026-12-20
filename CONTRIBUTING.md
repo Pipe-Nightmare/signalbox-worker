@@ -25,8 +25,11 @@ and lands it. The pull request then shows as merged, or is closed with a note na
 the commit it landed as.
 
 Green CI means the tests passed on GitHub's macOS runner, and nothing more.
-Three tests that drive the signed XPC route need the maintainer's team signature, so
-`test/run.sh` skips them on an ad-hoc build and names them. Green CI cannot prove the signed per-user service, pairing with a real Studio, real
+The tests that drive the real XPC route also run on an ad-hoc build: there, and only in
+tests, each end checks the test host's identifier in place of the maintainer's team
+requirement, so a wrong peer is still refused. A separate test checks the production
+requirement against the test host's own signature; on an ad-hoc build it can only show
+that the requirement refuses an unsigned host. Green CI cannot prove the signed per-user service, pairing with a real Studio, real
 execution or how the menu looks; those are checked on the maintainer's Macs. Two
 private scripts are pinned here by exact digest (see `DECISIONS.md`, D-04 and D-05)
 and are exercised only through recorded dialogues. Leave those pins and recordings

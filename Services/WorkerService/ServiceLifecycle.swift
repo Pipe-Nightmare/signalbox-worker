@@ -7,7 +7,8 @@ enum WorkerServiceIdentity {
     static let client = "com.signalbox.worker"
     static let helper = "com.signalbox.worker.service"
     static let plist = helper + ".plist"
-    static func requirement(_ identifier: String) -> String {
+    /// The peer check both ends of the local route apply: Apple-issued, this identifier, this team.
+    static func requirement(_ identifier: String, team: String = team) -> String {
         "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
     }
 }
@@ -156,10 +157,15 @@ final class ServiceSupervisor: NSObject, WorkerServiceRPC, @unchecked Sendable {
 
 final class WorkerServiceListener: NSObject, NSXPCListenerDelegate {
     let supervisor: ServiceSupervisor
-    init(supervisor: ServiceSupervisor) { self.supervisor = supervisor }
+    let clientRequirement: String
+    /// The requirement is injectable only so an ad-hoc test build can drive the real route (H-02);
+    /// the service itself always uses the default.
+    init(supervisor: ServiceSupervisor, clientRequirement: String = WorkerServiceIdentity.requirement(WorkerServiceIdentity.client)) {
+        self.supervisor = supervisor; self.clientRequirement = clientRequirement
+    }
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier == getuid() else { return false }
-        connection.setCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        connection.setCodeSigningRequirement(clientRequirement)
         connection.exportedInterface = NSXPCInterface(with: WorkerServiceRPC.self)
         connection.exportedObject = supervisor
         connection.resume()

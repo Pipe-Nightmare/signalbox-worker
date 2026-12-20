@@ -1,8 +1,24 @@
 import AppKit
+import Security
 import SignalboxCore
 import SwiftUI
 import Testing
 @testable import SignalboxWorker
+
+// Both endpoints of these anonymous connections run in the test host.
+enum RoutePeer {
+    /// The reply deadline for a peer that should answer. Every reply is made on the main actor; under a full parallel
+    /// run on a hosted runner the reconnection test timed out at 2 s in two of three runs (H-02). Transports that
+    /// only expect a refusal keep 2 s.
+    static let timeout: TimeInterval = 10
+    static func requirement(_ identifier: String) -> String {
+        #if ADHOC_ROUTE_TESTS
+        return "identifier \"\(identifier)\""
+        #else
+        return WorkerServiceIdentity.requirement(identifier)
+        #endif
+    }
+}
 
 private final class StopCounter: @unchecked Sendable {
     private let lock = NSLock()
@@ -120,6 +136,30 @@ private final class StorageScratch {
 }
 
 struct ServiceLifecycleTests {
+    @Test func productionPeerRequirementsMatchSignedHostOnly() throws {
+        var code: SecCode?
+        let flags = SecCSFlags()
+        try #require(SecCodeCopySelf(flags, &code) == errSecSuccess)
+        let host = try #require(code)
+        func accepts(_ rule: String) throws -> Bool {
+            var value: SecRequirement?
+            try #require(SecRequirementCreateWithString(rule as CFString, flags, &value) == errSecSuccess)
+            let requirement = try #require(value)
+            let status = SecCodeCheckValidity(host, flags, requirement)
+            try #require(status == errSecSuccess || status == errSecCSReqFailed)
+            return status == errSecSuccess
+        }
+        let client = WorkerServiceIdentity.client
+        #expect(try accepts(RoutePeer.requirement(client)))
+        #expect(try !accepts(WorkerServiceIdentity.requirement(WorkerServiceIdentity.helper)))
+        #expect(try !accepts(WorkerServiceIdentity.requirement(client, team: "WRONGTEAM1")))
+        #if ADHOC_ROUTE_TESTS
+        #expect(try !accepts(WorkerServiceIdentity.requirement(client)))
+        #else
+        #expect(try accepts(WorkerServiceIdentity.requirement(client)))
+        #endif
+    }
+
     /// B-30. The service starts the unit's `xcodebuild`, which inherits its launchd process type. As `Background`
     /// (spawn type background) the simulator boot, install and launch took 154 s against 37 s over ssh, and on
     /// 2026-12-17 (pilot run 38752cdd) Xcode's simulator instruments hub was gone after 240 s and no test ran.
@@ -462,12 +502,12 @@ struct ServiceLifecycleTests {
         let authority = try #require(fixture.owner.supervisor)
         try #require(authority.begin(binding.attempt, binding: binding, manifestDigest: String(repeating: "a", count: 64)) == nil)
         #expect(supervisor.setActiveWork("native-xpc-work"))
-        let delegate = WorkerServiceListener(supervisor: supervisor)
+        let delegate = WorkerServiceListener(supervisor: supervisor, clientRequirement: RoutePeer.requirement(WorkerServiceIdentity.client))
         let listener = NSXPCListener.anonymous()
-        listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.client))
         listener.delegate = delegate; listener.resume(); defer { listener.invalidate() }
         func client() -> XPCServiceTransport {
-            XPCServiceTransport(serverIdentifier: WorkerServiceIdentity.client, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+            XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: RoutePeer.timeout) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         }
         let first = client(); defer { first.close() }
         let before = try await first.snapshot()
@@ -529,13 +569,13 @@ struct ServiceLifecycleTests {
     @Test @MainActor func genuineXPCRefusesWrongClientAndWrongServerIdentity() async throws {
         let scratch = try StorageScratch()
         let fixture = try LocalControlFixture(WorkerStorage.scratch(scratch.drive))
-        let delegate = WorkerServiceListener(supervisor: fixture.local)
+        let delegate = WorkerServiceListener(supervisor: fixture.local, clientRequirement: RoutePeer.requirement(WorkerServiceIdentity.client))
         #expect(fixture.owner.localControl("pause")?.phase == .paused)
         for wrongClient in [true, false] {
             let listener = NSXPCListener.anonymous()
-            listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(wrongClient ? WorkerServiceIdentity.helper : WorkerServiceIdentity.client))
+            listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(wrongClient ? WorkerServiceIdentity.helper : WorkerServiceIdentity.client))
             listener.delegate = delegate; listener.resume()
-            let client = XPCServiceTransport(serverIdentifier: wrongClient ? WorkerServiceIdentity.client : WorkerServiceIdentity.helper, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+            let client = XPCServiceTransport(serverRequirement: RoutePeer.requirement(wrongClient ? WorkerServiceIdentity.client : WorkerServiceIdentity.helper), timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
             do { _ = try await client.snapshot(); Issue.record("Wrong signed peer was accepted") } catch { }
             await #expect(throws: (any Error).self) { try await client.localControl("resume") }
             #expect(fixture.owner.localControl("status")?.phase == .paused)
