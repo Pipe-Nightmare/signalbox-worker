@@ -601,3 +601,80 @@ struct ServiceLifecycleTests {
         }
     }
 }
+/// B-37. When recovery cannot start, the snapshot the menu reads says why: a journal that cannot be read, one another
+/// lifetime holds, or a folder that is not there. Each is made in scratch storage; nothing here touches the real journal.
+@Suite(.serialized) @MainActor struct RecoveryReasonTests {
+    private func snapshot(_ supervisor: ServiceSupervisor) async throws -> (ServiceSessionSnapshot, [String: Any]) {
+        let bytes: Data = await withCheckedContinuation { result in supervisor.snapshot { result.resume(returning: $0) } }
+        return (try JSONDecoder().decode(ServiceSessionSnapshot.self, from: bytes),
+                try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any]))
+    }
+    /// The service's start as `WorkerServiceMain` makes it. The authority is returned so it outlives the weak slot.
+    private func start(_ storage: WorkerStorage) throws -> (ServiceSupervisor, ServiceAuthority?) {
+        let supervisor = ServiceSupervisor(storage: storage, terminateSelf: {})
+        let started = ServiceAuthority.start(storage: storage, owner: { try ServiceAuthority.localOwner(AdmissionFixture.source.machine) })
+        supervisor.authority = started.authority
+        supervisor.recoveryProblem = started.problem
+        #expect((started.authority == nil) == (started.problem != nil))
+        return (supervisor, started.authority)
+    }
+    private func drive(_ scratch: StorageScratch, _ name: String) throws -> WorkerStorage {
+        let folder = scratch.drive.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return WorkerStorage.scratch(folder)
+    }
+    @Test func theSnapshotSaysWhyRecoveryCouldNotStart() async throws {
+        let scratch = try StorageScratch()
+        // Unreadable: something is there and it is not a journal. It is left exactly as it was.
+        let storage = try drive(scratch, "damaged")
+        let folder = try #require(storage.journal)
+        let file = folder.appendingPathComponent(RecoveryJournal.fileName)
+        let damage = Data("{\"not\":\"a journal\"}".utf8)
+        try damage.write(to: file)
+        #expect(chmod(file.path, 0o600) == 0)
+        let (unreadable, unreadableJSON) = try await snapshot(try start(storage).0)
+        #expect(unreadableJSON["recoveryProblem"] as? String == "unreadable", "\(unreadableJSON)")
+        #expect(unreadable.recoveryProblem == .unreadable && unreadable.mode == nil && unreadable.activeAttempt == nil)
+        #expect(try Data(contentsOf: file) == damage)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == [RecoveryJournal.fileName, RecoveryJournal.lockName])
+        // Locked: another lifetime holds the journal. Once it lets go, a new start has its recovery.
+        let heldStorage = try drive(scratch, "held")
+        var holder: RecoveryJournal? = try RecoveryJournal(directory: try #require(heldStorage.journal))
+        #expect(holder != nil)
+        let (locked, lockedJSON) = try await snapshot(try start(heldStorage).0)
+        #expect(lockedJSON["recoveryProblem"] as? String == "locked" && locked.recoveryProblem == .locked, "\(lockedJSON)")
+        holder = nil
+        let (healthy, kept) = try start(heldStorage)
+        let (fresh, freshJSON) = try await snapshot(healthy)
+        #expect(kept != nil && fresh.recoveryProblem == nil && freshJSON["recoveryProblem"] == nil, "\(freshJSON)")
+        // Missing: no build storage, so no journal folder.
+        let missing = WorkerStorage.scratch(scratch.drive.appendingPathComponent("absent", isDirectory: true))
+        #expect(missing.journal == nil)
+        let (absent, absentJSON) = try await snapshot(try start(missing).0)
+        #expect(absentJSON["recoveryProblem"] as? String == "folder" && absent.recoveryProblem == .folder, "\(absentJSON)")
+        // An owner this process cannot name is not a journal problem.
+        let unnamed = ServiceAuthority.start(storage: heldStorage, owner: { throw JournalFailure.storage })
+        #expect(unnamed.authority == nil && unnamed.problem == .unknown)
+        #expect(RecoveryProblem.of(JournalFailure.full) == .unknown && RecoveryProblem.of(CocoaError(.fileNoSuchFile)) == .unknown)
+    }
+    /// The menu and the running service may be different builds after an update. Each decodes the other's snapshot.
+    @Test func snapshotsDecodeAcrossServiceAndMenuVersions() throws {
+        // An older service sends no reason: a newer menu reads none.
+        let older = #"{"sessionID":"00000000-0000-0000-0000-0000005E5510","processID":7,"stopping":false,"mode":"accepting"}"#
+        let read = try JSONDecoder().decode(ServiceSessionSnapshot.self, from: Data(older.utf8))
+        #expect(read.recoveryProblem == nil && read.mode == .accepting)
+        // A newer service's reason this menu does not know still decodes, as unknown, with the rest of the snapshot.
+        let newer = #"{"sessionID":"00000000-0000-0000-0000-0000005E5510","processID":7,"stopping":false,"recoveryProblem":"somethingLater"}"#
+        let later = try JSONDecoder().decode(ServiceSessionSnapshot.self, from: Data(newer.utf8))
+        #expect(later.recoveryProblem == .unknown && later.processID == 7)
+        // An older menu, which has no such field, decodes a newer snapshot as it always did.
+        struct OlderMenuSnapshot: Decodable { let sessionID: UUID; let processID: Int32; let activeWorkID: String?; let stopping: Bool; var mode: DrainPhase? }
+        var current = ServiceSessionSnapshot(sessionID: UUID(), processID: 9, activeWorkID: nil, stopping: false)
+        for problem in RecoveryProblem.allCases {
+            current.recoveryProblem = problem
+            let bytes = try JSONEncoder().encode(current)
+            #expect(try JSONDecoder().decode(OlderMenuSnapshot.self, from: bytes).processID == 9)
+            #expect(try JSONDecoder().decode(ServiceSessionSnapshot.self, from: bytes) == current)
+        }
+    }
+}

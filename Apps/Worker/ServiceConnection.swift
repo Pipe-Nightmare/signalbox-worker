@@ -373,6 +373,10 @@ struct WorkerServiceMenu: View {
             let status = MenuStatus.of(connection)
             MenuStatusHeader(status: status, pairing: connection.pairing, language: language,
                              heard: ReadinessView.currentHeard(connection.readiness, language))
+            // Why the service's recovery could not start, and what would let it, under the status that says so (B-37).
+            if let problem = connection.session?.recoveryProblem {
+                RecoveryProblemView(problem: problem, language: language)
+            }
             let steps = SetupSteps.of(connection)
             let active = connection.lastWork.map { $0.stage != .result } == true
             if let work = connection.lastWork {

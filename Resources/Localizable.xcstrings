@@ -12754,6 +12754,312 @@
           }
         }
       }
+    },
+    "Recovery could not start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery could not start"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recuperación no pudo iniciarse"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung konnte nicht starten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reprise n’a pas pu démarrer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復旧を開始できませんでした"
+          }
+        }
+      }
+    },
+    "The recovery record's folder is missing, or is not private to this user.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recovery record's folder is missing, or is not private to this user."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carpeta del registro de recuperación no existe o no es privada de este usuario."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ordner des Wiederherstellungsprotokolls fehlt oder ist nicht privat für diesen Benutzer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier du journal de reprise est absent ou n’est pas privé pour cet utilisateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復旧記録のフォルダがないか、このユーザ専用になっていません。"
+          }
+        }
+      }
+    },
+    "Another copy of the Worker service holds the recovery record.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another copy of the Worker service holds the recovery record."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra instancia del servicio del Worker tiene el registro de recuperación."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Instanz des Worker-Diensts hält das Wiederherstellungsprotokoll."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre instance du service du Worker détient le journal de reprise."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のWorkerサービスが復旧記録を使用中です。"
+          }
+        }
+      }
+    },
+    "The recovery record is there but cannot be read: it is damaged or was written by another version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recovery record is there but cannot be read: it is damaged or was written by another version."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El registro de recuperación existe pero no se puede leer: está dañado o lo escribió otra versión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Wiederherstellungsprotokoll ist vorhanden, kann aber nicht gelesen werden: Es ist beschädigt oder stammt von einer anderen Version."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le journal de reprise est présent mais illisible : il est endommagé ou a été écrit par une autre version."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復旧記録はありますが読み取れません。破損しているか、別のバージョンが書き込んだものです。"
+          }
+        }
+      }
+    },
+    "The service did not give a reason this menu knows.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service did not give a reason this menu knows."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio no dio un motivo que este menú conozca."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Dienst hat keinen Grund genannt, den dieses Menü kennt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service n’a donné aucune raison connue de ce menu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サービスはこのメニューが認識できる理由を返しませんでした。"
+          }
+        }
+      }
+    },
+    "No new work starts. Make sure ~/BuildDrive/SignalboxWorker is this user's own private folder, then log out and back in to restart the service.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new work starts. Make sure ~/BuildDrive/SignalboxWorker is this user's own private folder, then log out and back in to restart the service."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se inicia trabajo nuevo. Comprueba que ~/BuildDrive/SignalboxWorker es una carpeta privada de este usuario y luego cierra sesión y vuelve a entrar para reiniciar el servicio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es startet keine neue Arbeit. Stellen Sie sicher, dass ~/BuildDrive/SignalboxWorker ein privater Ordner dieses Benutzers ist, und melden Sie sich dann ab und wieder an, um den Dienst neu zu starten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun nouveau travail ne démarre. Vérifiez que ~/BuildDrive/SignalboxWorker est un dossier privé de cet utilisateur, puis fermez et rouvrez la session pour redémarrer le service."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい作業は開始されません。~/BuildDrive/SignalboxWorker がこのユーザ専用のフォルダであることを確認し、ログアウトして再ログインしてサービスを再起動してください。"
+          }
+        }
+      }
+    },
+    "No new work starts. Log out and back in, or restart this Mac, so that one copy of the service starts alone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new work starts. Log out and back in, or restart this Mac, so that one copy of the service starts alone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se inicia trabajo nuevo. Cierra sesión y vuelve a entrar, o reinicia este Mac, para que se inicie una sola instancia del servicio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es startet keine neue Arbeit. Melden Sie sich ab und wieder an oder starten Sie diesen Mac neu, damit nur eine Instanz des Diensts startet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun nouveau travail ne démarre. Fermez et rouvrez la session, ou redémarrez ce Mac, pour qu’une seule instance du service démarre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい作業は開始されません。サービスが1つだけ起動するよう、ログアウトして再ログインするか、このMacを再起動してください。"
+          }
+        }
+      }
+    },
+    "No new work starts, and this does not clear by itself. Its owner can set the record aside and start fresh, giving up what it recorded; the recovery guide says how.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new work starts, and this does not clear by itself. Its owner can set the record aside and start fresh, giving up what it recorded; the recovery guide says how."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se inicia trabajo nuevo y esto no se resuelve solo. Su propietario puede apartar el registro y empezar de cero, renunciando a lo que registró; la guía de recuperación explica cómo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es startet keine neue Arbeit, und das behebt sich nicht von selbst. Der Eigentümer kann das Protokoll beiseitelegen und neu beginnen und gibt damit auf, was es aufgezeichnet hat; die Wiederherstellungsanleitung beschreibt, wie."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun nouveau travail ne démarre et cela ne se résout pas seul. Son propriétaire peut mettre le journal de côté et repartir de zéro, en renonçant à ce qu’il a enregistré ; le guide de reprise explique comment."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい作業は開始されず、自然には解消しません。所有者は記録を別の場所に移して新しく始められますが、記録されていた内容は失われます。手順は復旧ガイドにあります。"
+          }
+        }
+      }
+    },
+    "No new work starts. Log out and back in to restart the service; if this stays, the recovery guide says what to check.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new work starts. Log out and back in to restart the service; if this stays, the recovery guide says what to check."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se inicia trabajo nuevo. Cierra sesión y vuelve a entrar para reiniciar el servicio; si sigue igual, la guía de recuperación indica qué revisar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es startet keine neue Arbeit. Melden Sie sich ab und wieder an, um den Dienst neu zu starten; bleibt es dabei, beschreibt die Wiederherstellungsanleitung, was zu prüfen ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun nouveau travail ne démarre. Fermez et rouvrez la session pour redémarrer le service ; si cela persiste, le guide de reprise indique quoi vérifier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい作業は開始されません。ログアウトして再ログインし、サービスを再起動してください。解消しない場合は、確認事項が復旧ガイドにあります。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

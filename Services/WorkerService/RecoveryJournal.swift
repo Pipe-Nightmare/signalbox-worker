@@ -105,8 +105,11 @@ struct RecoveryRecord: Codable, Equatable, Sendable {
 }
 
 enum JournalFailure: Error, Equatable {
-    /// The directory or the file cannot be used: not private, not this user's, linked, or held by another lifetime.
+    /// The directory or the file cannot be used: not private, not this user's, or linked.
     case storage
+    /// Another lifetime of this service holds the directory's lock (B-37). Kept apart from `storage` so the menu can
+    /// say which; both refuse the journal alike.
+    case locked
     /// Something is there and it is not a journal this version wrote.
     case unreadable
     /// It holds as many attempts as it may.
@@ -128,7 +131,7 @@ final class RecoveryJournal: @unchecked Sendable {
     private let durable: DurableFile
 
     /// `directory` must already be a canonical, private directory of this user. Throws `storage` when it is
-    /// not, or when another lifetime of this service still holds it.
+    /// not, and `locked` when another lifetime of this service still holds it.
     init(directory: URL, attemptLimit: Int = RecoveryJournal.attemptLimit, receiptBytes: Int = EvidenceLimits().headerBytes,
          durable: DurableFile = .system) throws {
         let path = directory.path
@@ -136,8 +139,9 @@ final class RecoveryJournal: @unchecked Sendable {
         guard ArtifactTree.canonical(path) == path, ArtifactTree.isOwnedDirectory(path), lstat(path, &info) == 0, info.st_mode & 0o077 == 0
         else { throw JournalFailure.storage }
         self.directory = path; self.attemptLimit = attemptLimit; self.receiptBytes = receiptBytes; self.durable = durable
-        guard let held = try? LifetimeLock(path + "/" + Self.lockName, O_RDWR | O_CREAT) else { throw JournalFailure.storage }
-        ownership = held
+        do { ownership = try LifetimeLock(path + "/" + Self.lockName, O_RDWR | O_CREAT) }
+        catch LifetimeLock.Refusal.held { throw JournalFailure.locked }
+        catch { throw JournalFailure.storage }
     }
 
     private func isPrivateFile(_ path: String) -> Bool {

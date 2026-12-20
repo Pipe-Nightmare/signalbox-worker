@@ -364,6 +364,11 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             // Linked and idle before the Studio sends job requirements, then the same on battery (S-54).
             ("connected-awaiting", .enabled, "Service connected", .awaitingWork, "Paired controller"),
             ("connected-awaiting-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            // A service whose recovery could not start, for each reason it gives (B-37).
+            ("connected-recovery-folder", .enabled, "Service connected", .serviceProblem, "Paired controller"),
+            ("connected-recovery-locked", .enabled, "Service connected", .serviceProblem, "Paired controller"),
+            ("connected-recovery-unreadable", .enabled, "Service connected", .serviceProblem, "Paired controller"),
+            ("connected-recovery-unknown", .enabled, "Service connected", .serviceProblem, "Paired controller"),
             // Since S-47 a transfer is work in hand, whatever the sampled report says of the place.
             ("work-transfer", .enabled, "Service connected", .working, "Paired controller"),
             ("work-testing", .enabled, "Service connected", .working, "Paired controller"),
@@ -589,6 +594,53 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         }
         #expect(words.count == WorkerStrings.languages.count && said.count == WorkerStrings.languages.count, "\(words) \(said)")
         #expect(WorkerStrings.text(status, "ja") == "接続済み — 作業待ち")
+    }
+    /// B-37. A service whose recovery could not start says so, why and what would let it, in every language and aloud as
+    /// drawn, under Service problem. It offers nothing to press beyond what the idle menu has, and no admission line.
+    @Test func aServiceWhoseRecoveryCouldNotStartSaysWhyInEveryLanguage() async throws {
+        let ordinary = try await draw(state("service-connected"), in: scratch).buttons
+        var reasons: Set<String> = [], remedies: Set<String> = []
+        for problem in RecoveryProblem.allCases {
+            let name = "connected-recovery-" + problem.rawValue
+            let connection = try await ServiceMenuFixture.connection(name)
+            let record = ServiceMenuFixture.record(name, connection)
+            let session = try #require(record.session)
+            #expect(record.menuStatus == .serviceProblem && session.recoveryProblem == problem && session.mode == nil, "\(name)")
+            // The same readiness without the reason reads as eligible: the status does not take readiness's word for it.
+            var without = session; without.recoveryProblem = nil
+            #expect(MenuStatus.derive(registration: .enabled, issue: nil, session: without, pairing: connection.pairing, readiness: connection.readiness) == .eligible)
+            #expect(AdmissionReading.of(session: session, contact: connection.readiness) == nil)
+            #expect(connection.controls.isEmpty && connection.admissionAction == nil)
+            #expect(record.menuBarStatus == .unavailable
+                    && record.menuBarSpoken == "Signalbox Worker — Unavailable · Service problem · Recovery could not start", "\(name): \(record.menuBarSpoken ?? "")")
+            reasons.insert(problem.reasonKey); remedies.insert(problem.remedyKey)
+            for (language, dark) in WorkerStrings.languages.map({ ($0, false) }) + [("en", true)] {
+                let look = "\(name) \(language) \(dark ? "dark" : "light")"
+                let drawn = try await draw(state("service-" + name), language: language, dark: dark, in: scratch)
+                func text(_ key: String) -> String { WorkerStrings.text(key, language) }
+                let words = [MenuStatus.serviceProblem.key, RecoveryProblem.titleKey, problem.reasonKey, problem.remedyKey].map(text)
+                // Each is said once, in this order, under the status.
+                for line in words { #expect(lines(drawn, line).count == 1, "\(look): \(line) in \(drawn.texts)") }
+                let order = words.map { drawn.texts.firstIndex(of: $0) }
+                #expect(order.allSatisfy { $0 != nil } && order.compactMap { $0 } == order.compactMap { $0 }.sorted(), "\(look): \(drawn.texts)")
+                if language != "en" {
+                    for key in [RecoveryProblem.titleKey, problem.reasonKey, problem.remedyKey] {
+                        #expect(text(key) != key && !drawn.has(key), "\(look): \(key) untranslated")
+                    }
+                } else {
+                    #expect(drawn.buttons == ordinary, "\(look): \(drawn.buttons) beside \(ordinary)")
+                }
+                // No admission line: neither taking work nor a permission is claimed.
+                for key in [DrainPhase.accepting.label, AdmissionReading.Permission.unknown.key, "Eligible"] {
+                    #expect(!drawn.has(text(key)) && !drawn.mentions(text(key) + " ·"), "\(look): \(key) in \(drawn.texts)")
+                }
+                let spoken = MenuBarReading.of(connection).spoken(language)
+                #expect(spoken == MenuBarStatus.unavailable.spoken(language) + " · " + words[0] + " · " + words[1], "\(look): \(spoken)")
+                #expect(drawn.all("AXImage").contains { $0.label == spoken }, "\(look): \(drawn.elements)")
+                #expect(drawn.fits, "\(look)")
+            }
+        }
+        #expect(reasons.count == RecoveryProblem.allCases.count && remedies.count == RecoveryProblem.allCases.count)
     }
     @Test func everyStateFitsInAllFiveLanguages() async throws {
         #expect(WorkerStrings.languages == ["en", "es", "de", "fr", "ja"])
