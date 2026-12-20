@@ -7,6 +7,10 @@ import Testing
 
 // Both endpoints of these anonymous connections run in the test host.
 enum RoutePeer {
+    /// The reply deadline for a peer that should answer. Every reply is made on the main actor; under a full parallel
+    /// run on a hosted runner the reconnection test timed out at 2 s in two of three runs (H-02). Transports that
+    /// only expect a refusal keep 2 s.
+    static let timeout: TimeInterval = 10
     static func requirement(_ identifier: String) -> String {
         #if ADHOC_ROUTE_TESTS
         return "identifier \"\(identifier)\""
@@ -503,7 +507,7 @@ struct ServiceLifecycleTests {
         listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.client))
         listener.delegate = delegate; listener.resume(); defer { listener.invalidate() }
         func client() -> XPCServiceTransport {
-            XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+            XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: RoutePeer.timeout) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         }
         let first = client(); defer { first.close() }
         let before = try await first.snapshot()

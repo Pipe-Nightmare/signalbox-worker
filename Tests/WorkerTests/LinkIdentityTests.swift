@@ -244,7 +244,7 @@ struct LinkIdentityTests {
         let listener = NSXPCListener.anonymous()
         listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.client))
         listener.delegate = delegate; listener.resume(); defer { listener.invalidate() }
-        let client = XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+        let client = XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: RoutePeer.timeout) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         defer { client.close() }
         let before = try await client.pairing(action: "snapshot", payload: Data())
         #expect(before.status == "Worker identity required" && before.identityFingerprint == nil)
