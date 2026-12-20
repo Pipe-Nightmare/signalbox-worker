@@ -93,10 +93,12 @@ extension Palette {
     /// Whether readiness lets new work in: a line saying it is blocked takes attention.
     static func admission(blocked: Bool) -> Palette { blocked ? .attention : .text }
     /// The menu's one status (S-18): a problem, setup still to do and work refused take attention; lost contact is
-    /// stale; the three that are a state of the simulator place are drawn as that place is.
+    /// stale; the three that are a state of the simulator place are drawn as that place is. A Mac awaiting its first
+    /// job requirements has nothing to repair, so it is written in text (S-54).
     static func status(_ status: MenuStatus) -> Palette {
         switch status {
         case .serviceProblem, .setup, .cannotTakeWork: .attention
+        case .awaitingWork: .text
         case .outOfContact: .stale
         case .working, .eligible, .unconfirmed: place(status.place ?? .unknown)
         }

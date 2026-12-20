@@ -98,6 +98,7 @@ enum InterfaceReview {
     static let states: [ReviewState] = [
         .init(family: .idle, kind: .service, fixture: "connected", shows: "The real menu connected to a stand-in service, paired and eligible, with nothing running: the product's own idle, its one simulator place hollow and reading Free."),
         .init(family: .idle, kind: .service, fixture: "connected-ready", shows: "Ready icon with enabled execution simulated for the icon alone. The real menu remains eligible, its permission unknown."),
+        .init(family: .idle, kind: .service, fixture: "connected-awaiting", shows: "A paired Mac taking new work before the Studio has sent job requirements: Connected — awaiting work in the text colour, the place hollow and reading Free, and one neutral line saying no new work starts until the requirements arrive. No warning, remedy or count."),
         .init(family: .idle, kind: .settings, fixture: "connected", shows: "The Settings window of a paired Mac, everyday choices first: its name, Paired controller and the Studio's short name; Allow work on battery; the service's state. Then Details: this Mac's key, the Studio's identifier and the service session, each with Copy, this Mac's architecture, macOS, Xcode, simulator runtime and free storage, and three folder paths with Copy, including a long evidence location. Unpair controller and Stop idle service end the window."),
         .init(family: .idle, kind: .service, fixture: "short-connected", shows: "The idle menu held to a 480-point display: it fits, so it keeps its own height with no gap and does not scroll."),
         .init(family: .idle, kind: .settings, fixture: "short-connected", shows: "The same Settings window on a display 480 points high: its top, Pairing, Work and Service, then Details running under the window's edge to scroll."),
@@ -148,6 +149,7 @@ enum InterfaceReview {
         .init(family: .setupFailure, kind: .service, fixture: "connected-unpaired", shows: "The real menu connected to a stand-in service on a Mac with its identity made and no Studio: the first two steps ticked and the third current, with the address fields and Request pairing."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-lease-unknown", shows: "The real menu of a paired Mac whose simulator lease cannot be read: Can't take work, the place hatched and reading Unknown, never drawn as free, and the lease's remedy."),
         .init(family: .setupFailure, kind: .service, fixture: "connected-blocked", shows: "The real menu of a paired Mac with three blockers, drawn open: the power blocker leads with what would clear it and Allow work on battery, then 2 more issues opened on the other two, each with its sentence."),
+        .init(family: .setupFailure, kind: .service, fixture: "connected-awaiting-blocked", shows: "The same Mac waiting for job requirements while on battery without permission to work on it: Can't take work, the power blocker leading with what would clear it and Allow work on battery, and 1 more issue for the missing requirements."),
         .init(family: .setupFailure, kind: .service, fixture: "short-connected-blocked-end", shows: "The tallest menu, three blockers drawn open, held to a 480-point display and scrolled to its end: the last blocker's sentence whole above the footer."),
         .init(family: .setupFailure, kind: .settings, fixture: "not-installed", shows: "The Settings window on a Mac with no service: Unpaired, the battery choice and this Mac's facts unknown, the service's own words, no session, no folder locations, and nothing to unpair or stop."),
         .init(family: .setupFailure, kind: .pairing, fixture: "error", shows: "This Mac has no link identity yet: Worker identity required, and the button that makes one."),
@@ -296,6 +298,7 @@ enum PlaceSample: String, CaseIterable, Sendable {
 enum ServiceMenuFixture {
     static let names = ["not-installed", "approval-required", "unavailable", "connected", "connected-no-identity", "connected-unpaired",
                         "connected-pending", "connected-refused", "connected-busy", "connected-lease-unknown", "connected-blocked", "connected-stale", "connected-ready", "connected-paused",
+                        "connected-awaiting", "connected-awaiting-blocked",
                         "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
                         "work-confirm-stop", "work-stop-changed"]
     struct Record: Codable {
@@ -325,7 +328,7 @@ enum ServiceMenuFixture {
         case "unavailable": .unavailable
         case "connected", "connected-no-identity", "connected-unpaired", "connected-pending", "connected-refused",
              "connected-busy", "connected-lease-unknown", "connected-blocked",
-             "connected-stale", "connected-ready", "connected-paused",
+             "connected-stale", "connected-ready", "connected-paused", "connected-awaiting", "connected-awaiting-blocked",
              "work-transfer", "work-testing", "work-paused", "work-resumed", "work-result", "work-draining", "work-restarted", "work-stopped",
              "work-confirm-stop", "work-stop-changed": .enabled
         default: nil
@@ -357,6 +360,8 @@ enum ServiceMenuFixture {
             }
             preview.value.recorded = true
         }
+        // A linked service that says it takes new work, before the Studio has sent job requirements (S-54).
+        if name.hasPrefix("connected-awaiting") { preview.value.mode = .accepting; preview.value.recorded = true }
         let connection = ServiceConnection(registrar: PreviewServiceRegistration(status: registration), transport: preview)
         await connection.refresh()
         if name == "work-draining" { await connection.request(.stopAfterCurrentWork) }
@@ -409,6 +414,14 @@ enum ServiceMenuFixture {
                 leases: FixtureLeaseReadinessObserver(value: nil)).collect(policy: nil, batteryAllowed: false)
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: blocked, event: base.event, controllerContactAgeNanoseconds: 0)
+        case "connected-awaiting", "connected-awaiting-blocked":
+            // No requirements from the Studio yet, so the collector can say only requirementsUnknown; the blocked one is
+            // also on battery with battery work not allowed (S-54).
+            let waiting = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host(power: name == "connected-awaiting")),
+                leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "authoritative-fixture")))
+                .collect(policy: nil, batteryAllowed: false)
+            let base = ReadinessFixture.publication("capabilities")
+            return .init(report: waiting, event: base.event, controllerContactAgeNanoseconds: 0)
         case "work-restarted":
             let base = ReadinessFixture.publication("capabilities")
             return .init(report: .init(lease: .available, advice: .blocked, blockers: [.draining]),

@@ -8,7 +8,7 @@ import SignalboxCore
 /// What this Mac is doing, in one word. The first that matches wins, in the order the cases are declared. There
 /// is no "Ready": a free place grants no permission, and the admission line says what is known about it (S-47).
 enum MenuStatus: String, CaseIterable, Codable, Sendable {
-    case serviceProblem, setup, outOfContact, working, cannotTakeWork, eligible, unconfirmed
+    case serviceProblem, setup, outOfContact, working, awaitingWork, cannotTakeWork, eligible, unconfirmed
 
     /// Contact older than this is stale, for the source and the controller alike, as `ReadinessView` draws it.
     static let staleAfterNanoseconds: UInt64 = 30_000_000_000
@@ -33,6 +33,8 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         guard let readiness else { return .unconfirmed }
         guard let report = readiness.report else { return .unconfirmed }
         if report.lease == .occupied { return .working }
+        // Linked and idle, waiting only for the Studio's job requirements: nothing to repair (S-54).
+        if awaitingWork(session: session, contact: readiness, work: work) { return .awaitingWork }
         // An occupied place always raises `capacityOccupied`; that is Working, not a reason work cannot be taken.
         if report.blockers.contains(where: { $0 != .capacityOccupied }) { return .cannotTakeWork }
         // Eligible is a claim that the place is free now, so it needs a current observation to stand on.
@@ -52,6 +54,19 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         !contact.source.snapshotRequired && (contact.source.status == .current || contact.source.status == .empty)
             && !outOfContact(contact) && contact.source.ageNanoseconds != nil && contact.controllerAgeNanoseconds != nil
     }
+    /// Whether a linked, idle Mac is only waiting for the Studio to send job requirements (S-54). Before it does, the
+    /// readiness collector can report only `requirementsUnknown`, and nothing at this Mac can clear it. Every part must
+    /// hold: a service that says it takes new work and is not stopping, with no attempt or work in hand; contact current
+    /// on both sides, so a missing Studio age never passes; a free place; no requirements; and that one reason alone.
+    /// The report stays blocked and ineligible; this changes only how the menu reads it. Pairing, registration and a
+    /// service issue are `derive`'s to check before it asks.
+    static func awaitingWork(session: ServiceSessionSnapshot?, contact: NativeReadinessContact?, work: ServiceWork?) -> Bool {
+        guard let session, session.mode == .accepting, !session.stopping, session.activeAttempt == nil, session.activeWorkID == nil,
+              work.map({ $0.stage == .result }) ?? true,
+              let contact, current(contact), let report = contact.report
+        else { return false }
+        return report.lease == .available && report.requirements == nil && report.blockers == [.requirementsUnknown]
+    }
     /// Contact is stale or lost on either side: the observation this Mac reports, or its last word from the Studio.
     /// Contact nobody has heard of is unknown, not stale.
     static func outOfContact(_ contact: NativeReadinessContact) -> Bool {
@@ -66,6 +81,7 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         case .setup: "Setup"
         case .outOfContact: "Out of contact"
         case .working: "Working"
+        case .awaitingWork: "Connected — awaiting work"
         case .cannotTakeWork: "Can't take work"
         case .eligible: "Eligible"
         case .unconfirmed: "Unconfirmed"
@@ -79,19 +95,21 @@ enum MenuStatus: String, CaseIterable, Codable, Sendable {
         case .setup: "wrench.and.screwdriver"
         case .outOfContact: "antenna.radiowaves.left.and.right.slash"
         case .working: AdmissionView.symbol(.admitted)
+        case .awaitingWork: "link"
         case .cannotTakeWork: "exclamationmark.octagon"
         case .eligible: AdmissionView.symbol(.released)
         case .unconfirmed: AdmissionView.symbol(.unknown)
         }
     }
     /// The three statuses that are a state of the one simulator place, drawn as that place is: held, free or one
-    /// nothing confirms. The others are not about the place and draw no mark.
+    /// nothing confirms. The others are not about the place and draw no mark; the free place of a Mac awaiting work is
+    /// the simulator place's own to show.
     var place: LeasePresentation? {
         switch self {
         case .working: .occupied
         case .eligible: .available
         case .unconfirmed: .unknown
-        case .serviceProblem, .setup, .outOfContact, .cannotTakeWork: nil
+        case .serviceProblem, .setup, .outOfContact, .awaitingWork, .cannotTakeWork: nil
         }
     }
 }
@@ -190,6 +208,9 @@ enum AdmissionReading: Equatable {
     case mode(DrainPhase)
     /// What a readiness report says stops new work, each with what would clear it. Empty: contact is not current.
     case blocked([ReadinessBlocker])
+    /// New work is still stopped, only because the Studio has not yet sent job requirements (S-54). Said neutrally:
+    /// there is no remedy to offer and nothing to count.
+    case awaitingRequirements
     /// The service takes new work, and this is what is known of the permission to run it.
     case taking(Permission)
     /// The service has not said whether it takes new work (it reported no mode); only the permission is said.
@@ -205,6 +226,9 @@ enum AdmissionReading: Equatable {
         }
     }
 
+    /// The catalogue key of the line a Mac awaiting its first job requirements shows (S-54).
+    static let awaitingKey = "No new work until the Studio sends job requirements"
+
     /// A permission report is evidence only of what it says: one ready grant is one job; a spent, expired or absent
     /// one is none; no report is unknown.
     static func permission(_ report: PermissionReport?) -> Permission {
@@ -215,11 +239,16 @@ enum AdmissionReading: Equatable {
         }
     }
 
-    /// Nil when no service has answered, or nothing has been observed; the status already says so.
-    static func of(session: ServiceSessionSnapshot?, contact: NativeReadinessContact?, permission: PermissionReport? = nil) -> AdmissionReading? {
+    /// Nil when no service has answered, or nothing has been observed; the status already says so. `status`, when the
+    /// caller has it, is the menu's own: the wait for requirements is said only beside Connected — awaiting work.
+    static func of(session: ServiceSessionSnapshot?, contact: NativeReadinessContact?, permission: PermissionReport? = nil,
+                   status: MenuStatus? = nil) -> AdmissionReading? {
         guard let session else { return nil }
         if let mode = session.mode, mode != .accepting { return .mode(mode) }
         guard let contact, let report = contact.report else { return nil }
+        if (status ?? .awaitingWork) == .awaitingWork, MenuStatus.awaitingWork(session: session, contact: contact, work: session.work) {
+            return .awaitingRequirements
+        }
         // The place's own blocker is the place's to show.
         let blockers = report.blockers.filter { $0 != .capacityOccupied }
         if !blockers.isEmpty { return .blocked(blockers) }
@@ -235,6 +264,7 @@ enum AdmissionReading: Equatable {
         case .taking(.oneJob), .permission(.oneJob): WorkerControlsView.symbol(DrainPhase.accepting)
         case .taking(.none), .permission(.none): "hand.raised"
         case .mode(let phase): WorkerControlsView.symbol(phase)
+        case .awaitingRequirements: AdmissionView.symbol(.waiting)
         default: "questionmark.circle"
         }
     }
@@ -244,6 +274,7 @@ enum AdmissionReading: Equatable {
         case .mode(let phase): WorkerStrings.text(phase.label, language)
         case .taking(let permission): WorkerStrings.text(DrainPhase.accepting.label, language) + " · " + WorkerStrings.text(permission.key, language)
         case .permission(let permission): WorkerStrings.text(permission.key, language)
+        case .awaitingRequirements: WorkerStrings.text(Self.awaitingKey, language)
         case .blocked: nil
         }
     }
@@ -273,7 +304,8 @@ struct AdmissionLine: View {
                 }
             case .blocked(let blockers):
                 BlockerList(blockers: blockers, expanded: blockersExpanded, language: language, allowBattery: allowBattery)
-            case .taking, .permission:
+            case .taking, .permission, .awaitingRequirements:
+                // The wait for requirements is said in the text colour, as taking work is: nothing to repair (S-54).
                 let words = reading.words(language) ?? ""
                 Label(words, systemImage: reading.symbol).font(.callout)
                     .fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .ignore).accessibilityLabel(words)
