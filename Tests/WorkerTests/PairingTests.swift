@@ -605,11 +605,11 @@ extension PairingTests {
         let owner = PairingService(store: store, dialer: ControllerFixtureDialer(), worker: PairingFixture.worker, identity: PairingFixture.identity())
         defer { owner.shutdown() }
         let supervisor = ServiceSupervisor(pairingAction: { action, payload in await owner.perform(action, payload: payload) }) {}
-        let delegate = WorkerServiceListener(supervisor: supervisor)
+        let delegate = WorkerServiceListener(supervisor: supervisor, clientRequirement: RoutePeer.requirement(WorkerServiceIdentity.client))
         let listener = NSXPCListener.anonymous()
-        listener.setConnectionCodeSigningRequirement(WorkerServiceIdentity.requirement(WorkerServiceIdentity.client))
+        listener.setConnectionCodeSigningRequirement(RoutePeer.requirement(WorkerServiceIdentity.client))
         listener.delegate = delegate; listener.resume(); defer { listener.invalidate() }
-        let client = XPCServiceTransport(serverIdentifier: WorkerServiceIdentity.client, timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
+        let client = XPCServiceTransport(serverRequirement: RoutePeer.requirement(WorkerServiceIdentity.client), timeout: 2) { NSXPCConnection(listenerEndpoint: listener.endpoint) }
         defer { client.close() }
         let pending = try await client.pairing(action: "begin", payload: JSONEncoder().encode(address))
         let candidate = try #require(pending.candidate)

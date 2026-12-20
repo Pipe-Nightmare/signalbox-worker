@@ -66,17 +66,19 @@ final class XPCServiceTransport: ServiceTransport {
     enum Failure: Error { case unavailable, invalidReply }
     private var connection: NSXPCConnection?
     private let makeConnection: () -> NSXPCConnection
-    private let serverIdentifier: String
+    private let serverRequirement: String
     private let timeout: TimeInterval
-    init(serverIdentifier: String = WorkerServiceIdentity.helper, timeout: TimeInterval = 5,
+    /// The requirement is injectable only so an ad-hoc test build can drive the real route (H-02);
+    /// the menu always uses the default.
+    init(serverRequirement: String = WorkerServiceIdentity.requirement(WorkerServiceIdentity.helper), timeout: TimeInterval = 5,
          makeConnection: @escaping () -> NSXPCConnection = { NSXPCConnection(machServiceName: WorkerServiceIdentity.helper) }) {
-        self.makeConnection = makeConnection; self.serverIdentifier = serverIdentifier; self.timeout = timeout
+        self.makeConnection = makeConnection; self.serverRequirement = serverRequirement; self.timeout = timeout
     }
     private func connect() -> NSXPCConnection {
         if let connection { return connection }
         let value = makeConnection()
         value.remoteObjectInterface = NSXPCInterface(with: WorkerServiceRPC.self)
-        value.setCodeSigningRequirement(WorkerServiceIdentity.requirement(serverIdentifier))
+        value.setCodeSigningRequirement(serverRequirement)
         value.resume(); connection = value
         return value
     }
