@@ -12686,6 +12686,74 @@
           }
         }
       }
+    },
+    "Connected — awaiting work": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected — awaiting work"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado — esperando trabajo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden — wartet auf Arbeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté — en attente de travail"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み — 作業待ち"
+          }
+        }
+      }
+    },
+    "No new work until the Studio sends job requirements": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new work until the Studio sends job requirements"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin trabajo nuevo hasta que el Studio envíe los requisitos del trabajo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine neue Arbeit, bis das Studio die Auftragsanforderungen sendet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de nouveaux travaux avant que le Studio n’envoie les exigences des travaux"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Studio が作業の要件を送るまで新しい作業は始まりません"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

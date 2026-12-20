@@ -12,8 +12,8 @@ private let source = ReadinessFixture.source
 /// A readiness contact as the menu's receiver holds it: a report received at ten seconds, read `age` later, with
 /// the Studio last heard from `controller` before the report was sent.
 private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = [], age: UInt64 = 2_000_000_000,
-                     controller: UInt64? = 0) -> NativeReadinessContact {
-    let report = ReadinessReport(lease: lease, advice: blockers.isEmpty ? .ready : .blocked, blockers: blockers)
+                     controller: UInt64? = 0, requirements: ReadinessRequirements? = nil) -> NativeReadinessContact {
+    let report = ReadinessReport(requirements: requirements, lease: lease, advice: blockers.isEmpty ? .ready : .blocked, blockers: blockers)
     let publication = ReadinessPublication(report: report, event: .init(source: source, generation: UUID(), sequence: 1,
         receivedAtNanoseconds: 10_000_000_000, kind: .full, values: ReadinessFixture.values()), controllerContactAgeNanoseconds: controller)
     var receiver = NativeReadinessReceiver(source: source)
@@ -122,7 +122,7 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
 
     @Test func everyStatusHasItsOwnWordSymbolAndColour() {
         let statuses = MenuStatus.allCases
-        #expect(statuses == [.serviceProblem, .setup, .outOfContact, .working, .cannotTakeWork, .eligible, .unconfirmed])
+        #expect(statuses == [.serviceProblem, .setup, .outOfContact, .working, .awaitingWork, .cannotTakeWork, .eligible, .unconfirmed])
         #expect(Set(statuses.map(\.symbol)).count == statuses.count && Set(statuses.map(\.key)).count == statuses.count)
         #expect(!statuses.map(\.key).contains("Ready"))
         for status in statuses {
@@ -136,9 +136,9 @@ private func contact(lease: LeasePresentation, blockers: [ReadinessBlocker] = []
             }
             #expect(words.count >= 3, "\(status.key): \(words)")
         }
-        // The colours follow S-17's roles; the three about the place are drawn as the place.
-        #expect(statuses.map { Palette.status($0) } == [.attention, .attention, .stale, .held, .attention, .freeOutline, .unconfirmed])
-        #expect(statuses.map(\.place) == [nil, nil, nil, .occupied, nil, .available, .unknown])
+        // The colours follow S-17's roles; the three about the place are drawn as the place. Awaiting work is text (S-54).
+        #expect(statuses.map { Palette.status($0) } == [.attention, .attention, .stale, .held, .text, .attention, .freeOutline, .unconfirmed])
+        #expect(statuses.map(\.place) == [nil, nil, nil, .occupied, nil, nil, .available, .unknown])
         #expect(MenuStatus.working.symbol == AdmissionView.symbol(.admitted) && MenuStatus.eligible.symbol == AdmissionView.symbol(.released))
         // The words a status is written in can be read on the surface; the held one is written in text beside its fill.
         for status in statuses {
@@ -804,5 +804,180 @@ extension MenuStatusTests {
             let draining = try spoken(try await ServiceMenuFixture.connection("work-draining"), language: language)
             #expect(draining.contains(WorkerStrings.text("Undo stop and resume", language)) && draining.contains(WorkerStrings.text("Stop…", language)), "\(language): \(draining)")
         }
+    }
+}
+
+// S-54: a linked, idle Mac whose only reason is that the Studio has not yet sent job requirements reads Connected —
+// awaiting work. The report stays blocked and ineligible; only the menu's reading of it changes.
+extension MenuStatusTests {
+    /// The session of a linked service that says it takes new work.
+    private var accepting: ServiceSessionSnapshot { var value = session; value.mode = .accepting; return value }
+    /// The fixed-clock contact of a Mac waiting only for job requirements, unless told otherwise.
+    private func waiting(age: UInt64 = 2_000_000_000, controller: UInt64? = 0, lease: LeasePresentation = .available,
+                         blockers: [ReadinessBlocker] = [.requirementsUnknown], requirements: ReadinessRequirements? = nil) -> NativeReadinessContact {
+        contact(lease: lease, blockers: blockers, age: age, controller: controller, requirements: requirements)
+    }
+    private func reading(registration: ServiceRegistration = .enabled, issue: String? = nil, session: ServiceSessionSnapshot?? = .none,
+                         pairing: PairingSnapshot? = nil, readiness: NativeReadinessContact? = nil, work: ServiceWork? = nil) -> MenuStatus {
+        let session = session ?? accepting
+        return MenuStatus.derive(registration: registration, issue: issue, session: session, pairing: pairing ?? paired,
+                                 readiness: readiness ?? waiting(), work: work ?? session?.work)
+    }
+    /// The same contact with its observation's own age removed.
+    private func withoutSourceAge(_ contact: NativeReadinessContact) throws -> NativeReadinessContact {
+        var object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(contact.source)) as? [String: Any])
+        object.removeValue(forKey: "ageNanoseconds")
+        let source = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(source.ageNanoseconds == nil)
+        return NativeReadinessContact(report: contact.report, source: source, controllerAgeNanoseconds: contact.controllerAgeNanoseconds)
+    }
+
+    @Test func onlyALinkedIdleMacWaitingForRequirementsReadsConnectedAwaitingWork() throws {
+        let exact = waiting()
+        #expect(reading(readiness: exact) == .awaitingWork)
+        #expect(MenuStatus.awaitingWork.key == "Connected — awaiting work" && Palette.status(.awaitingWork) == .text && MenuStatus.awaitingWork.place == nil)
+        // The report itself is untouched: still blocked, still ineligible, its one reason kept.
+        let report = try #require(exact.report)
+        #expect(report.advice == .blocked && !report.eligible && report.blockers == [.requirementsUnknown] && report.requirements == nil)
+        // The admission line still says new work does not start, without a remedy; the bar claims nothing Ready.
+        #expect(AdmissionReading.of(session: accepting, contact: exact) == .awaitingRequirements)
+        #expect(AdmissionReading.of(session: accepting, contact: exact, status: .awaitingWork) == .awaitingRequirements)
+        #expect(AdmissionReading.awaitingRequirements.words("en") == "No new work until the Studio sends job requirements")
+        #expect(AdmissionReading.awaitingRequirements.symbol == AdmissionView.symbol(.waiting))
+        var enabled = exact; enabled.executionEnabled = true
+        #expect(MenuBarStatus.derive(.awaitingWork, contact: enabled) == .unavailable)
+        #expect(MenuBarReading.of(state: .awaitingWork, session: accepting, contact: enabled) == .init(status: .unavailable, details: ["Connected — awaiting work"]))
+        // A finished result is not an assignment (S-47).
+        #expect(reading(readiness: exact, work: ServiceWork(partition: "unit-a", title: nil, stage: .result, verdict: .testsPassed)) == .awaitingWork)
+        // Contact just short of the cutoff on both sides is still current.
+        let cutoff = MenuStatus.staleAfterNanoseconds, studio: UInt64 = 1_000_000_000
+        #expect(reading(readiness: waiting(age: cutoff - studio - 1, controller: studio)) == .awaitingWork)
+    }
+
+    @Test func missingAgesStaleContactDisconnectionPairingOrAServiceFailureNeverClaimConnectedIdle() async throws {
+        // Either age missing: a nil Studio age cannot establish the link, and checking outOfContact alone would miss it.
+        // The unknown requirements are then read as before, a reason new work cannot start.
+        let noStudio = waiting(controller: nil), noSource = try withoutSourceAge(waiting())
+        for unheard in [noStudio, noSource] {
+            #expect(!MenuStatus.outOfContact(unheard) && !MenuStatus.current(unheard) && reading(readiness: unheard) == .cannotTakeWork)
+            #expect(AdmissionReading.of(session: accepting, contact: unheard) == .blocked([.requirementsUnknown]))
+        }
+        // Stale or lost contact on either side, at and beyond the cutoff.
+        let cutoff = MenuStatus.staleAfterNanoseconds
+        for late in [waiting(age: cutoff), waiting(age: cutoff + 1), waiting(age: 65_000_000_000), waiting(controller: 31_000_000_000),
+                     waiting(age: cutoff - 1_000_000_000, controller: 1_000_000_000)] {
+            #expect(reading(readiness: late) == .outOfContact)
+            #expect(AdmissionReading.of(session: accepting, contact: late) == .blocked([.requirementsUnknown]))
+        }
+        // No service answer, or a service that has not said it takes new work, is stopping, or holds an attempt.
+        #expect(reading(session: .some(nil)) == .unconfirmed)
+        #expect(reading(session: .some(session)) == .cannotTakeWork && AdmissionReading.of(session: session, contact: waiting()) == .blocked([.requirementsUnknown]))
+        let stopping = ServiceSessionSnapshot(sessionID: session.sessionID, processID: 0, activeWorkID: nil, stopping: true, mode: .accepting)
+        #expect(reading(session: .some(stopping)) == .cannotTakeWork)
+        var holding = accepting; holding.activeAttempt = UnitExecutionFixture.binding(partition: "unit-a").attempt
+        #expect(reading(session: .some(holding)) == .cannotTakeWork)
+        let legacy = ServiceSessionSnapshot(sessionID: session.sessionID, processID: 0, activeWorkID: "work-1", stopping: false, mode: .accepting)
+        #expect(reading(session: .some(legacy)) == .cannotTakeWork)
+        // Missing pairing is Setup; a service failure is a problem; neither reads connected idle.
+        #expect(reading(pairing: noIdentity) == .setup && reading(pairing: noController) == .setup)
+        #expect(reading(issue: "Service connection unavailable") == .serviceProblem && reading(registration: .unavailable) == .serviceProblem)
+        #expect(reading(registration: .missing) == .setup && reading(registration: .approvalRequired) == .setup)
+        // Beside any other status the admission line does not say the wait.
+        for status in MenuStatus.allCases where status != .awaitingWork {
+            #expect(AdmissionReading.of(session: accepting, contact: waiting(), status: status) == .blocked([.requirementsUnknown]), "\(status)")
+        }
+        // An unconfirmed place, or contact owed a reconciliation, is not a free place.
+        #expect(reading(readiness: waiting(lease: .unknown)) == .cannotTakeWork && reading(readiness: waiting(lease: .conflicting)) == .cannotTakeWork)
+        var object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(waiting().source)) as? [String: Any])
+        object["snapshotRequired"] = true
+        let owed = try JSONDecoder().decode(SourceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(reading(readiness: NativeReadinessContact(report: waiting().report, source: owed, controllerAgeNanoseconds: 0)) == .cannotTakeWork)
+        // The real menu: the waiting fixture reads connected idle until its service goes away.
+        let menu = try await ServiceMenuFixture.connection("connected-awaiting")
+        #expect(MenuStatus.of(menu) == .awaitingWork)
+        menu.disconnect()
+        #expect(MenuStatus.of(menu) == .unconfirmed && MenuBarReading.of(menu).details != ["Connected — awaiting work"])
+    }
+
+    @Test func transferTestingOccupiedCapacityPauseAndDrainKeepTheirOwnReadings() async throws {
+        for stage in [ServiceWork.Stage.transfer, .testing] {
+            let work = ServiceWork(partition: "unit-a", title: nil, stage: stage)
+            #expect(reading(work: work) == .working, "\(stage)")
+            #expect(MenuBarReading.of(state: .working, session: accepting, contact: waiting()).status == .busy)
+            let menu = await connect(try preview(mode: .accepting, work: ServiceWork(partition: "unit-a", title: ServiceMenuFixture.busyWork, stage: stage),
+                                                 readiness: "connected-awaiting"))
+            #expect(MenuStatus.of(menu) == .working && MenuBarReading.of(menu).status == .busy, "\(stage)")
+        }
+        // An occupied place is Working, and its admission line keeps the reason and remedy it had (D-07).
+        let held = waiting(lease: .occupied, blockers: [.capacityOccupied, .requirementsUnknown])
+        #expect(reading(readiness: held) == .working && AdmissionReading.of(session: accepting, contact: held) == .blocked([.requirementsUnknown]))
+        // A pause or drain is said as itself.
+        var paused = session; paused.mode = .paused
+        let pausedContact = waiting(blockers: [.paused, .requirementsUnknown])
+        #expect(reading(session: .some(paused), readiness: pausedContact) == .cannotTakeWork)
+        #expect(AdmissionReading.of(session: paused, contact: pausedContact) == .mode(.paused))
+        #expect(MenuBarReading.of(state: .cannotTakeWork, session: paused, contact: pausedContact).status == .paused)
+        var draining = session; draining.mode = .draining
+        let drainingContact = waiting(blockers: [.draining, .requirementsUnknown])
+        #expect(reading(session: .some(draining), readiness: drainingContact) == .cannotTakeWork)
+        #expect(AdmissionReading.of(session: draining, contact: drainingContact) == .mode(.draining))
+        // A recorded pause the readiness report has not caught up with is still a pause.
+        #expect(reading(session: .some(paused)) == .cannotTakeWork && AdmissionReading.of(session: paused, contact: waiting()) == .mode(.paused))
+        let idle = await connect(try preview(mode: .paused, readiness: "connected-awaiting"))
+        #expect(MenuStatus.of(idle) == .cannotTakeWork && MenuBarReading.of(idle).status == .paused)
+    }
+
+    @Test func supplyingRequirementsRestoresTheNormalAssessment() async throws {
+        let policy = ReadinessFixture.policy
+        // Requirements sent and met: Eligible, permission unknown, as before.
+        let met = waiting(blockers: [], requirements: policy)
+        #expect(reading(readiness: met) == .eligible && AdmissionReading.of(session: accepting, contact: met) == .taking(.unknown))
+        // Requirements sent and not met: the mismatch and its remedy.
+        let unmet = waiting(blockers: [.environmentMismatch], requirements: policy)
+        #expect(reading(readiness: unmet) == .cannotTakeWork && AdmissionReading.of(session: accepting, contact: unmet) == .blocked([.environmentMismatch]))
+        // A report that names requirements is never read as waiting for them.
+        #expect(reading(readiness: waiting(requirements: policy)) == .cannotTakeWork)
+        // The collector's own reports: without a policy only requirementsUnknown; with one, eligible.
+        let collector = ReadinessCollector(host: FixtureHostReadinessObserver(value: ReadinessFixture.host()),
+            leases: FixtureLeaseReadinessObserver(value: .init(available: true, occupied: 0, source: "authoritative-fixture")))
+        #expect(collector.collect(policy: nil, batteryAllowed: false).blockers == [.requirementsUnknown])
+        #expect(collector.collect(policy: policy, batteryAllowed: false).eligible)
+        // The same linked service, before and after the Studio sends them.
+        let before = try await ServiceMenuFixture.connection("connected-awaiting")
+        #expect(MenuStatus.of(before) == .awaitingWork && before.readiness?.report?.eligible == false)
+        let after = await connect(try preview(mode: .accepting))
+        #expect(MenuStatus.of(after) == .eligible && AdmissionReading.of(session: after.session, contact: after.readiness) == .taking(.unknown))
+        #expect(MenuBarReading.of(after) == .init(status: .unavailable, details: ["Permission unknown"]))
+    }
+
+    @Test func aRealBlockerAloneOrBesideUnknownRequirementsKeepsItsWarningAndRemedy() async throws {
+        for blocker in [ReadinessBlocker.environmentMismatch, .externalPowerRequired] {
+            for blockers in [[blocker], [blocker, .requirementsUnknown], [.requirementsUnknown, blocker]] {
+                let blocked = waiting(blockers: blockers)
+                #expect(reading(readiness: blocked) == .cannotTakeWork, "\(blockers)")
+                #expect(AdmissionReading.of(session: accepting, contact: blocked) == .blocked(blockers), "\(blockers)")
+                #expect(BlockerAdvice.reading(blockers).lead == blocker && BlockerAdvice.actionable(blocker) && Palette.blocker(blocker) == .attention, "\(blockers)")
+                #expect(MenuBarReading.of(state: .cannotTakeWork, session: accepting, contact: blocked).details == ["Can't take work"])
+            }
+        }
+        // No other reason beside unknown requirements is read as waiting, nor any reason alone.
+        for blocker in ReadinessBlocker.allCases where blocker != .requirementsUnknown && blocker != .capacityOccupied {
+            #expect(reading(readiness: waiting(blockers: [blocker, .requirementsUnknown])) != .awaitingWork, "\(blocker)")
+            #expect(reading(readiness: waiting(blockers: [blocker])) != .awaitingWork, "\(blocker)")
+        }
+        // The recorded mismatch and power-loss reports keep their reasons.
+        for (name, blocker) in [("missing-runtime", ReadinessBlocker.environmentMismatch), ("power-loss", .externalPowerRequired)] {
+            let recorded = ReadinessFixture.contact(name)
+            #expect(recorded.report?.blockers.contains(blocker) == true && reading(readiness: recorded) == .cannotTakeWork, "\(name)")
+        }
+        // The real menu on battery while waiting for requirements: the power blocker leads with its remedy and button.
+        let menu = try await ServiceMenuFixture.connection("connected-awaiting-blocked")
+        #expect(MenuStatus.of(menu) == .cannotTakeWork && menu.readiness?.report?.blockers == [.externalPowerRequired, .requirementsUnknown])
+        let said = try spoken(menu)
+        for line in ["Can't take work", ReadinessBlocker.externalPowerRequired.label, BlockerAdvice.remedy(.externalPowerRequired), "Allow work on battery", "1 more issue"] {
+            #expect(said.contains(line), "\(line): \(said)")
+        }
+        #expect(!said.contains("Connected — awaiting work") && !said.contains(AdmissionReading.awaitingKey), "\(said)")
+        #expect(MenuBarReading.of(menu).spoken("en") == "Signalbox Worker — Unavailable · Can't take work")
     }
 }

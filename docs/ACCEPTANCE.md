@@ -414,6 +414,22 @@ stays open until they are.
       for the scroll area.
 - [ ] Long German and Japanese labels on that display: nothing is cut short.
 - [ ] Greg's visual approval of the short-display pictures, in his own words in docs/REVIEW.md.
+## Connected Mac awaiting work (S-54)
+**Placeholder: no capture, hosted run, live check or approval is recorded here yet.** S-54 reads a linked, idle
+Mac whose only readiness reason is `requirementsUnknown` as **Connected — awaiting work**, with one neutral line,
+**No new work until the Studio sends job requirements**. Its readiness report stays blocked and ineligible. Two
+new fixtures show it: `service-connected-awaiting`, and `service-connected-awaiting-blocked`, the same Mac on battery
+with battery work not allowed. The following are still to be made and recorded here, with revision, arena and paths:
+- [ ] App-hosted run of `SignalboxWorkerTests/MenuStatusTests` and `SignalboxWorkerTests/InterfaceStateTests`.
+- [ ] The complete S-53 comparison repeated without filters, with `./tools/export-worker-snapshots.sh`, in a fresh
+      arena, both appearances and all five languages.
+- [ ] The two new fixtures indexed beside the S-47 baseline and S-53 captures: `service-connected-awaiting` beside
+      `service-connected` and `service-connected-blocked`, and `service-connected-awaiting-blocked` beside
+      `service-connected-blocked`.
+- [ ] VoiceOver on the running menu of a Mac waiting for requirements: the status, the admission line and the menu
+      bar label in each language.
+- [ ] A real paired Mac before the Studio sends requirements, observed reading Connected — awaiting work.
+- [ ] Greg's visual approval of the two new pictures, in his own words in docs/REVIEW.md.
 ## Other sections
 
 Lifecycle, the rest of pairing, readiness, simulator UI and visual

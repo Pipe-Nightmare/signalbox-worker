@@ -370,7 +370,8 @@ struct WorkerServiceMenu: View {
         VStack(alignment: .leading, spacing: 12) {
             // This Mac's name and its one status lead (S-18), then the job in hand, the one simulator place and
             // whether new work may start, each said once (S-47).
-            MenuStatusHeader(status: MenuStatus.of(connection), pairing: connection.pairing, language: language,
+            let status = MenuStatus.of(connection)
+            MenuStatusHeader(status: status, pairing: connection.pairing, language: language,
                              heard: ReadinessView.currentHeard(connection.readiness, language))
             let steps = SetupSteps.of(connection)
             let active = connection.lastWork.map { $0.stage != .result } == true
@@ -385,7 +386,8 @@ struct WorkerServiceMenu: View {
             }
             // The place carries the age of old capacity itself (S-48); readiness then does not say it again.
             let ageInPlace = placeShown && place.ageLine(language) != nil && place.age != nil
-            if steps == nil, let reading = AdmissionReading.of(session: connection.session, contact: connection.readiness) {
+            // Beside Connected — awaiting work the line says only that new work waits for the Studio's requirements (S-54).
+            if steps == nil, let reading = AdmissionReading.of(session: connection.session, contact: connection.readiness, status: status) {
                 AdmissionLine(reading: reading, recorded: connection.session?.recorded == true, holds: connection.session?.holds ?? [],
                               language: language, blockersExpanded: blockersExpanded,
                               allowBattery: { Task { await connection.refreshReadiness(action: "battery", payload: (try? JSONEncoder().encode(true)) ?? Data()) } })

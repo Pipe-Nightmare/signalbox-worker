@@ -361,6 +361,9 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
             ("connected-stale", .enabled, "Service connected", .outOfContact, "Paired controller"),
             ("connected-ready", .enabled, "Service connected", .eligible, "Paired controller"),
             ("connected-paused", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
+            // Linked and idle before the Studio sends job requirements, then the same on battery (S-54).
+            ("connected-awaiting", .enabled, "Service connected", .awaitingWork, "Paired controller"),
+            ("connected-awaiting-blocked", .enabled, "Service connected", .cannotTakeWork, "Paired controller"),
             // Since S-47 a transfer is work in hand, whatever the sampled report says of the place.
             ("work-transfer", .enabled, "Service connected", .working, "Paired controller"),
             ("work-testing", .enabled, "Service connected", .working, "Paired controller"),
@@ -530,6 +533,63 @@ private func occupancyLines(_ drawn: Drawn) -> [String] {
         }
     }
 
+    @Test func aMacAwaitingWorkReadsNeutrallyInTheMenuBarAndEveryLanguage() async throws {
+        let status = MenuStatus.awaitingWork.key, admission = AdmissionReading.awaitingKey
+        let setupWords = [ReadinessBlocker.requirementsUnknown.label, BlockerAdvice.remedy(.requirementsUnknown), "Can't take work", "Allow work on battery",
+                          "Setup", "Eligible", "Ready", "Contact unknown", "Controller contact unknown", "Full reconciliation required"]
+        let connection = try await ServiceMenuFixture.connection("connected-awaiting")
+        let record = ServiceMenuFixture.record("connected-awaiting", connection)
+        // The report the menu reads is still blocked and ineligible; the readiness panel has nothing to add.
+        #expect(record.readiness?.report?.blockers == [.requirementsUnknown] && record.readiness?.report?.eligible == false && record.readiness?.executionEnabled == false)
+        #expect(!ReadinessView.hasMenuLines(connection.readiness))
+        // The bar is never Ready: the symbol of a connected idle Mac that may not run work, and the menu's status said.
+        let idle = ServiceMenuFixture.record("connected", try await ServiceMenuFixture.connection("connected"))
+        #expect(record.menuBarStatus == .unavailable && record.menuBarStatus?.symbol == idle.menuBarStatus?.symbol)
+        #expect(MenuBarStatus.of(connection, simulateEnabled: true) == .unavailable)
+        #expect(record.menuBarSpoken == "Signalbox Worker — Unavailable · Connected — awaiting work")
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            let drawn = try await draw(state("service-connected-awaiting"), dark: dark, in: scratch)
+            let said = drawn.elements.filter { $0.role != "AXImage" }.map(\.text)
+            // The status, then the free place, then the one admission line, each said once.
+            let order = [status, "Simulator", admission].map { said.firstIndex(of: $0) }
+            #expect(order.allSatisfy { $0 != nil } && order.compactMap { $0 } == order.compactMap { $0 }.sorted(), "\(look): \(said)")
+            #expect(lines(drawn, status).count == 1 && lines(drawn, admission).count == 1, "\(look): \(said)")
+            // No warning, issue count, setup advice or Ready claim, and nothing in attention or stale.
+            for words in setupWords { #expect(!drawn.has(words), "\(look): \(words) in \(said)") }
+            #expect(!drawn.mentions("more issue") && !drawn.mentions("Clears when"), "\(look): \(said)")
+            #expect(try inked(drawn, try #require(lines(drawn, status).first), .attention, dark: dark) == 0, "\(look)")
+            #expect(try inked(drawn, try #require(lines(drawn, admission).first), .attention, dark: dark) == 0, "\(look)")
+            // Under the header, which keeps the logo, nothing is drawn in attention or stale.
+            let below = try belowStatus(drawn)..<drawn.image.pixelsHigh
+            #expect(try pixels(drawn.image, of: .attention, dark: dark, coverage: 0.6, band: below).count < 10, "\(look)")
+            #expect(try pixels(drawn.image, of: .stale, dark: dark, coverage: 0.6, band: below).count < 10, "\(look)")
+            // The bar's spoken label is the record's.
+            #expect(drawn.all("AXImage").contains { $0.label == record.menuBarSpoken }, "\(look): \(drawn.elements)")
+            // The same Mac on battery keeps its warning: the power blocker in attention, with its remedy and button.
+            let blocked = try await draw(state("service-connected-awaiting-blocked"), dark: dark, in: scratch)
+            let lead = try #require(lines(blocked, ReadinessBlocker.externalPowerRequired.label).first, "\(look): \(blocked.texts)")
+            #expect(try inked(blocked, lead, .attention, dark: dark) >= 20, "\(look)")
+            #expect(blocked.has(BlockerAdvice.remedy(.externalPowerRequired)) && blocked.button("Allow work on battery") != nil && blocked.button("1 more issue") != nil, "\(look): \(blocked.texts)")
+            #expect(!blocked.has(status) && !blocked.has(admission) && blocked.has("Can't take work"), "\(look): \(blocked.texts)")
+        }
+        // Every language says the status and the line in its own words, aloud as drawn, and never a setup warning.
+        var words: Set<String> = [], said: Set<String> = []
+        for language in WorkerStrings.languages {
+            let drawn = try await draw(state("service-connected-awaiting"), language: language, in: scratch)
+            let shown = WorkerStrings.text(status, language), line = WorkerStrings.text(admission, language)
+            #expect(drawn.has(shown) && drawn.has(line), "\(language): \(drawn.texts)")
+            #expect(language == "en" || (shown != status && line != admission && !drawn.has(status) && !drawn.has(admission)), "\(language): \(drawn.texts)")
+            for key in setupWords { #expect(!drawn.has(WorkerStrings.text(key, language)), "\(language): \(key) in \(drawn.texts)") }
+            #expect(BlockerAdvice.more(1, language).map(drawn.has) == false, "\(language): \(drawn.texts)")
+            let spoken = MenuBarReading.of(connection).spoken(language)
+            #expect(spoken == MenuBarStatus.unavailable.spoken(language) + " · " + shown, "\(language): \(spoken)")
+            #expect(drawn.all("AXImage").contains { $0.label == spoken }, "\(language): \(drawn.elements)")
+            words.insert(shown); said.insert(line)
+        }
+        #expect(words.count == WorkerStrings.languages.count && said.count == WorkerStrings.languages.count, "\(words) \(said)")
+        #expect(WorkerStrings.text(status, "ja") == "接続済み — 作業待ち")
+    }
     @Test func everyStateFitsInAllFiveLanguages() async throws {
         #expect(WorkerStrings.languages == ["en", "es", "de", "fr", "ja"])
         for language in WorkerStrings.languages.dropFirst() {
