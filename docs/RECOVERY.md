@@ -128,6 +128,15 @@ journal without that entry reads as taking work.
 
 It holds no path on this Mac and never the lease backend's token.
 
+"Written" means it survives a power loss. Each change goes to a new private file that
+is flushed out of the drive's own cache (`F_FULLFSYNC`, or `fsync` where the file system
+refuses that), renamed over `recovery.json`, and then the directory is flushed so the
+rename survives too. A kept receipt and the owner records are written the same way
+(`DurableFile`, B-38). If any flush fails the change counts as not written. Before the
+rename the old journal is left as it was; a failed flush of the directory comes after
+it, so the new file may already be in place, but nothing acts on it. This order is
+checked by recording the calls a write makes. No power loss has been tested.
+
 An exclusive lock on the directory, held for the service's lifetime, means two lifetimes
 can never share a journal, and a new lifetime that gets the lock knows the earlier one
 is gone.
