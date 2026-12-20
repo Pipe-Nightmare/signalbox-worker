@@ -415,20 +415,25 @@ stays open until they are.
 - [ ] Long German and Japanese labels on that display: nothing is cut short.
 - [ ] Greg's visual approval of the short-display pictures, in his own words in docs/REVIEW.md.
 ## Connected Mac awaiting work (S-54)
-**Placeholder: no capture, hosted run, live check or approval is recorded here yet.** S-54 reads a linked, idle
-Mac whose only readiness reason is `requirementsUnknown` as **Connected — awaiting work**, with one neutral line,
-**No new work until the Studio sends job requirements**. Its readiness report stays blocked and ineligible. Two
-new fixtures show it: `service-connected-awaiting`, and `service-connected-awaiting-blocked`, the same Mac on battery
-with battery work not allowed. The following are still to be made and recorded here, with revision, arena and paths:
-- [ ] App-hosted run of `SignalboxWorkerTests/MenuStatusTests` and `SignalboxWorkerTests/InterfaceStateTests`.
-- [ ] The complete S-53 comparison repeated without filters, with `./tools/export-worker-snapshots.sh`, in a fresh
-      arena, both appearances and all five languages.
-- [ ] The two new fixtures indexed beside the S-47 baseline and S-53 captures: `service-connected-awaiting` beside
-      `service-connected` and `service-connected-blocked`, and `service-connected-awaiting-blocked` beside
-      `service-connected-blocked`.
+S-54 reads a linked, idle Mac whose only readiness reason is `requirementsUnknown` as **Connected — awaiting
+work**, with one neutral line, **No new work until the Studio sends job requirements**. Its readiness report stays
+blocked and ineligible. Two new fixtures show it: `service-connected-awaiting`, and
+`service-connected-awaiting-blocked`, the same Mac on battery with battery work not allowed, which keeps its warning.
+Recorded on 2026-12-20 from source `81e77b1` (Debug, fresh arena `/Users/greg/DerivedData/adhoc/worker-s54.Le9REv`):
+- App-hosted `SignalboxWorkerTests/MenuStatusTests` and `SignalboxWorkerTests/InterfaceStateTests`: 78 tests passed.
+- The complete review set exported without filters with `--built` from that build: `/Volumes/NVMe-A/Build.noindex/evidence/worker-s54-192`, 89 states, both
+  appearances and all five languages. Against the S-53 final export (87 states) the 87 shared records differ only in
+  per-run values (ages, fixture key fingerprints, pairing tokens, receipt digests, arena paths); 54 images differ,
+  all in the nine states that draw a fingerprint or token. The comparison and its index, with the new fixtures beside
+  `service-connected` and `service-connected-blocked` from the S-47 baseline (`63d0336`) and S-53, are in
+  `~/BuildDrive/evidence/signalbox-worker-s54-kiro/INDEX.md`.
+- Spoken labels: the hosted accessibility test reads the status, the place and the admission line in order in
+  en/de/fr/es/ja, with no setup words, and the menu bar label "Signalbox Worker — Unavailable · Connected — awaiting
+  work" and its translations.
+Still to be made, none of which has happened:
 - [ ] VoiceOver on the running menu of a Mac waiting for requirements: the status, the admission line and the menu
       bar label in each language.
-- [ ] A real paired Mac before the Studio sends requirements, observed reading Connected — awaiting work.
+- [ ] A real paired Mac shown waiting before the Studio sends job requirements.
 - [ ] Greg's visual approval of the two new pictures, in his own words in docs/REVIEW.md.
 ## Other sections
 
